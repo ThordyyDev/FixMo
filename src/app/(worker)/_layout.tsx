@@ -1,17 +1,30 @@
-﻿import React from 'react';
+import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Typography, Spacing } from '@/constants/theme';
 
 export default function WorkerLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomPadding = insets.bottom > 0
+    ? insets.bottom + (Platform.OS === 'ios' ? 2 : 6)
+    : (Platform.OS === 'android' ? 14 : 8);
+  const tabBarHeight = (Platform.OS === 'ios' ? 52 : 54) + bottomPadding;
+
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: Colors.accent,
         tabBarInactiveTintColor: Colors.textSecondary,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: [
+          styles.tabBar,
+          {
+            height: tabBarHeight,
+            paddingBottom: bottomPadding,
+          },
+        ],
         tabBarLabelStyle: styles.tabBarLabel,
         tabBarItemStyle: styles.tabBarItem,
       }}
@@ -24,7 +37,7 @@ export default function WorkerLayout() {
             <Ionicons
               name={focused ? 'grid' : 'grid-outline'}
               size={22}
-              color={color}
+              color={typeof color === 'string' ? color : Colors.textSecondary}
             />
           ),
         }}
@@ -37,7 +50,7 @@ export default function WorkerLayout() {
             <Ionicons
               name={focused ? 'briefcase' : 'briefcase-outline'}
               size={22}
-              color={color}
+              color={typeof color === 'string' ? color : Colors.textSecondary}
             />
           ),
         }}
@@ -50,7 +63,7 @@ export default function WorkerLayout() {
             <Ionicons
               name={focused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'}
               size={22}
-              color={color}
+              color={typeof color === 'string' ? color : Colors.textSecondary}
             />
           ),
         }}
@@ -63,7 +76,7 @@ export default function WorkerLayout() {
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
               size={22}
-              color={color}
+              color={typeof color === 'string' ? color : Colors.textSecondary}
             />
           ),
         }}
@@ -77,9 +90,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderTopWidth: 1,
     borderTopColor: Colors.border,
-    height: Platform.OS === 'ios' ? 88 : 64,
-    paddingTop: Spacing.xs,
-    paddingBottom: Platform.OS === 'ios' ? Spacing.xl : Spacing.sm,
+    paddingTop: 6,
     elevation: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -2 },

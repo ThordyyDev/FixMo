@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
   Avatar,
@@ -33,8 +33,17 @@ import {
 
 export default function SeekerSearchScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ categoryId?: string }>();
+
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('All');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>(params.categoryId || 'All');
+
+  // Synchronize categoryId param from Home or AI diagnostic navigation
+  useEffect(() => {
+    if (params.categoryId) {
+      setSelectedCategoryId(params.categoryId);
+    }
+  }, [params.categoryId]);
 
   // Supabase Data State
   const [workers, setWorkers] = useState<WorkerDiscoveryProfile[]>([]);
@@ -69,9 +78,11 @@ export default function SeekerSearchScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  useFocusEffect(
+    useCallback(() => {
+      loadData();
+    }, [loadData])
+  );
 
   // Fast, responsive client-side filtering without refetch flicker
   const filteredWorkers = useMemo(() => {
@@ -85,8 +96,21 @@ export default function SeekerSearchScreen() {
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       {/* Top Header & Search Area */}
       <View style={styles.header}>
-        <Text style={styles.title}>Find a Worker</Text>
-        <Text style={styles.subtitle}>Verified community workers in Barangay Tinago</Text>
+        <View style={styles.headerTopRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            onPress={() => router.back()}
+            style={styles.backBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
+          </Pressable>
+          <View style={styles.headerTextGroup}>
+            <Text style={styles.title}>Find a Worker</Text>
+            <Text style={styles.subtitle}>Verified community workers in Barangay Tinago</Text>
+          </View>
+        </View>
 
         {/* Search input */}
         <TextInput
@@ -183,16 +207,16 @@ export default function SeekerSearchScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.contentContainer}
+        contentContainerStyle={styles.scrollContent}
       >
         {/* Loading State */}
         {loading && (
           <View style={styles.stateWrapper}>
-            <LoadingIndicator size="small" message="Discovering verified workers in Tinago..." />
+            <LoadingIndicator size="large" message="Loading verified workers in Tinago..." />
           </View>
         )}
 
-        {/* Error State */}
+        {/* Error State with Retry */}
         {!loading && error && (
           <View style={styles.stateWrapper}>
             <ErrorMessage
@@ -203,20 +227,20 @@ export default function SeekerSearchScreen() {
           </View>
         )}
 
-        {/* Initial Empty State (No verified workers exist in DB) */}
+        {/* Empty State: No Workers in Entire Directory */}
         {!loading && !error && workers.length === 0 && (
           <View style={styles.stateWrapper}>
             <EmptyState
-              iconName="shield-checkmark-outline"
-              title="No Verified Workers Yet"
-              description="Skilled workers undergo verification by Barangay Tinago officials before appearing here. Check back soon!"
+              iconName="people-outline"
+              title="No Verified Workers Found"
+              description="Skilled workers will appear here once officially verified by Barangay Tinago administrators."
               actionText="Refresh Directory"
               onActionPress={loadData}
             />
           </View>
         )}
 
-        {/* Filter/Search Empty State (Workers exist, but filter matched none) */}
+        {/* Empty State: Filter Returned No Results */}
         {!loading && !error && workers.length > 0 && filteredWorkers.length === 0 && (
           <View style={styles.stateWrapper}>
             <EmptyState
@@ -284,11 +308,10 @@ export default function SeekerSearchScreen() {
 
                       {/* Verification Status Badge */}
                       <View style={styles.verificationBadgeRow}>
-                        <StatusBadge
-                          label="Verified Worker"
-                          status="success"
-                          size="sm"
-                        />
+                        <View style={styles.barangayVerifiedPill}>
+                          <Ionicons name="shield-checkmark" size={12} color={Colors.successDark} />
+                          <Text style={styles.barangayVerifiedText}>Barangay Verified</Text>
+                        </View>
                       </View>
                     </View>
                   </View>
@@ -347,7 +370,7 @@ export default function SeekerSearchScreen() {
                     <Button
                       title={isAvailable ? 'Request Service' : 'Worker Unavailable'}
                       variant={isAvailable ? 'primary' : 'outline'}
-                      size="sm"
+                      size="md"
                       disabled={!isAvailable}
                       onPress={() => {
                         router.push({
@@ -362,6 +385,11 @@ export default function SeekerSearchScreen() {
                           },
                         });
                       }}
+                      leftIcon={
+                        isAvailable ? (
+                          <Ionicons name="calendar-outline" size={16} color={Colors.textInverse} />
+                        ) : undefined
+                      }
                     />
                   </View>
                 </Card>
@@ -380,15 +408,28 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   header: {
+    backgroundColor: Colors.surface,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
-    backgroundColor: Colors.surface,
+    paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
+  headerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  backBtn: {
+    paddingTop: 4,
+    paddingRight: 4,
+  },
+  headerTextGroup: {
+    flex: 1,
+  },
   title: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.display,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -396,14 +437,13 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 2,
-    marginBottom: Spacing.sm,
   },
   searchContainer: {
     marginBottom: Spacing.sm,
   },
   filtersScroll: {
+    paddingVertical: 2,
     gap: Spacing.xs,
-    paddingBottom: Spacing.xs,
   },
   filterChip: {
     flexDirection: 'row',
@@ -415,40 +455,43 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSecondary,
     borderWidth: 1,
     borderColor: Colors.border,
+    marginRight: Spacing.xs,
   },
   filterChipActive: {
     backgroundColor: Colors.accent,
     borderColor: Colors.accent,
+    ...Shadows.subtle,
   },
   filterChipText: {
     fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
     fontWeight: Typography.weights.medium,
-    color: Colors.textPrimary,
   },
   filterChipTextActive: {
     color: Colors.textInverse,
     fontWeight: Typography.weights.bold,
   },
-  contentContainer: {
+  scrollContent: {
     padding: Spacing.lg,
     gap: Spacing.md,
     paddingBottom: Spacing.huge,
   },
   stateWrapper: {
-    paddingVertical: Spacing.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingVertical: Spacing.xxl,
   },
   resultsCountRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.xs,
+    paddingHorizontal: 2,
   },
   resultsCount: {
     fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
     color: Colors.textSecondary,
-    fontWeight: Typography.weights.semibold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   clearFilterText: {
     fontSize: Typography.sizes.xs,
@@ -458,15 +501,16 @@ const styles = StyleSheet.create({
   workerCard: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
+    padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.border,
-    ...Shadows.subtle,
+    ...Shadows.card,
   },
   cardTopRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: Spacing.md,
+    marginBottom: Spacing.sm,
   },
   workerInfo: {
     flex: 1,
@@ -478,50 +522,65 @@ const styles = StyleSheet.create({
   },
   nameGroup: {
     flex: 1,
-    paddingRight: Spacing.xs,
+    paddingRight: Spacing.sm,
   },
   workerName: {
-    fontSize: Typography.sizes.sm,
+    fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
   workerHandle: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.medium,
-    color: Colors.accent,
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
     marginTop: 1,
   },
   verificationBadgeRow: {
     marginTop: 6,
     flexDirection: 'row',
   },
+  barangayVerifiedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.xs,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+  },
+  barangayVerifiedText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.successDark,
+  },
   bioText: {
-    fontSize: Typography.sizes.xs,
+    fontSize: Typography.sizes.sm,
     color: Colors.textSecondary,
-    lineHeight: 18,
-    marginTop: Spacing.sm,
+    lineHeight: 20,
+    marginBottom: Spacing.sm,
   },
   servicesRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.xs,
-    marginTop: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
   servicePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceSecondary,
+    gap: 5,
+    backgroundColor: Colors.accentLight,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
-    borderRadius: BorderRadius.full,
+    borderRadius: BorderRadius.xs,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.accentBorder,
   },
   servicePillText: {
-    fontSize: Typography.sizes.xxs,
+    fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.medium,
-    color: Colors.textPrimary,
+    color: Colors.accent,
   },
   cardDivider: {
     height: 1,
@@ -530,9 +589,9 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
+    gap: Spacing.lg,
     alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: Spacing.md,
+    marginBottom: Spacing.md,
   },
   metaItem: {
     flexDirection: 'row',
@@ -540,11 +599,11 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   metaText: {
-    fontSize: Typography.sizes.xxs,
+    fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     fontWeight: Typography.weights.medium,
   },
   cardActionRow: {
-    marginTop: Spacing.md,
+    marginTop: Spacing.xs,
   },
 });

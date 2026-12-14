@@ -1,0 +1,77 @@
+# FixMo — Development Log
+
+> Log only verified work performed in each session. Do not fabricate past entries or test results.
+
+---
+
+## 2026-12-14 — T-01: Worker Job Lifecycle Mutations
+
+### Features / Work Completed
+- **BUG-07 — Fixed Seeker Hidden-Tab Redirect (`src/app/(seeker)/_layout.tsx`):**
+  - Replaced `href: null` with `tabBarButton: () => null` and `tabBarItemStyle: { display: 'none' }` on `search`, `request`, and `request-details` so Expo Router v58 does not redirect them back to `/`.
+  - Verified live on `http://localhost:8082/`: category taps stay on `/search`, 5-tab bar remains clean, `All Categories` lists verified worker `@fixmotest` (`Plumbing`), with 0 console errors and 0 failed network requests.
+- **Bug Sweep Fixes (`BUG-09`–`BUG-12`):**
+  - Wired `Go Offline` / `Go Online` on `src/app/(worker)/index.tsx` to `getWorkerProfile` + `updateWorkerProfile` so availability persists in Supabase.
+  - Switched `src/app/(seeker)/search.tsx` to `useFocusEffect` so verified workers refresh on return.
+  - Added `onBack={() => router.back()}` to `src/app/design-system.tsx`.
+  - Fixed `Barangay Desk` tab filtering in `src/app/(worker)/messages.tsx` and cleared `actionError` on tab switch in `src/app/(worker)/requests.tsx`.
+- **T-02 — Seeker Request Cancel:**
+  - Added `cancelSeekerServiceRequest` in `src/services/serviceRequests.ts` (scoped to authenticated seeker and `pending` requests).
+  - Added **Cancel Request** button, cross-platform confirmation `<Modal>`, and inline `cancelError` banner in `src/app/(seeker)/request-details.tsx`.
+  - `npm run typecheck`: 0 errors.
+- **T-01 RLS Migration & Live Verification (`BUG-01` Resolved):**
+  - Applied `supabase/migrations/20261214120000_service_requests_lifecycle_update_rls.sql` in Supabase (`Success. No rows returned`).
+  - Verified **Accept Job** live on `http://localhost:8082/requests`: `PATCH /rest/v1/service_requests` returned `HTTP 200` (`status: "accepted"`), moving the lead from `New Leads (4)` to `Assigned (1)` with 0 console errors.
+- **T-01 — Worker Job Actions:**
+  - Added `getAllowedWorkerTransitions` and `updateWorkerServiceRequestStatus` in `src/services/serviceRequests.ts` with transition validation and clear RLS error handling.
+  - Replaced `Alert.alert` placeholder stubs in `src/app/(worker)/requests.tsx` with real **Accept Job** (`accepted`), **Decline** (`rejected` with confirmation), and **Update Status** (`on_the_way` → `arrived` → `in_service` → `completed`) actions, plus per-card loading/disabled state (`updatingId`).
+
+### Affected Files
+- `src/services/serviceRequests.ts`
+- `src/app/(worker)/requests.tsx`
+- `docs/TASKS.md`
+- `docs/DEVLOG.md`
+
+### Testing Results
+- `npm run typecheck`: 0 errors.
+- `npx eslint src/services/serviceRequests.ts src/app/(worker)/requests.tsx`: 0 errors in new code; 1 pre-existing `react-hooks/preserve-manual-memoization` error on line 92 of `(worker)/requests.tsx`.
+- Live Supabase RLS update test on device: Pending user test.
+
+### Next Steps
+1. Test **T-01** on your phone (Accept / Decline / Update Status) to confirm Supabase RLS permits worker status updates.
+2. Implement **T-02**: Seeker request cancellation in `src/app/(seeker)/request-details.tsx`.
+
+---
+
+## 2026-12-09 — Project Resume, SDK 58 Upgrade & Documentation Setup
+
+### Features / Work Completed
+- **Expo SDK 58 Upgrade** *(completed in prior IDE session `14848233`, verified in current repo)*:
+  - Upgraded `expo` to `^58.0.0` and updated 14 SDK-compatible packages (`expo-router@~58.0.35`, `react@19.3.0`, `react-native@0.88.1`, etc.).
+  - Fixed TypeScript compatibility in `src/app/(seeker)/_layout.tsx`, `src/app/(worker)/_layout.tsx`, and `src/components/TextInput.tsx`.
+  - Confirmed app runs on physical device via `npx expo start --clear --tunnel ngrok`.
+- **Thesis Alignment Audit**:
+  - Audited codebase against `Chapter1-3_RevisionDec3801.docx` (Chapters 1–3).
+  - Identified implemented vs. simulated/missing features and manuscript discrepancies.
+- **Documentation System Created**:
+  - Created `docs/PROJECT.md`, `docs/TASKS.md`, `docs/DEVLOG.md`, `docs/BUGS.md`, `docs/UI_DESIGN.md`, and `docs/references/`.
+
+### Affected Files (This Session)
+- `docs/PROJECT.md` (new)
+- `docs/TASKS.md` (new)
+- `docs/DEVLOG.md` (new)
+- `docs/BUGS.md` (new)
+- `docs/UI_DESIGN.md` (new)
+- `docs/references/` (new)
+
+*(Note: Uncommitted code changes from prior sessions remain in the working tree across `app.json`, `package.json`, `package-lock.json`, `eslint.config.js`, `assets/auth-hero-bg.jpg`, `src/components/`, and `src/app/`.)*
+
+### Testing Results (Observed in Handoff)
+- `npx expo-doctor`: 20/20 checks passed.
+- `npm run typecheck` (`tsc --noEmit`): 0 errors.
+- `npx expo lint`: 54 pre-existing issues (21 errors, 33 warnings — mostly React 19 ESLint rules in `eslint-config-expo@~58.0.4`).
+
+### Next Steps
+1. Implement **T-01**: Wire worker Accept / Decline / Status progression in `src/app/(worker)/requests.tsx` and `src/services/serviceRequests.ts`.
+2. Implement **T-02**: Wire seeker cancellation in `src/app/(seeker)/request-details.tsx`.
+3. Begin **T-03**: Real camera/gallery capture and 4-category AI classification in `src/app/(seeker)/scan.tsx`.

@@ -39,6 +39,7 @@ export default function DesignSystemDemoScreen() {
       <Header
         title="FixMo Design System"
         subtitle="Barangay Tinago Foundation"
+        onBack={() => router.back()}
         showBorder
         rightAction={
           <StatusBadge label="v1.0" status="accent" size="sm" />

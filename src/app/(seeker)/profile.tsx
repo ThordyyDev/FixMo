@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, BorderRadius, Typography } from '@/constants/theme';
+import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import { Avatar, Button, SupabaseConnectionCard } from '@/components';
 import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -311,7 +311,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   switchRoleCard: {
-    margin: Spacing.lg,
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.lg,
+    marginBottom: Spacing.md,
     backgroundColor: Colors.accentLight,
     borderWidth: 1,
     borderColor: Colors.accentBorder,
@@ -418,13 +420,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   adminPortalCard: {
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.lg,
     backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl,
     padding: Spacing.lg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Colors.successBorder,
-    marginBottom: Spacing.xl,
     gap: Spacing.md,
+    ...Shadows.subtle,
   },
   adminPortalHeader: {
     flexDirection: 'row',

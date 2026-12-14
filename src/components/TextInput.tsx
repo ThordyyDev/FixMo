@@ -22,10 +22,13 @@ export interface TextInputProps extends RNTextInputProps {
   isPassword?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
+  wrapperStyle?: StyleProp<ViewStyle>;
   required?: boolean;
 }
 
-export const TextInput = React.forwardRef<RNTextInput, TextInputProps>(({
+type RNTextInputRef = React.ComponentRef<typeof RNTextInput>;
+
+export const TextInput = React.forwardRef<RNTextInputRef, TextInputProps>(({
   label,
   helperText,
   errorText,
@@ -34,6 +37,7 @@ export const TextInput = React.forwardRef<RNTextInput, TextInputProps>(({
   isPassword = false,
   containerStyle,
   inputStyle,
+  wrapperStyle,
   required = false,
   editable = true,
   value,
@@ -43,9 +47,9 @@ export const TextInput = React.forwardRef<RNTextInput, TextInputProps>(({
 }, ref) => {
   const [isFocused, setIsFocused] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const innerRef = React.useRef<RNTextInput>(null);
+  const innerRef = React.useRef<RNTextInputRef>(null);
 
-  React.useImperativeHandle(ref, () => innerRef.current as RNTextInput);
+  React.useImperativeHandle(ref, () => innerRef.current as RNTextInputRef);
 
   const hasError = !!errorText;
   const isSecure = isPassword && !showPassword;
@@ -69,6 +73,7 @@ export const TextInput = React.forwardRef<RNTextInput, TextInputProps>(({
         }}
         style={[
           styles.inputWrapper,
+          wrapperStyle,
           isFocused && styles.inputWrapperFocused,
           hasError && styles.inputWrapperError,
           !editable && styles.inputWrapperDisabled,

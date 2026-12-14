@@ -5,10 +5,11 @@ import {
   View,
   ScrollView,
   Pressable,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
   Header,
@@ -91,7 +92,33 @@ const SCHEDULE_PRESETS: SchedulePreset[] = [
   },
 ];
 
+// Demo sample repair images for defense and testing
+const SAMPLE_PHOTOS = [
+  {
+    id: 'pvc-leak',
+    label: 'Kitchen PVC Pipe Leak Photo',
+    path: 'samples/tinago_pvc_leak_2026.jpg',
+    category: 'Plumbing',
+    icon: 'water-outline' as const,
+  },
+  {
+    id: 'socket-scorch',
+    label: 'Wall Outlet Scorch Photo',
+    path: 'samples/tinago_breaker_spark_2026.jpg',
+    category: 'Electrical',
+    icon: 'flash-outline' as const,
+  },
+  {
+    id: 'cabinet-hinge',
+    label: 'Loose Door Hinge Photo',
+    path: 'samples/tinago_cabinet_hinge_2026.jpg',
+    category: 'Carpentry',
+    icon: 'hammer-outline' as const,
+  },
+];
+
 export default function SeekerRequestServiceScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const params = useLocalSearchParams<{ workerId?: string; categoryId?: string }>();
 
@@ -106,6 +133,11 @@ export default function SeekerRequestServiceScreen() {
   const [serviceAddress, setServiceAddress] = useState('');
   const [selectedSchedulePreset, setSelectedSchedulePreset] = useState<string>('asap');
   const [preferredScheduleISO, setPreferredScheduleISO] = useState<string | null>(null);
+
+  // Photo Attachment State
+  const [attachedPhotoName, setAttachedPhotoName] = useState<string | null>(null);
+  const [attachedPhotoPath, setAttachedPhotoPath] = useState<string | null>(null);
+  const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
 
   // Validation & Submission State
   const [errors, setErrors] = useState<{
@@ -171,6 +203,18 @@ export default function SeekerRequestServiceScreen() {
     setPreferredScheduleISO(preset.getISO());
   };
 
+  // Attach a photo sample
+  const handleSelectPhoto = (sample: typeof SAMPLE_PHOTOS[0]) => {
+    setAttachedPhotoName(sample.label);
+    setAttachedPhotoPath(sample.path);
+    setIsPhotoPickerOpen(false);
+  };
+
+  const handleClearPhoto = () => {
+    setAttachedPhotoName(null);
+    setAttachedPhotoPath(null);
+  };
+
   // Validate form client-side
   const validateForm = (): boolean => {
     const newErrors: {
@@ -234,6 +278,7 @@ export default function SeekerRequestServiceScreen() {
         description: description.trim(),
         serviceAddress: serviceAddress.trim(),
         preferredSchedule: preferredScheduleISO,
+        imagePath: attachedPhotoPath,
       });
 
       if (error) {
@@ -254,15 +299,14 @@ export default function SeekerRequestServiceScreen() {
     }
   };
 
-  // ================= RENDER ================= //
-
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <Header
         title="Request Service"
-        subtitle={worker ? (worker.full_name || worker.username) : undefined}
+        subtitle={
+          worker ? `Booking with ${worker.full_name || worker.username}` : 'Submit service details'
+        }
         onBack={() => router.back()}
-        showBorder
       />
 
       {/* Loading worker state */}
@@ -340,6 +384,15 @@ export default function SeekerRequestServiceScreen() {
                 <Text style={styles.summaryValue}>Flexible / ASAP</Text>
               </View>
             )}
+
+            {attachedPhotoName && (
+              <View style={styles.summaryRow}>
+                <Text style={styles.summaryLabel}>Attached Photo</Text>
+                <Text style={styles.summaryValue} numberOfLines={1}>
+                  {attachedPhotoName}
+                </Text>
+              </View>
+            )}
           </Card>
 
           <View style={styles.successActions}>
@@ -410,7 +463,10 @@ export default function SeekerRequestServiceScreen() {
                     size="sm"
                     showDot
                   />
-                  <StatusBadge label="Verified Worker" status="success" size="sm" />
+                  <View style={styles.verifiedSmallPill}>
+                    <Ionicons name="shield-checkmark" size={11} color={Colors.successDark} />
+                    <Text style={styles.verifiedSmallText}>Barangay Verified</Text>
+                  </View>
                 </View>
               </View>
             </View>
@@ -443,7 +499,7 @@ export default function SeekerRequestServiceScreen() {
               <Text style={styles.sectionTitle}>
                 Service Needed <Text style={styles.requiredAsterisk}>*</Text>
               </Text>
-              <Text style={styles.sectionSubtitle}>Services offered by this worker</Text>
+              <Text style={styles.sectionSubtitle}>Select the service requested from this worker</Text>
             </View>
 
             {worker.services && worker.services.length > 0 ? (
@@ -517,6 +573,57 @@ export default function SeekerRequestServiceScreen() {
               helperText={`${description.trim().length} / 2,000 characters (minimum 5)`}
               editable={!submitting && worker.availability_status === 'available'}
             />
+          </View>
+
+          {/* Section: Optional Photo Attachment */}
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Attach Repair Photo (Optional)</Text>
+            <Text style={styles.sectionSubtitle}>
+              Help the technician prepare appropriate tools and materials
+            </Text>
+
+            {attachedPhotoName ? (
+              <View style={styles.attachedPhotoCard}>
+                <View style={styles.attachedPhotoInfo}>
+                  <Ionicons name="image" size={24} color={Colors.accent} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.attachedPhotoTitle} numberOfLines={1}>
+                      {attachedPhotoName}
+                    </Text>
+                    <Text style={styles.attachedPhotoStatus}>
+                      Photo attached to request
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.attachedPhotoActions}>
+                  <Pressable
+                    onPress={() => setIsPhotoPickerOpen(true)}
+                    style={styles.attachedPhotoActionBtn}
+                  >
+                    <Text style={styles.attachedPhotoActionText}>Change</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleClearPhoto}
+                    style={styles.attachedPhotoActionBtn}
+                  >
+                    <Text style={[styles.attachedPhotoActionText, { color: Colors.error }]}>
+                      Remove
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => setIsPhotoPickerOpen(true)}
+                style={styles.photoUploadBox}
+              >
+                <Ionicons name="camera-outline" size={28} color={Colors.accent} />
+                <Text style={styles.photoUploadTitle}>Attach Photo / Diagnostic Scan</Text>
+                <Text style={styles.photoUploadSub}>
+                  Take a photo or attach a sample damage image
+                </Text>
+              </Pressable>
+            )}
           </View>
 
           {/* Section: Service Address */}
@@ -609,6 +716,64 @@ export default function SeekerRequestServiceScreen() {
           </View>
         </ScrollView>
       )}
+
+      {/* Photo Picker Modal */}
+      <Modal
+        visible={isPhotoPickerOpen}
+        animationType="slide"
+        transparent
+        statusBarTranslucent
+        onRequestClose={() => setIsPhotoPickerOpen(false)}
+      >
+        <View style={styles.photoModalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setIsPhotoPickerOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss photo picker"
+          />
+          <View style={[styles.photoModalSheet, { paddingBottom: Math.max(insets.bottom + 16, 28) }]}>
+            <View style={styles.photoModalHeader}>
+              <Text style={styles.photoModalTitle}>Attach Repair Photo</Text>
+              <Pressable onPress={() => setIsPhotoPickerOpen(false)}>
+                <Ionicons name="close" size={20} color={Colors.textSecondary} />
+              </Pressable>
+            </View>
+
+            <Text style={styles.photoModalSub}>
+              Select a sample repair photo to simulate camera damage capture:
+            </Text>
+
+            <View style={styles.photoModalList}>
+              {SAMPLE_PHOTOS.map((sample) => (
+                <Pressable
+                  key={sample.id}
+                  onPress={() => handleSelectPhoto(sample)}
+                  style={styles.photoModalItem}
+                >
+                  <View style={styles.photoModalIcon}>
+                    <Ionicons name={sample.icon} size={22} color={Colors.accent} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.photoModalLabel}>{sample.label}</Text>
+                    <Text style={styles.photoModalCat}>Category: {sample.category}</Text>
+                  </View>
+                  <Ionicons name="checkmark-circle-outline" size={18} color={Colors.textTertiary} />
+                </Pressable>
+              ))}
+            </View>
+
+            <Button
+              title="Cancel"
+              variant="outline"
+              size="md"
+              fullWidth
+              onPress={() => setIsPhotoPickerOpen(false)}
+              style={{ marginTop: Spacing.md }}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -659,7 +824,7 @@ const styles = StyleSheet.create({
   workerSummaryCard: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
+    padding: Spacing.lg,
     ...Shadows.subtle,
   },
   workerSummaryTop: {
@@ -683,9 +848,23 @@ const styles = StyleSheet.create({
   },
   workerBadgesRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: Spacing.xs,
     marginTop: Spacing.xs,
+  },
+  verifiedSmallPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.successLight,
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: 2,
+    borderRadius: BorderRadius.xs,
+  },
+  verifiedSmallText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.successDark,
   },
   workerMetaRow: {
     flexDirection: 'row',
@@ -803,6 +982,69 @@ const styles = StyleSheet.create({
   schedulePresetSublabelActive: {
     color: Colors.accent,
   },
+  photoUploadBox: {
+    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1.5,
+    borderColor: Colors.border,
+    borderStyle: 'dashed',
+    padding: Spacing.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.xs,
+  },
+  photoUploadTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
+    marginTop: Spacing.xs,
+  },
+  photoUploadSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  attachedPhotoCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    padding: Spacing.md,
+    marginTop: Spacing.xs,
+    gap: Spacing.sm,
+  },
+  attachedPhotoInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  attachedPhotoTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  attachedPhotoStatus: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.successDark,
+    marginTop: 2,
+  },
+  attachedPhotoActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: Spacing.md,
+    paddingTop: Spacing.xs,
+    borderTopWidth: 1,
+    borderTopColor: Colors.divider,
+  },
+  attachedPhotoActionBtn: {
+    paddingVertical: 2,
+    paddingHorizontal: Spacing.xs,
+  },
+  attachedPhotoActionText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
   securityNoticeCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -877,5 +1119,68 @@ const styles = StyleSheet.create({
   successActions: {
     width: '100%',
     marginTop: Spacing.xl,
+  },
+  photoModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  photoModalSheet: {
+    width: '100%',
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.xxl,
+    borderTopRightRadius: BorderRadius.xxl,
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    padding: Spacing.lg,
+    maxHeight: '85%',
+    ...Shadows.elevated,
+  },
+  photoModalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: Spacing.sm,
+  },
+  photoModalTitle: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  photoModalSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginBottom: Spacing.md,
+  },
+  photoModalList: {
+    gap: Spacing.sm,
+  },
+  photoModalItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  photoModalIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.accentLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoModalLabel: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  photoModalCat: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
 });

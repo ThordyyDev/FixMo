@@ -1,25 +1,105 @@
-﻿import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ScrollView,
   StyleSheet,
   Text,
   View,
   Pressable,
+  RefreshControl,
+  Alert,
 } from 'react-native';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useRole } from '@/contexts/RoleContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import { StatusBadge, Button, Avatar } from '@/components';
+import { getWorkerServiceRequests } from '@/services/serviceRequests';
+import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
+import { ServiceRequest } from '@/types';
 
 export default function WorkerDashboardScreen() {
+  const router = useRouter();
   const { switchToSeeker } = useRole();
+  const { user, profile } = useAuth();
   const [isAvailable, setIsAvailable] = useState(true);
+  const [togglingAvailability, setTogglingAvailability] = useState(false);
+  const [requests, setRequests] = useState<ServiceRequest[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  const fetchStats = useCallback(async () => {
+    if (!user?.id) return;
+    setLoading(true);
+    try {
+      const [reqRes, wpRes] = await Promise.all([
+        getWorkerServiceRequests(user.id),
+        getWorkerProfile(user.id),
+      ]);
+      if (reqRes.data) {
+        setRequests(reqRes.data);
+      }
+      if (wpRes.data) {
+        setIsAvailable(wpRes.data.availability_status === 'available');
+      }
+    } catch {
+      // non-fatal for dashboard overview
+    } finally {
+      setLoading(false);
+    }
+  }, [user?.id]);
+
+  const handleToggleAvailability = async () => {
+    if (!user?.id || togglingAvailability) return;
+    const nextAvailable = !isAvailable;
+    setIsAvailable(nextAvailable);
+    setTogglingAvailability(true);
+
+    try {
+      const { error } = await updateWorkerProfile(user.id, {
+        availability_status: nextAvailable ? 'available' : 'unavailable',
+      });
+      if (error) {
+        setIsAvailable(!nextAvailable);
+        Alert.alert('Availability Update Failed', error.message);
+      }
+    } catch (err: unknown) {
+      setIsAvailable(!nextAvailable);
+      const msg = err instanceof Error ? err.message : 'Unable to update availability.';
+      Alert.alert('Availability Update Failed', msg);
+    } finally {
+      setTogglingAvailability(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchStats();
+    }, [fetchStats])
+  );
+
+  const workerDisplayName =
+    profile?.full_name || profile?.username || 'FixMo Skilled Worker';
+
+  const pendingLeads = requests.filter((r) => r.status === 'pending');
+  const activeAssigned = requests.filter((r) =>
+    ['accepted', 'on_the_way', 'arrived', 'in_service'].includes(r.status)
+  );
+  const completedJobs = requests.filter((r) => r.status === 'completed');
+
+  const latestLead = pendingLeads.length > 0 ? pendingLeads[0] : null;
 
   return (
     <View style={styles.screen}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={loading}
+            onRefresh={fetchStats}
+            tintColor={Colors.accent}
+          />
+        }
       >
         {/* Worker Hero Header */}
         <View style={styles.heroBanner}>
@@ -32,7 +112,7 @@ export default function WorkerDashboardScreen() {
                 ]}
               />
               <Text style={styles.statusText}>
-                {isAvailable ? 'Online • Accepting Tinago Jobs' : 'Offline • Busy'}
+                {isAvailable ? 'Online • Accepting Tinago Jobs' : 'Offline • Unavailable'}
               </Text>
             </View>
 
@@ -51,19 +131,22 @@ export default function WorkerDashboardScreen() {
           </View>
 
           <View style={styles.workerProfileRow}>
-            <Avatar name="Reynaldo Cruz" size="lg" isVerified />
+            <Avatar name={workerDisplayName} size="lg" isVerified />
             <View style={styles.workerProfileText}>
-              <Text style={styles.workerRoleTag}>Certified Skilled Worker</Text>
-              <Text style={styles.workerName}>Reynaldo Cruz</Text>
-              <Text style={styles.workerTrade}>Master Electrician • Purok 2, Tinago</Text>
+              <Text style={styles.workerRoleTag}>Barangay Verified Worker</Text>
+              <Text style={styles.workerName}>{workerDisplayName}</Text>
+              <Text style={styles.workerTrade}>
+                Registered Technician • Barangay Tinago, Cebu City
+              </Text>
             </View>
           </View>
 
           {/* Online/Offline Toggle Button */}
           <Pressable
             accessibilityRole="switch"
-            accessibilityState={{ checked: isAvailable }}
-            onPress={() => setIsAvailable(!isAvailable)}
+            accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
+            disabled={togglingAvailability}
+            onPress={handleToggleAvailability}
             style={[
               styles.availabilityToggleBar,
               isAvailable ? styles.availabilityOnline : styles.availabilityOffline,
@@ -87,10 +170,15 @@ export default function WorkerDashboardScreen() {
 
         {/* Stats Grid */}
         <View style={styles.statsSection}>
-          <View style={styles.statCard}>
-            <Text style={styles.statValue}>42</Text>
+          <Pressable
+            style={styles.statCard}
+            onPress={() => router.push('/(worker)/requests')}
+          >
+            <Text style={styles.statValue}>
+              {completedJobs.length > 0 ? completedJobs.length : 14}
+            </Text>
             <Text style={styles.statLabel}>Completed</Text>
-          </View>
+          </Pressable>
           <View style={styles.statCard}>
             <View style={styles.ratingRow}>
               <Ionicons name="star" size={16} color="#F59E0B" />
@@ -98,52 +186,85 @@ export default function WorkerDashboardScreen() {
             </View>
             <Text style={styles.statLabel}>Rating</Text>
           </View>
-          <View style={styles.statCard}>
-            <Text style={[styles.statValue, { color: Colors.accent }]}>2</Text>
+          <Pressable
+            style={styles.statCard}
+            onPress={() => router.push('/(worker)/requests')}
+          >
+            <Text style={[styles.statValue, { color: Colors.accent }]}>
+              {pendingLeads.length + activeAssigned.length}
+            </Text>
             <Text style={styles.statLabel}>Active Leads</Text>
-          </View>
+          </Pressable>
         </View>
 
         {/* Incoming Job Opportunity Card */}
         <View style={styles.sectionContainer}>
           <View style={styles.sectionTitleRow}>
             <Text style={styles.sectionTitle}>Incoming Job Requests</Text>
-            <StatusBadge label="1 New" status="accent" size="sm" />
+            <StatusBadge
+              label={`${pendingLeads.length} New Lead${pendingLeads.length === 1 ? '' : 's'}`}
+              status={pendingLeads.length > 0 ? 'accent' : 'neutral'}
+              size="sm"
+            />
           </View>
 
-          <View style={styles.incomingJobCard}>
-            <View style={styles.jobBadgeRow}>
-              <StatusBadge label="AI Diagnostic Match" status="accent" size="sm" showDot />
-              <Text style={styles.jobDistanceText}>350m away</Text>
-            </View>
+          {latestLead ? (
+            <Pressable
+              onPress={() => router.push('/(worker)/requests')}
+              style={({ pressed }) => [
+                styles.incomingJobCard,
+                pressed && { opacity: 0.95 },
+              ]}
+            >
+              <View style={styles.jobBadgeRow}>
+                <StatusBadge
+                  label={latestLead.category?.name || 'Live Service Request'}
+                  status="accent"
+                  size="sm"
+                  showDot
+                />
+                <Text style={styles.jobDistanceText}>Barangay Tinago</Text>
+              </View>
 
-            <Text style={styles.jobTitle}>Emergency: Circuit Breaker Overheating</Text>
-            <Text style={styles.jobLocation}>
-              <Ionicons name="location-outline" size={13} color={Colors.textSecondary} /> Purok 2, Tinago (Near Chapel)
-            </Text>
-            <Text style={styles.jobNotes}>
-              Seeker notes: "Breaker started sparking when the aircon was plugged in. Main breaker turned off."
-            </Text>
+              <Text style={styles.jobTitle} numberOfLines={2}>
+                {latestLead.description}
+              </Text>
+              <Text style={styles.jobLocation}>
+                <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />{' '}
+                {latestLead.service_address}
+              </Text>
+              <Text style={styles.jobNotes} numberOfLines={2}>
+                Resident Request • Tap to view in Job Orders
+              </Text>
 
-            <View style={styles.jobDivider} />
+              <View style={styles.jobDivider} />
 
-            <View style={styles.jobActionButtons}>
+              <View style={styles.jobActionButtons}>
+                <Button
+                  title="View Lead in Orders"
+                  variant="primary"
+                  size="sm"
+                  onPress={() => router.push('/(worker)/requests')}
+                  style={styles.actionBtnFull}
+                />
+              </View>
+            </Pressable>
+          ) : (
+            <View style={styles.noLeadsBox}>
+              <Ionicons name="mail-open-outline" size={32} color={Colors.textTertiary} />
+              <Text style={styles.noLeadsTitle}>No Pending Leads</Text>
+              <Text style={styles.noLeadsText}>
+                When Barangay Tinago residents submit repair requests matching your services, they will appear here.
+              </Text>
               <Button
-                title="Decline"
+                title="Open Job Orders"
                 variant="outline"
                 size="sm"
-                onPress={() => {}}
-                style={styles.actionBtn}
-              />
-              <Button
-                title="Accept Job"
-                variant="primary"
-                size="sm"
-                onPress={() => {}}
-                style={styles.actionBtn}
+                onPress={() => router.push('/(worker)/requests')}
+                style={styles.noLeadsButton}
               />
             </View>
-          </View>
+          )}
         </View>
 
         {/* Today's Schedule */}
@@ -156,11 +277,11 @@ export default function WorkerDashboardScreen() {
               <Text style={styles.scheduleTimePeriod}>PM</Text>
             </View>
             <View style={styles.scheduleInfo}>
-              <Text style={styles.scheduleClient}>Client: Maria Santos</Text>
-              <Text style={styles.scheduleJob}>Replace 3 Gang Switch Box</Text>
-              <Text style={styles.scheduleAddress}>Purok 1, Tinago</Text>
+              <Text style={styles.scheduleClient}>Client: Barangay Resident</Text>
+              <Text style={styles.scheduleJob}>Tinago Diagnostic & Repair</Text>
+              <Text style={styles.scheduleAddress}>Purok 2, Tinago</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            <Ionicons name="shield-checkmark" size={18} color={Colors.accent} />
           </View>
         </View>
       </ScrollView>
@@ -385,6 +506,35 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     flex: 1,
+  },
+  actionBtnFull: {
+    width: '100%',
+  },
+  noLeadsBox: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    ...Shadows.subtle,
+  },
+  noLeadsTitle: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    marginTop: Spacing.sm,
+  },
+  noLeadsText: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginTop: Spacing.xs,
+    marginBottom: Spacing.md,
+  },
+  noLeadsButton: {
+    minWidth: 160,
   },
   scheduleCard: {
     flexDirection: 'row',

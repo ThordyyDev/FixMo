@@ -1,4 +1,4 @@
-﻿export * from './Button';
+export * from './Button';
 export * from './TextInput';
 export * from './Card';
 export * from './ScreenContainer';
@@ -10,3 +10,4 @@ export * from './StatusBadge';
 export * from './Avatar';
 export * from './ServiceCategoryCard';
 export * from './SupabaseConnectionCard';
+export * from './AuthScreen';

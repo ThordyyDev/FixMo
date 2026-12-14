@@ -532,3 +532,192 @@ function sanitizeServiceRequestError(error: { code?: string; message?: string } 
 
   return 'Unable to process service request. Please check your connection and try again.';
 }
+
+/**
+ * Valid worker status transitions for assigned service requests.
+ */
+const WORKER_ALLOWED_TRANSITIONS: Record<ServiceRequestStatus, ServiceRequestStatus[]> = {
+  pending: ['accepted', 'rejected'],
+  accepted: ['on_the_way', 'arrived', 'in_service', 'completed'],
+  on_the_way: ['arrived', 'in_service', 'completed'],
+  arrived: ['in_service', 'completed'],
+  in_service: ['completed'],
+  rejected: [],
+  cancelled: [],
+  completed: [],
+};
+
+/**
+ * Returns the valid next statuses a worker can transition a request into.
+ */
+export const getAllowedWorkerTransitions = (
+  currentStatus: ServiceRequestStatus
+): ServiceRequestStatus[] => {
+  return WORKER_ALLOWED_TRANSITIONS[currentStatus] || [];
+};
+
+/**
+ * Updates the status of an assigned service request as the authenticated worker.
+ */
+export const updateWorkerServiceRequestStatus = async (
+  requestId: string,
+  nextStatus: ServiceRequestStatus,
+  currentStatus?: ServiceRequestStatus
+): Promise<{ data: ServiceRequest | null; error: Error | null }> => {
+  const cleanId = requestId.trim();
+  if (!cleanId) {
+    return {
+      data: null,
+      error: new Error('Service request ID is required.'),
+    };
+  }
+
+  if (currentStatus && !getAllowedWorkerTransitions(currentStatus).includes(nextStatus)) {
+    return {
+      data: null,
+      error: new Error(
+        `Cannot transition request from "${SERVICE_REQUEST_STATUS_LABELS[currentStatus] || currentStatus}" to "${SERVICE_REQUEST_STATUS_LABELS[nextStatus] || nextStatus}".`
+      ),
+    };
+  }
+
+  try {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !authData?.user?.id) {
+      return {
+        data: null,
+        error: new Error('Authentication required. Please sign in to update job status.'),
+      };
+    }
+
+    const workerId = authData.user.id;
+
+    const { data, error } = await supabase
+      .from('service_requests')
+      .update({ status: nextStatus })
+      .eq('id', cleanId)
+      .eq('worker_id', workerId)
+      .select(SERVICE_REQUEST_SELECT_QUERY)
+      .single();
+
+    if (error) {
+      if (__DEV__) {
+        console.warn('[FixMo ServiceRequests] Worker status update error:', error.message);
+      }
+      const lower = (error.message || '').toLowerCase();
+      if (lower.includes('row-level security') || lower.includes('permission denied')) {
+        return {
+          data: null,
+          error: new Error(
+            'Permission denied by Supabase RLS. Ensure workers are allowed to update status on their assigned service_requests.'
+          ),
+        };
+      }
+      return {
+        data: null,
+        error: new Error(sanitizeServiceRequestError(error)),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: new Error('Service request not found or not assigned to your account.'),
+      };
+    }
+
+    return {
+      data: mapServiceRequestRow(data as unknown as ServiceRequestRow),
+      error: null,
+    };
+  } catch (err: unknown) {
+    if (__DEV__) {
+      console.warn('[FixMo ServiceRequests] Unexpected error in updateWorkerServiceRequestStatus:', err);
+    }
+    const message =
+      err instanceof Error ? err.message : 'An unexpected error occurred while updating job status.';
+    return {
+      data: null,
+      error: new Error(message),
+    };
+  }
+};
+
+/**
+ * Cancels a pending service request as the authenticated seeker.
+ */
+export const cancelSeekerServiceRequest = async (
+  requestId: string
+): Promise<{ data: ServiceRequest | null; error: Error | null }> => {
+  const cleanId = requestId.trim();
+  if (!cleanId) {
+    return {
+      data: null,
+      error: new Error('Service request ID is required.'),
+    };
+  }
+
+  try {
+    const { data: authData, error: authError } = await supabase.auth.getUser();
+
+    if (authError || !authData?.user?.id) {
+      return {
+        data: null,
+        error: new Error('Authentication required. Please sign in to cancel this request.'),
+      };
+    }
+
+    const seekerId = authData.user.id;
+
+    const { data, error } = await supabase
+      .from('service_requests')
+      .update({ status: 'cancelled' })
+      .eq('id', cleanId)
+      .eq('seeker_id', seekerId)
+      .eq('status', 'pending')
+      .select(SERVICE_REQUEST_SELECT_QUERY)
+      .single();
+
+    if (error) {
+      if (__DEV__) {
+        console.warn('[FixMo ServiceRequests] Seeker cancel error:', error.message);
+      }
+      const lower = (error.message || '').toLowerCase();
+      if (lower.includes('row-level security') || lower.includes('permission denied')) {
+        return {
+          data: null,
+          error: new Error(
+            'Unable to cancel this request. Only your own pending requests can be cancelled.'
+          ),
+        };
+      }
+      return {
+        data: null,
+        error: new Error(sanitizeServiceRequestError(error)),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: new Error('Request could not be cancelled (it may no longer be pending).'),
+      };
+    }
+
+    return {
+      data: mapServiceRequestRow(data as unknown as ServiceRequestRow),
+      error: null,
+    };
+  } catch (err: unknown) {
+    if (__DEV__) {
+      console.warn('[FixMo ServiceRequests] Unexpected error in cancelSeekerServiceRequest:', err);
+    }
+    const message =
+      err instanceof Error ? err.message : 'An unexpected error occurred while cancelling request.';
+    return {
+      data: null,
+      error: new Error(message),
+    };
+  }
+};

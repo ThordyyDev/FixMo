@@ -301,6 +301,13 @@ export default function SeekerRequestsScreen() {
                     {req.description}
                   </Text>
 
+                  {req.image_path ? (
+                    <View style={styles.photoIndicatorRow}>
+                      <Ionicons name="image-outline" size={13} color={Colors.accent} />
+                      <Text style={styles.photoIndicatorText}>Diagnostic Photo Attached</Text>
+                    </View>
+                  ) : null}
+
                   {/* Location & Submission Date */}
                   <Text style={styles.metaLocation}>
                     <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />{' '}
@@ -491,6 +498,22 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
     marginBottom: 4,
     lineHeight: 20,
+  },
+  photoIndicatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.surfaceSecondary,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.xs,
+    alignSelf: 'flex-start',
+    marginBottom: Spacing.xs,
+  },
+  photoIndicatorText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
   },
   metaLocation: {
     fontSize: Typography.sizes.xs,

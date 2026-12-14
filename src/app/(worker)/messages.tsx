@@ -99,7 +99,11 @@ export default function WorkerMessagesScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollList}
       >
-        {WORKER_CHATS.map((chat) => (
+        {WORKER_CHATS.filter((chat) =>
+          activeTab === 'desk'
+            ? chat.purok === 'Community Desk'
+            : chat.purok !== 'Community Desk'
+        ).map((chat) => (
           <Pressable
             key={chat.id}
             accessibilityRole="button"

@@ -6,6 +6,7 @@ import {
   View,
   ScrollView,
   Pressable,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,6 +49,7 @@ interface MenuItemProps {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   badge?: string;
+  badgeVariant?: 'success' | 'warning' | 'error' | 'accent' | 'default';
   onPress: () => void;
   showDivider?: boolean;
 }
@@ -56,33 +58,54 @@ const MenuItem: React.FC<MenuItemProps> = ({
   icon,
   title,
   badge,
+  badgeVariant = 'success',
   onPress,
   showDivider = true,
-}) => (
-  <>
-    <Pressable
-      style={({ pressed }) => [
-        styles.menuItem,
-        pressed && styles.menuItemPressed,
-      ]}
-      onPress={onPress}
-    >
-      <View style={styles.menuLeft}>
-        <Ionicons name={icon} size={20} color={Colors.textSecondary} />
-        <Text style={styles.menuTitle}>{title}</Text>
-      </View>
-      <View style={styles.menuRight}>
-        {badge ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge}</Text>
-          </View>
-        ) : null}
-        <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
-      </View>
-    </Pressable>
-    {showDivider && <View style={styles.menuDivider} />}
-  </>
-);
+}) => {
+  const getBadgeColors = () => {
+    switch (badgeVariant) {
+      case 'warning':
+        return { bg: Colors.warningLight, text: Colors.warningDark };
+      case 'error':
+        return { bg: Colors.errorLight, text: Colors.errorDark };
+      case 'accent':
+        return { bg: Colors.accentLight, text: Colors.accent };
+      case 'default':
+        return { bg: Colors.surfaceSecondary, text: Colors.textSecondary };
+      case 'success':
+      default:
+        return { bg: Colors.successLight, text: Colors.successDark };
+    }
+  };
+
+  const badgeStyle = getBadgeColors();
+
+  return (
+    <>
+      <Pressable
+        style={({ pressed }) => [
+          styles.menuItem,
+          pressed && styles.menuItemPressed,
+        ]}
+        onPress={onPress}
+      >
+        <View style={styles.menuLeft}>
+          <Ionicons name={icon} size={20} color={Colors.textSecondary} />
+          <Text style={styles.menuTitle}>{title}</Text>
+        </View>
+        <View style={styles.menuRight}>
+          {badge ? (
+            <View style={[styles.badge, { backgroundColor: badgeStyle.bg }]}>
+              <Text style={[styles.badgeText, { color: badgeStyle.text }]}>{badge}</Text>
+            </View>
+          ) : null}
+          <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+        </View>
+      </Pressable>
+      {showDivider && <View style={styles.menuDivider} />}
+    </>
+  );
+};
 
 const getVerificationBadge = (status?: WorkerVerificationStatus) => {
   switch (status) {
@@ -103,6 +126,10 @@ export default function WorkerProfileScreen() {
   const { switchToSeeker } = useRole();
   const { user, profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
+
+  // Modal visibility states for customization
+  const [showWorkerProfileModal, setShowWorkerProfileModal] = useState<boolean>(false);
+  const [showServicesModal, setShowServicesModal] = useState<boolean>(false);
 
   // Worker profile state
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
@@ -455,612 +482,67 @@ export default function WorkerProfileScreen() {
           </View>
         )}
 
-        {/* Section: Worker Profile Foundation */}
+                {/* Section: Worker Management */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>Worker Profile</Text>
-
-          {/* Loading State */}
-          {loading && (
-            <Card variant="outlined" style={styles.stateCard}>
-              <LoadingIndicator size="small" message="Loading worker profile..." />
-            </Card>
-          )}
-
-          {/* Load Error State */}
-          {!loading && loadError && (
-            <Card variant="outlined" style={styles.stateCard}>
-              <ErrorMessage
-                message={loadError}
-                onRetry={loadProfile}
-                retryText="Try Again"
-              />
-            </Card>
-          )}
-
-          {/* Empty / Initial Setup State */}
-          {!loading && !loadError && !workerProfile && (
-            <>
-              {!isSettingUp ? (
-                <Card variant="outlined" style={styles.emptyCard}>
-                  <EmptyState
-                    iconName="construct-outline"
-                    title="No Worker Profile Set Up"
-                    description="Set up your profile to receive service inquiries and list your experience in Barangay Tinago."
-                    actionText="Set Up Worker Profile"
-                    onActionPress={() => setIsSettingUp(true)}
-                  />
-                </Card>
-              ) : (
-                <Card variant="outlined" style={styles.formCard}>
-                  <Text style={styles.cardHeaderTitle}>Create Worker Profile</Text>
-                  <Text style={styles.cardHeaderSubtitle}>
-                    Enter your details to create your skilled worker listing in Barangay Tinago.
-                  </Text>
-
-                  {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
-
-                  <TextInput
-                    label="Bio"
-                    placeholder="Describe your specialties, background, and trades..."
-                    value={bio}
-                    onChangeText={setBio}
-                    multiline
-                    numberOfLines={3}
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Years of Experience"
-                    placeholder="e.g. 5"
-                    value={experienceYears}
-                    onChangeText={(val) => {
-                      setExperienceYears(val);
-                      if (experienceError) setExperienceError('');
-                    }}
-                    keyboardType="numeric"
-                    errorText={experienceError}
-                    helperText="Whole number of years (optional, 0 or greater)"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Service Area"
-                    placeholder="e.g. Barangay Tinago, Purok 1-4"
-                    value={serviceArea}
-                    onChangeText={setServiceArea}
-                    helperText="Puroks or coverage area in Tinago"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  {/* Availability Control */}
-                  <View style={styles.fieldSpacing}>
-                    <Text style={styles.controlLabel}>Availability Status</Text>
-                    <View style={styles.availabilityRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Available"
-                        onPress={() => setAvailabilityStatus('available')}
-                        style={[
-                          styles.availabilityOption,
-                          availabilityStatus === 'available' && styles.availabilityOptionSelectedAvailable,
-                        ]}
-                      >
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={18}
-                          color={availabilityStatus === 'available' ? Colors.success : Colors.textTertiary}
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            availabilityStatus === 'available' && styles.availabilityOptionTextSelected,
-                          ]}
-                        >
-                          Available
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Unavailable"
-                        onPress={() => setAvailabilityStatus('unavailable')}
-                        style={[
-                          styles.availabilityOption,
-                          availabilityStatus === 'unavailable' && styles.availabilityOptionSelectedUnavailable,
-                        ]}
-                      >
-                        <Ionicons
-                          name="close-circle"
-                          size={18}
-                          color={availabilityStatus === 'unavailable' ? Colors.error : Colors.textTertiary}
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            availabilityStatus === 'unavailable' && styles.availabilityOptionTextSelected,
-                          ]}
-                        >
-                          Unavailable
-                        </Text>
-                      </Pressable>
-                    </View>
-                  </View>
-
-                  {/* Read-Only Pending Notice */}
-                  <View style={styles.pendingNoticeBox}>
-                    <Ionicons name="information-circle-outline" size={18} color={Colors.warningDark} />
-                    <Text style={styles.pendingNoticeText}>
-                      Verification Status will start as <Text style={{ fontWeight: '700' }}>Pending</Text> until reviewed by Barangay officials.
-                    </Text>
-                  </View>
-
-                  <View style={styles.formButtonRow}>
-                    <Button
-                      title={saving ? 'Creating...' : 'Create Worker Profile'}
-                      loading={saving}
-                      onPress={handleSaveProfile}
-                      style={styles.flexButton}
-                    />
-                    <SecondaryButton
-                      title="Cancel"
-                      disabled={saving}
-                      onPress={() => {
-                        setIsSettingUp(false);
-                        setFormError(null);
-                        setExperienceError('');
-                      }}
-                      style={styles.cancelButton}
-                    />
-                  </View>
-                </Card>
-              )}
-            </>
-          )}
-
-          {/* Active Worker Profile Edit Card */}
-          {!loading && !loadError && workerProfile && (
-            <Card variant="outlined" style={styles.formCard}>
-              <View style={styles.verificationBanner}>
-                <View style={styles.verificationTopRow}>
-                  <View style={styles.verificationTitleGroup}>
-                    <Ionicons name="shield-checkmark" size={18} color={Colors.accent} />
-                    <Text style={styles.verificationTitle}>Verification Status</Text>
-                  </View>
-                  <StatusBadge
-                    label={getVerificationBadge(workerProfile.verification_status).label}
-                    status={getVerificationBadge(workerProfile.verification_status).status}
-                    size="sm"
-                    showDot
-                  />
-                </View>
-                <Text style={styles.verificationSubtitle}>
-                  Managed by Barangay Tinago administration (read-only)
-                </Text>
-              </View>
-
-              {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
-
-              {successMessage && (
-                <View style={styles.successBanner}>
-                  <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
-                  <Text style={styles.successBannerText}>{successMessage}</Text>
-                </View>
-              )}
-
-              <TextInput
-                label="Bio"
-                placeholder="Describe your specialties, background, and trades..."
-                value={bio}
-                onChangeText={(val) => {
-                  setBio(val);
-                  setSuccessMessage(null);
-                }}
-                multiline
-                numberOfLines={3}
-                containerStyle={styles.fieldSpacing}
-              />
-
-              <TextInput
-                label="Years of Experience"
-                placeholder="e.g. 5"
-                value={experienceYears}
-                onChangeText={(val) => {
-                  setExperienceYears(val);
-                  setSuccessMessage(null);
-                  if (experienceError) setExperienceError('');
-                }}
-                keyboardType="numeric"
-                errorText={experienceError}
-                helperText="Whole number of years (0 or greater)"
-                containerStyle={styles.fieldSpacing}
-              />
-
-              <TextInput
-                label="Service Area"
-                placeholder="e.g. Barangay Tinago, Purok 1-4"
-                value={serviceArea}
-                onChangeText={(val) => {
-                  setServiceArea(val);
-                  setSuccessMessage(null);
-                }}
-                helperText="Service coverage in Barangay Tinago"
-                containerStyle={styles.fieldSpacing}
-              />
-
-              {/* Availability Control */}
-              <View style={styles.fieldSpacing}>
-                <Text style={styles.controlLabel}>Availability Status</Text>
-                <View style={styles.availabilityRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Set status to Available"
-                    onPress={() => {
-                      setAvailabilityStatus('available');
-                      setSuccessMessage(null);
-                    }}
-                    style={[
-                      styles.availabilityOption,
-                      availabilityStatus === 'available' && styles.availabilityOptionSelectedAvailable,
-                    ]}
-                  >
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={18}
-                      color={availabilityStatus === 'available' ? Colors.success : Colors.textTertiary}
-                    />
-                    <Text
-                      style={[
-                        styles.availabilityOptionText,
-                        availabilityStatus === 'available' && styles.availabilityOptionTextSelected,
-                      ]}
-                    >
-                      Available
-                    </Text>
-                  </Pressable>
-
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Set status to Unavailable"
-                    onPress={() => {
-                      setAvailabilityStatus('unavailable');
-                      setSuccessMessage(null);
-                    }}
-                    style={[
-                      styles.availabilityOption,
-                      availabilityStatus === 'unavailable' && styles.availabilityOptionSelectedUnavailable,
-                    ]}
-                  >
-                    <Ionicons
-                      name="close-circle"
-                      size={18}
-                      color={availabilityStatus === 'unavailable' ? Colors.error : Colors.textTertiary}
-                    />
-                    <Text
-                      style={[
-                        styles.availabilityOptionText,
-                        availabilityStatus === 'unavailable' && styles.availabilityOptionTextSelected,
-                      ]}
-                    >
-                      Unavailable
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-
-              <Button
-                title={saving ? 'Saving...' : 'Update Worker Profile'}
-                loading={saving}
-                onPress={handleSaveProfile}
-                fullWidth
-                style={styles.saveButton}
-              />
-            </Card>
-          )}
-        </View>
-
-        {/* ==================== MY SERVICES SECTION ==================== */}
-        <View style={styles.sectionContainer}>
-          <View style={styles.sectionHeaderRow}>
-            <View>
-              <Text style={styles.sectionHeading}>My Services</Text>
-              <Text style={styles.sectionSubheading}>Categories and trades you offer in Tinago</Text>
-            </View>
-            {!isAddingService && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Add service category"
-                onPress={() => {
-                  setIsAddingService(true);
-                  setAddServiceError(null);
-                }}
-                style={({ pressed }) => [
-                  styles.addServicePill,
-                  pressed && styles.addServicePillPressed,
-                ]}
-              >
-                <Ionicons name="add" size={16} color={Colors.accent} />
-                <Text style={styles.addServicePillText}>Add Service</Text>
-              </Pressable>
-            )}
+          <Text style={styles.sectionHeading}>Worker Management</Text>
+          <View style={styles.menuGroup}>
+            <MenuItem
+              icon="person-circle-outline"
+              title="Worker Profile"
+              badge={
+                loading
+                  ? 'Loading...'
+                  : workerProfile
+                  ? workerProfile.availability_status === 'available'
+                    ? 'Available'
+                    : 'Unavailable'
+                  : 'Set Up'
+              }
+              badgeVariant={
+                loading
+                  ? 'default'
+                  : workerProfile
+                  ? workerProfile.availability_status === 'available'
+                    ? 'success'
+                    : 'default'
+                  : 'warning'
+              }
+              onPress={() => {
+                if (!workerProfile) setIsSettingUp(true);
+                setFormError(null);
+                setExperienceError('');
+                setSuccessMessage(null);
+                setShowWorkerProfileModal(true);
+              }}
+            />
+            <MenuItem
+              icon="construct-outline"
+              title="My Services"
+              badge={
+                loadingServices
+                  ? 'Loading...'
+                  : workerServices.length > 0
+                  ? `${workerServices.length} Active`
+                  : 'Add Services'
+              }
+              badgeVariant={
+                loadingServices
+                  ? 'default'
+                  : workerServices.length > 0
+                  ? 'success'
+                  : 'warning'
+              }
+              showDivider={false}
+              onPress={() => {
+                setIsAddingService(false);
+                setAddServiceError(null);
+                setShowServicesModal(true);
+              }}
+            />
           </View>
-
-          {/* Loading Services State */}
-          {loadingServices && (
-            <Card variant="outlined" style={styles.stateCard}>
-              <LoadingIndicator size="small" message="Loading services..." />
-            </Card>
-          )}
-
-          {/* Services Load Error */}
-          {!loadingServices && servicesError && (
-            <Card variant="outlined" style={styles.stateCard}>
-              <ErrorMessage
-                message={servicesError}
-                onRetry={loadServices}
-                retryText="Try Again"
-              />
-            </Card>
-          )}
-
-          {/* Add Service Form Card */}
-          {isAddingService && (
-            <Card variant="outlined" style={styles.formCard}>
-              <Text style={styles.cardHeaderTitle}>Add Service Category</Text>
-              <Text style={styles.cardHeaderSubtitle}>
-                Select an active trade category and optionally provide a custom description.
-              </Text>
-
-              {addServiceError && <ErrorMessage message={addServiceError} style={styles.messageBanner} />}
-
-              {/* Dynamic Category Selector */}
-              <View style={styles.fieldSpacing}>
-                <Text style={styles.controlLabel}>Select Category</Text>
-                {loadingCategories ? (
-                  <LoadingIndicator size="small" message="Loading categories..." />
-                ) : (
-                  <View style={styles.categoryChipsGrid}>
-                    {availableCategories.map((cat) => {
-                      const isAlreadyAdded = workerServices.some((s) => s.category_id === cat.id);
-                      const isSelected = newServiceCategoryId === cat.id;
-
-                      return (
-                        <Pressable
-                          key={cat.id}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Select ${cat.name}`}
-                          onPress={() => {
-                            setNewServiceCategoryId(cat.id);
-                            setAddServiceError(null);
-                          }}
-                          style={[
-                            styles.categorySelectChip,
-                            isSelected && styles.categorySelectChipSelected,
-                            isAlreadyAdded && styles.categorySelectChipAdded,
-                          ]}
-                        >
-                          <Ionicons
-                            name={getCategoryIconName(cat.icon, cat.name)}
-                            size={16}
-                            color={isSelected ? Colors.accent : isAlreadyAdded ? Colors.textTertiary : Colors.textPrimary}
-                          />
-                          <Text
-                            style={[
-                              styles.categorySelectChipText,
-                              isSelected && styles.categorySelectChipTextSelected,
-                              isAlreadyAdded && styles.categorySelectChipTextAdded,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {cat.name}
-                          </Text>
-                          {isAlreadyAdded && (
-                            <View style={styles.addedSmallBadge}>
-                              <Text style={styles.addedSmallBadgeText}>Added</Text>
-                            </View>
-                          )}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
-
-              {/* Service Description Input */}
-              <TextInput
-                label="Service Description (Optional)"
-                placeholder="e.g. Household plumbing repairs, leak fixes, fixture installs..."
-                value={newServiceDescription}
-                onChangeText={setNewServiceDescription}
-                multiline
-                numberOfLines={2}
-                helperText="Specific details regarding your experience with this service."
-                containerStyle={styles.fieldSpacing}
-              />
-
-              <View style={styles.formButtonRow}>
-                <Button
-                  title={addingService ? 'Adding...' : 'Add Service'}
-                  loading={addingService}
-                  onPress={handleAddService}
-                  style={styles.flexButton}
-                />
-                <SecondaryButton
-                  title="Cancel"
-                  disabled={addingService}
-                  onPress={() => {
-                    setIsAddingService(false);
-                    setAddServiceError(null);
-                  }}
-                  style={styles.cancelButton}
-                />
-              </View>
-            </Card>
-          )}
-
-          {/* Empty Services State */}
-          {!loadingServices && !servicesError && workerServices.length === 0 && !isAddingService && (
-            <Card variant="outlined" style={styles.emptyCard}>
-              <EmptyState
-                iconName="construct-outline"
-                title="No services added yet."
-                description="Add the trade categories and skills you offer to connect with repair requests in Barangay Tinago."
-                actionText="Add Your First Service"
-                onActionPress={() => setIsAddingService(true)}
-              />
-            </Card>
-          )}
-
-          {/* Services List */}
-          {!loadingServices && !servicesError && workerServices.length > 0 && (
-            <View style={styles.servicesList}>
-              {deleteError && <ErrorMessage message={deleteError} style={styles.messageBanner} />}
-
-              {workerServices.map((service) => {
-                const isEditing = editingServiceId === service.id;
-                const isPendingDelete = deletingServiceId === service.id;
-                const category = service.category;
-
-                return (
-                  <Card key={service.id} variant="outlined" style={styles.serviceItemCard}>
-                    {/* Top Row: Category Info & Actions */}
-                    <View style={styles.serviceCardTopRow}>
-                      <View style={styles.serviceCategoryHeader}>
-                        <View style={styles.serviceIconCircle}>
-                          <Ionicons
-                            name={getCategoryIconName(category?.icon, category?.name)}
-                            size={20}
-                            color={Colors.accent}
-                          />
-                        </View>
-                        <View style={styles.serviceNameGroup}>
-                          <Text style={styles.serviceCategoryName}>
-                            {category?.name || 'Service Category'}
-                          </Text>
-                          {category?.description ? (
-                            <Text style={styles.categoryDescText} numberOfLines={2}>
-                              {category.description}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </View>
-
-                      {!isEditing && !isPendingDelete && (
-                        <View style={styles.serviceActionsRow}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Edit ${category?.name} service description`}
-                            onPress={() => handleStartEdit(service)}
-                            style={({ pressed }) => [
-                              styles.actionIconButton,
-                              pressed && styles.actionIconButtonPressed,
-                            ]}
-                          >
-                            <Ionicons name="pencil" size={17} color={Colors.textSecondary} />
-                          </Pressable>
-
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Delete ${category?.name} service`}
-                            onPress={() => setDeletingServiceId(service.id)}
-                            style={({ pressed }) => [
-                              styles.actionIconButton,
-                              pressed && styles.actionIconButtonPressed,
-                            ]}
-                          >
-                            <Ionicons name="trash-outline" size={17} color={Colors.error} />
-                          </Pressable>
-                        </View>
-                      )}
-                    </View>
-
-                    {/* Service Description Display (Read-Only Mode) */}
-                    {!isEditing && !isPendingDelete && service.service_description ? (
-                      <View style={styles.serviceDescriptionBox}>
-                        <Text style={styles.serviceDescriptionLabel}>Your Service Details:</Text>
-                        <Text style={styles.serviceDescriptionText}>
-                          {service.service_description}
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    {/* Inline Edit Form */}
-                    {isEditing && (
-                      <View style={styles.inlineEditContainer}>
-                        <Text style={styles.inlineEditNotice}>
-                          Editing description for {category?.name || 'this service'}.
-                        </Text>
-
-                        {editServiceError && (
-                          <ErrorMessage message={editServiceError} style={styles.messageBanner} />
-                        )}
-
-                        <TextInput
-                          placeholder="Update service description..."
-                          value={editingDescription}
-                          onChangeText={setEditingDescription}
-                          multiline
-                          numberOfLines={2}
-                          containerStyle={styles.fieldSpacing}
-                        />
-
-                        <View style={styles.formButtonRow}>
-                          <Button
-                            title={savingEdit ? 'Saving...' : 'Save Description'}
-                            loading={savingEdit}
-                            onPress={() => handleSaveEdit(service.id)}
-                            size="sm"
-                            style={styles.flexButton}
-                          />
-                          <SecondaryButton
-                            title="Cancel"
-                            disabled={savingEdit}
-                            onPress={() => setEditingServiceId(null)}
-                            size="sm"
-                            style={styles.cancelButton}
-                          />
-                        </View>
-                      </View>
-                    )}
-
-                    {/* Inline Delete Confirmation */}
-                    {isPendingDelete && (
-                      <View style={styles.deleteConfirmBanner}>
-                        <View style={styles.deleteConfirmTextRow}>
-                          <Ionicons name="alert-circle" size={18} color={Colors.error} />
-                          <Text style={styles.deleteConfirmTitle}>
-                            Remove this service?
-                          </Text>
-                        </View>
-                        <Text style={styles.deleteConfirmSubtext}>
-                          This will remove {category?.name || 'this service'} from your offerings.
-                        </Text>
-                        <View style={styles.deleteConfirmButtons}>
-                          <SecondaryButton
-                            title="Cancel"
-                            disabled={isDeleting}
-                            onPress={() => setDeletingServiceId(null)}
-                            size="sm"
-                            style={styles.deleteCancelBtn}
-                          />
-                          <Button
-                            title={isDeleting ? 'Removing...' : 'Remove'}
-                            loading={isDeleting}
-                            onPress={() => handleDeleteService(service.id)}
-                            variant="danger"
-                            size="sm"
-                            style={styles.deleteConfirmBtn}
-                          />
-                        </View>
-                      </View>
-                    )}
-                  </Card>
-                );
-              })}
-            </View>
-          )}
         </View>
 
-        {/* Switch to Seeker Mode Callout Card */}
+{/* Switch to Seeker Mode Callout Card */}
         <View style={styles.switchRoleCard}>
           <View style={styles.switchRoleHeader}>
             <View style={styles.switchRoleIconBox}>
@@ -1133,6 +615,632 @@ export default function WorkerProfileScreen() {
           <Text style={styles.footerSubtext}>Barangay Tinago Skilled Worker Network</Text>
         </View>
       </ScrollView>
+
+      {/* ==================== WORKER PROFILE CUSTOMIZATION MODAL ==================== */}
+      <Modal
+        visible={showWorkerProfileModal}
+        animationType="slide"
+        onRequestClose={() => setShowWorkerProfileModal(false)}
+      >
+        <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
+          <View style={styles.modalHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to Profile"
+              onPress={() => setShowWorkerProfileModal(false)}
+              style={({ pressed }) => [
+                styles.modalHeaderButton,
+                pressed && styles.modalHeaderButtonPressed,
+              ]}
+            >
+              <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
+            </Pressable>
+            <Text style={styles.modalHeaderTitle}>Worker Profile</Text>
+            <View style={styles.modalHeaderRightPlaceholder} />
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Loading State */}
+            {loading && (
+              <Card variant="outlined" style={styles.stateCard}>
+                <LoadingIndicator size="small" message="Loading worker profile..." />
+              </Card>
+            )}
+
+            {/* Load Error State */}
+            {!loading && loadError && (
+              <Card variant="outlined" style={styles.stateCard}>
+                <ErrorMessage
+                  message={loadError}
+                  onRetry={loadProfile}
+                  retryText="Try Again"
+                />
+              </Card>
+            )}
+
+            {/* Empty / Initial Setup State */}
+            {!loading && !loadError && !workerProfile && (
+              <Card variant="outlined" style={styles.formCard}>
+                <Text style={styles.cardHeaderTitle}>Create Worker Profile</Text>
+                <Text style={styles.cardHeaderSubtitle}>
+                  Enter your details to create your skilled worker listing in Barangay Tinago.
+                </Text>
+
+                {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
+
+                <TextInput
+                  label="Bio"
+                  placeholder="Describe your specialties, background, and trades..."
+                  value={bio}
+                  onChangeText={setBio}
+                  multiline
+                  numberOfLines={3}
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                <TextInput
+                  label="Years of Experience"
+                  placeholder="e.g. 5"
+                  value={experienceYears}
+                  onChangeText={(val) => {
+                    setExperienceYears(val);
+                    if (experienceError) setExperienceError('');
+                  }}
+                  keyboardType="numeric"
+                  errorText={experienceError}
+                  helperText="Whole number of years (optional, 0 or greater)"
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                <TextInput
+                  label="Service Area"
+                  placeholder="e.g. Barangay Tinago, Purok 1-4"
+                  value={serviceArea}
+                  onChangeText={setServiceArea}
+                  helperText="Puroks or coverage area in Tinago"
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                {/* Availability Control */}
+                <View style={styles.fieldSpacing}>
+                  <Text style={styles.controlLabel}>Availability Status</Text>
+                  <View style={styles.availabilityRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Set status to Available"
+                      onPress={() => setAvailabilityStatus('available')}
+                      style={[
+                        styles.availabilityOption,
+                        availabilityStatus === 'available' && styles.availabilityOptionSelectedAvailable,
+                      ]}
+                    >
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={18}
+                        color={availabilityStatus === 'available' ? Colors.success : Colors.textTertiary}
+                      />
+                      <Text
+                        style={[
+                          styles.availabilityOptionText,
+                          availabilityStatus === 'available' && styles.availabilityOptionTextSelected,
+                        ]}
+                      >
+                        Available
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Set status to Unavailable"
+                      onPress={() => setAvailabilityStatus('unavailable')}
+                      style={[
+                        styles.availabilityOption,
+                        availabilityStatus === 'unavailable' && styles.availabilityOptionSelectedUnavailable,
+                      ]}
+                    >
+                      <Ionicons
+                        name="close-circle"
+                        size={18}
+                        color={availabilityStatus === 'unavailable' ? Colors.error : Colors.textTertiary}
+                      />
+                      <Text
+                        style={[
+                          styles.availabilityOptionText,
+                          availabilityStatus === 'unavailable' && styles.availabilityOptionTextSelected,
+                        ]}
+                      >
+                        Unavailable
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                {/* Read-Only Pending Notice */}
+                <View style={styles.pendingNoticeBox}>
+                  <Ionicons name="information-circle-outline" size={18} color={Colors.warningDark} />
+                  <Text style={styles.pendingNoticeText}>
+                    Verification Status will start as <Text style={{ fontWeight: '700' }}>Pending</Text> until reviewed by Barangay officials.
+                  </Text>
+                </View>
+
+                <Button
+                  title={saving ? 'Creating...' : 'Create Worker Profile'}
+                  loading={saving}
+                  onPress={handleSaveProfile}
+                  fullWidth
+                  style={styles.saveButton}
+                />
+              </Card>
+            )}
+
+            {/* Active Worker Profile Edit Card */}
+            {!loading && !loadError && workerProfile && (
+              <Card variant="outlined" style={styles.formCard}>
+                <View style={styles.verificationBanner}>
+                  <View style={styles.verificationTopRow}>
+                    <View style={styles.verificationTitleGroup}>
+                      <Ionicons name="shield-checkmark" size={18} color={Colors.accent} />
+                      <Text style={styles.verificationTitle}>Verification Status</Text>
+                    </View>
+                    <StatusBadge
+                      label={getVerificationBadge(workerProfile.verification_status).label}
+                      status={getVerificationBadge(workerProfile.verification_status).status}
+                      size="sm"
+                      showDot
+                    />
+                  </View>
+                  <Text style={styles.verificationSubtitle}>
+                    Managed by Barangay Tinago administration (read-only)
+                  </Text>
+                </View>
+
+                {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
+
+                {successMessage && (
+                  <View style={styles.successBanner}>
+                    <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
+                    <Text style={styles.successBannerText}>{successMessage}</Text>
+                  </View>
+                )}
+
+                <TextInput
+                  label="Bio"
+                  placeholder="Describe your specialties, background, and trades..."
+                  value={bio}
+                  onChangeText={(val) => {
+                    setBio(val);
+                    setSuccessMessage(null);
+                  }}
+                  multiline
+                  numberOfLines={3}
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                <TextInput
+                  label="Years of Experience"
+                  placeholder="e.g. 5"
+                  value={experienceYears}
+                  onChangeText={(val) => {
+                    setExperienceYears(val);
+                    setSuccessMessage(null);
+                    if (experienceError) setExperienceError('');
+                  }}
+                  keyboardType="numeric"
+                  errorText={experienceError}
+                  helperText="Whole number of years (0 or greater)"
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                <TextInput
+                  label="Service Area"
+                  placeholder="e.g. Barangay Tinago, Purok 1-4"
+                  value={serviceArea}
+                  onChangeText={(val) => {
+                    setServiceArea(val);
+                    setSuccessMessage(null);
+                  }}
+                  helperText="Service coverage in Barangay Tinago"
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                {/* Availability Control */}
+                <View style={styles.fieldSpacing}>
+                  <Text style={styles.controlLabel}>Availability Status</Text>
+                  <View style={styles.availabilityRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Set status to Available"
+                      onPress={() => {
+                        setAvailabilityStatus('available');
+                        setSuccessMessage(null);
+                      }}
+                      style={[
+                        styles.availabilityOption,
+                        availabilityStatus === 'available' && styles.availabilityOptionSelectedAvailable,
+                      ]}
+                    >
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={18}
+                        color={availabilityStatus === 'available' ? Colors.success : Colors.textTertiary}
+                      />
+                      <Text
+                        style={[
+                          styles.availabilityOptionText,
+                          availabilityStatus === 'available' && styles.availabilityOptionTextSelected,
+                        ]}
+                      >
+                        Available
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Set status to Unavailable"
+                      onPress={() => {
+                        setAvailabilityStatus('unavailable');
+                        setSuccessMessage(null);
+                      }}
+                      style={[
+                        styles.availabilityOption,
+                        availabilityStatus === 'unavailable' && styles.availabilityOptionSelectedUnavailable,
+                      ]}
+                    >
+                      <Ionicons
+                        name="close-circle"
+                        size={18}
+                        color={availabilityStatus === 'unavailable' ? Colors.error : Colors.textTertiary}
+                      />
+                      <Text
+                        style={[
+                          styles.availabilityOptionText,
+                          availabilityStatus === 'unavailable' && styles.availabilityOptionTextSelected,
+                        ]}
+                      >
+                        Unavailable
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+
+                <Button
+                  title={saving ? 'Saving...' : 'Update Worker Profile'}
+                  loading={saving}
+                  onPress={handleSaveProfile}
+                  fullWidth
+                  style={styles.saveButton}
+                />
+              </Card>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
+      {/* ==================== MY SERVICES CUSTOMIZATION MODAL ==================== */}
+      <Modal
+        visible={showServicesModal}
+        animationType="slide"
+        onRequestClose={() => setShowServicesModal(false)}
+      >
+        <SafeAreaView edges={['top', 'bottom']} style={styles.modalScreen}>
+          <View style={styles.modalHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to Profile"
+              onPress={() => setShowServicesModal(false)}
+              style={({ pressed }) => [
+                styles.modalHeaderButton,
+                pressed && styles.modalHeaderButtonPressed,
+              ]}
+            >
+              <Ionicons name="arrow-back" size={22} color={Colors.textPrimary} />
+            </Pressable>
+            <Text style={styles.modalHeaderTitle}>My Services</Text>
+            {!isAddingService ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add service category"
+                onPress={() => {
+                  setIsAddingService(true);
+                  setAddServiceError(null);
+                }}
+                style={({ pressed }) => [
+                  styles.addServicePill,
+                  pressed && styles.addServicePillPressed,
+                ]}
+              >
+                <Ionicons name="add" size={16} color={Colors.accent} />
+                <Text style={styles.addServicePillText}>Add Service</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.modalHeaderRightPlaceholder} />
+            )}
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.modalScrollContent}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* Loading Services State */}
+            {loadingServices && (
+              <Card variant="outlined" style={styles.stateCard}>
+                <LoadingIndicator size="small" message="Loading services..." />
+              </Card>
+            )}
+
+            {/* Services Load Error */}
+            {!loadingServices && servicesError && (
+              <Card variant="outlined" style={styles.stateCard}>
+                <ErrorMessage
+                  message={servicesError}
+                  onRetry={loadServices}
+                  retryText="Try Again"
+                />
+              </Card>
+            )}
+
+            {/* Add Service Form Card */}
+            {isAddingService && (
+              <Card variant="outlined" style={styles.formCard}>
+                <Text style={styles.cardHeaderTitle}>Add Service Category</Text>
+                <Text style={styles.cardHeaderSubtitle}>
+                  Select an active trade category and optionally provide a custom description.
+                </Text>
+
+                {addServiceError && <ErrorMessage message={addServiceError} style={styles.messageBanner} />}
+
+                {/* Dynamic Category Selector */}
+                <View style={styles.fieldSpacing}>
+                  <Text style={styles.controlLabel}>Select Category</Text>
+                  {loadingCategories ? (
+                    <LoadingIndicator size="small" message="Loading categories..." />
+                  ) : (
+                    <View style={styles.categoryChipsGrid}>
+                      {availableCategories.map((cat) => {
+                        const isAlreadyAdded = workerServices.some((s) => s.category_id === cat.id);
+                        const isSelected = newServiceCategoryId === cat.id;
+
+                        return (
+                          <Pressable
+                            key={cat.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Select ${cat.name}`}
+                            onPress={() => {
+                              setNewServiceCategoryId(cat.id);
+                              setAddServiceError(null);
+                            }}
+                            style={[
+                              styles.categorySelectChip,
+                              isSelected && styles.categorySelectChipSelected,
+                              isAlreadyAdded && styles.categorySelectChipAdded,
+                            ]}
+                          >
+                            <Ionicons
+                              name={getCategoryIconName(cat.icon, cat.name)}
+                              size={16}
+                              color={isSelected ? Colors.accent : isAlreadyAdded ? Colors.textTertiary : Colors.textPrimary}
+                            />
+                            <Text
+                              style={[
+                                styles.categorySelectChipText,
+                                isSelected && styles.categorySelectChipTextSelected,
+                                isAlreadyAdded && styles.categorySelectChipTextAdded,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.name}
+                            </Text>
+                            {isAlreadyAdded && (
+                              <View style={styles.addedSmallBadge}>
+                                <Text style={styles.addedSmallBadgeText}>Added</Text>
+                              </View>
+                            )}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
+                {/* Service Description Input */}
+                <TextInput
+                  label="Service Description (Optional)"
+                  placeholder="e.g. Household plumbing repairs, leak fixes, fixture installs..."
+                  value={newServiceDescription}
+                  onChangeText={setNewServiceDescription}
+                  multiline
+                  numberOfLines={2}
+                  helperText="Specific details regarding your experience with this service."
+                  containerStyle={styles.fieldSpacing}
+                />
+
+                <View style={styles.formButtonRow}>
+                  <Button
+                    title={addingService ? 'Adding...' : 'Add Service'}
+                    loading={addingService}
+                    onPress={handleAddService}
+                    style={styles.flexButton}
+                  />
+                  <SecondaryButton
+                    title="Cancel"
+                    disabled={addingService}
+                    onPress={() => {
+                      setIsAddingService(false);
+                      setAddServiceError(null);
+                    }}
+                    style={styles.cancelButton}
+                  />
+                </View>
+              </Card>
+            )}
+
+            {/* Empty Services State */}
+            {!loadingServices && !servicesError && workerServices.length === 0 && !isAddingService && (
+              <Card variant="outlined" style={styles.emptyCard}>
+                <EmptyState
+                  iconName="construct-outline"
+                  title="No services added yet."
+                  description="Add the trade categories and skills you offer to connect with repair requests in Barangay Tinago."
+                  actionText="Add Your First Service"
+                  onActionPress={() => setIsAddingService(true)}
+                />
+              </Card>
+            )}
+
+            {/* Services List */}
+            {!loadingServices && !servicesError && workerServices.length > 0 && (
+              <View style={styles.servicesList}>
+                {deleteError && <ErrorMessage message={deleteError} style={styles.messageBanner} />}
+
+                {workerServices.map((service) => {
+                  const isEditing = editingServiceId === service.id;
+                  const isPendingDelete = deletingServiceId === service.id;
+                  const category = service.category;
+
+                  return (
+                    <Card key={service.id} variant="outlined" style={styles.serviceItemCard}>
+                      {/* Top Row: Category Info & Actions */}
+                      <View style={styles.serviceCardTopRow}>
+                        <View style={styles.serviceCategoryHeader}>
+                          <View style={styles.serviceIconCircle}>
+                            <Ionicons
+                              name={getCategoryIconName(category?.icon, category?.name)}
+                              size={20}
+                              color={Colors.accent}
+                            />
+                          </View>
+                          <View style={styles.serviceNameGroup}>
+                            <Text style={styles.serviceCategoryName}>
+                              {category?.name || 'Service Category'}
+                            </Text>
+                            {category?.description ? (
+                              <Text style={styles.categoryDescText} numberOfLines={2}>
+                                {category.description}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </View>
+
+                        {!isEditing && !isPendingDelete && (
+                          <View style={styles.serviceActionsRow}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Edit ${category?.name} service description`}
+                              onPress={() => handleStartEdit(service)}
+                              style={({ pressed }) => [
+                                styles.actionIconButton,
+                                pressed && styles.actionIconButtonPressed,
+                              ]}
+                            >
+                              <Ionicons name="pencil-outline" size={16} color={Colors.textSecondary} />
+                            </Pressable>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete ${category?.name} service`}
+                              onPress={() => {
+                                setDeletingServiceId(service.id);
+                                setDeleteError(null);
+                              }}
+                              style={({ pressed }) => [
+                                styles.actionIconButton,
+                                pressed && styles.actionIconButtonPressed,
+                              ]}
+                            >
+                              <Ionicons name="trash-outline" size={16} color={Colors.error} />
+                            </Pressable>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Display Description (When not editing) */}
+                      {!isEditing && service.service_description ? (
+                        <View style={styles.serviceDescriptionBox}>
+                          <Text style={styles.serviceDescriptionLabel}>Worker Notes</Text>
+                          <Text style={styles.serviceDescriptionText}>{service.service_description}</Text>
+                        </View>
+                      ) : null}
+
+                      {/* Inline Edit Form */}
+                      {isEditing && (
+                        <View style={styles.inlineEditContainer}>
+                          <Text style={styles.inlineEditNotice}>Edit custom details for this service</Text>
+                          {editServiceError && (
+                            <ErrorMessage message={editServiceError} style={styles.messageBanner} />
+                          )}
+                          <TextInput
+                            label="Service Description"
+                            placeholder="e.g. Specializing in emergency leak fixing and pipe work..."
+                            value={editingDescription}
+                            onChangeText={setEditingDescription}
+                            multiline
+                            numberOfLines={2}
+                            containerStyle={styles.fieldSpacing}
+                          />
+
+                          <View style={styles.formButtonRow}>
+                            <Button
+                              title={savingEdit ? 'Saving...' : 'Save Description'}
+                              loading={savingEdit}
+                              onPress={() => handleSaveEdit(service.id)}
+                              size="sm"
+                              style={styles.flexButton}
+                            />
+                            <SecondaryButton
+                              title="Cancel"
+                              disabled={savingEdit}
+                              onPress={() => setEditingServiceId(null)}
+                              size="sm"
+                              style={styles.cancelButton}
+                            />
+                          </View>
+                        </View>
+                      )}
+
+                      {/* Inline Delete Confirmation */}
+                      {isPendingDelete && (
+                        <View style={styles.deleteConfirmBanner}>
+                          <View style={styles.deleteConfirmTextRow}>
+                            <Ionicons name="alert-circle" size={18} color={Colors.error} />
+                            <Text style={styles.deleteConfirmTitle}>
+                              Remove this service?
+                            </Text>
+                          </View>
+                          <Text style={styles.deleteConfirmSubtext}>
+                            This will remove {category?.name || 'this service'} from your offerings.
+                          </Text>
+                          <View style={styles.deleteConfirmButtons}>
+                            <SecondaryButton
+                              title="Cancel"
+                              disabled={isDeleting}
+                              onPress={() => setDeletingServiceId(null)}
+                              size="sm"
+                              style={styles.deleteCancelBtn}
+                            />
+                            <Button
+                              title={isDeleting ? 'Removing...' : 'Remove'}
+                              loading={isDeleting}
+                              onPress={() => handleDeleteService(service.id)}
+                              variant="danger"
+                              size="sm"
+                              style={styles.deleteConfirmBtn}
+                            />
+                          </View>
+                        </View>
+                      )}
+                    </Card>
+                  );
+                })}
+              </View>
+            )}
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+
     </SafeAreaView>
   );
 }
@@ -1675,5 +1783,42 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
     marginTop: 2,
+  },
+  modalScreen: {
+    flex: 1,
+    backgroundColor: Colors.background,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
+  },
+  modalHeaderButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surfaceSecondary,
+  },
+  modalHeaderButtonPressed: {
+    opacity: 0.7,
+  },
+  modalHeaderTitle: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  modalHeaderRightPlaceholder: {
+    width: 38,
+  },
+  modalScrollContent: {
+    padding: Spacing.lg,
+    paddingBottom: Spacing.huge,
   },
 });
