@@ -7,14 +7,15 @@ Source of truth: `src/constants/theme.ts`, `src/components/`, and `src/app/desig
 ## 1. Color Palette (`Colors`)
 | Token | Hex | Usage |
 |---|---|---|
-| `background` | `#F8F9FA` | App & screen background |
+| `background` | `#F4F7FB` | App & screen background (Modern Civic Cobalt canvas) |
 | `surface` | `#FFFFFF` | Cards, sheets, inputs |
+| `heroDark` | `#0B1528` | Deep navy auth & worker dashboard hero |
 | `surfaceSecondary` | `#F1F3F5` | Soft gray utility surfaces |
 | `textPrimary` | `#191C21` | Headings & primary body |
 | `textSecondary` | `#667085` | Descriptions & labels |
 | `textTertiary` | `#98A2B3` | Placeholders & hints |
 | `border` / `borderStrong` | `#EAECF0` / `#D0D5DD` | Hairline & active borders |
-| `accent` | `#0C63E4` | Primary CTA, active tabs, links (`accentLight: #EFF4FE`) |
+| `accent` | `#2563EB` | Primary CTA, active tabs, links (`accentLight: #EFF4FE`) |
 | `success` | `#12B76A` | Verified, available, completed (`successLight: #ECFDF3`) |
 | `warning` | `#F79009` | Pending, in-progress, caution (`warningLight: #FFFAEB`) |
 | `error` | `#F04438` | Errors, cancelled, rejected (`errorLight: #FEF3F2`) |
@@ -46,7 +47,8 @@ Source of truth: `src/constants/theme.ts`, `src/components/`, and `src/app/desig
 | `EmptyState` | Empty list/queue state with message & optional action |
 | `ErrorMessage` | Inline error banner/state |
 | `SupabaseConnectionCard` | Backend connectivity diagnostic card |
-| `AuthScreen` | Shared login/register hero & segmented form |
+| `AuthScreen` | Draft v4 3-step MoveIT-inspired auth flow (Welcome → Options → Email) |
+| `SkeletonCard` | Animated loading shimmer (`SkeletonBox` & `SkeletonCard`) |
 
 ---
 

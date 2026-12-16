@@ -14,7 +14,10 @@ import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import { StatusBadge, Button, Avatar } from '@/components';
-import { getWorkerServiceRequests } from '@/services/serviceRequests';
+import {
+  getWorkerServiceRequests,
+  SERVICE_REQUEST_STATUS_LABELS,
+} from '@/services/serviceRequests';
 import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
 import { ServiceRequest } from '@/types';
 
@@ -168,32 +171,32 @@ export default function WorkerDashboardScreen() {
           </Pressable>
         </View>
 
-        {/* Stats Grid */}
+        {/* Stats Grid (100% live from Supabase service_requests) */}
         <View style={styles.statsSection}>
           <Pressable
             style={styles.statCard}
             onPress={() => router.push('/(worker)/requests')}
           >
-            <Text style={styles.statValue}>
-              {completedJobs.length > 0 ? completedJobs.length : 14}
-            </Text>
+            <Text style={styles.statValue}>{completedJobs.length}</Text>
             <Text style={styles.statLabel}>Completed</Text>
           </Pressable>
-          <View style={styles.statCard}>
-            <View style={styles.ratingRow}>
-              <Ionicons name="star" size={16} color="#F59E0B" />
-              <Text style={styles.statValue}>4.9</Text>
-            </View>
-            <Text style={styles.statLabel}>Rating</Text>
-          </View>
+          <Pressable
+            style={styles.statCard}
+            onPress={() => router.push('/(worker)/requests')}
+          >
+            <Text style={[styles.statValue, { color: Colors.successDark }]}>
+              {activeAssigned.length}
+            </Text>
+            <Text style={styles.statLabel}>Assigned</Text>
+          </Pressable>
           <Pressable
             style={styles.statCard}
             onPress={() => router.push('/(worker)/requests')}
           >
             <Text style={[styles.statValue, { color: Colors.accent }]}>
-              {pendingLeads.length + activeAssigned.length}
+              {pendingLeads.length}
             </Text>
-            <Text style={styles.statLabel}>Active Leads</Text>
+            <Text style={styles.statLabel}>New Leads</Text>
           </Pressable>
         </View>
 
@@ -210,7 +213,12 @@ export default function WorkerDashboardScreen() {
 
           {latestLead ? (
             <Pressable
-              onPress={() => router.push('/(worker)/requests')}
+              onPress={() =>
+                router.push({
+                  pathname: '/(worker)/request-details',
+                  params: { requestId: latestLead.id },
+                })
+              }
               style={({ pressed }) => [
                 styles.incomingJobCard,
                 pressed && { opacity: 0.95 },
@@ -233,18 +241,23 @@ export default function WorkerDashboardScreen() {
                 <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />{' '}
                 {latestLead.service_address}
               </Text>
-              <Text style={styles.jobNotes} numberOfLines={2}>
-                Resident Request • Tap to view in Job Orders
+              <Text style={styles.jobNotes} numberOfLines={1}>
+                Client: {latestLead.seeker?.full_name || latestLead.seeker?.username || 'Barangay Resident'}
               </Text>
 
               <View style={styles.jobDivider} />
 
               <View style={styles.jobActionButtons}>
                 <Button
-                  title="View Lead in Orders"
+                  title="Review Lead Details"
                   variant="primary"
                   size="sm"
-                  onPress={() => router.push('/(worker)/requests')}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(worker)/request-details',
+                      params: { requestId: latestLead.id },
+                    })
+                  }
                   style={styles.actionBtnFull}
                 />
               </View>
@@ -267,22 +280,66 @@ export default function WorkerDashboardScreen() {
           )}
         </View>
 
-        {/* Today's Schedule */}
+        {/* Active & Assigned Jobs (100% live from Supabase) */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionTitle}>Scheduled Repairs Today</Text>
-
-          <View style={styles.scheduleCard}>
-            <View style={styles.scheduleTimeBox}>
-              <Text style={styles.scheduleTimeHour}>2:00</Text>
-              <Text style={styles.scheduleTimePeriod}>PM</Text>
-            </View>
-            <View style={styles.scheduleInfo}>
-              <Text style={styles.scheduleClient}>Client: Barangay Resident</Text>
-              <Text style={styles.scheduleJob}>Tinago Diagnostic & Repair</Text>
-              <Text style={styles.scheduleAddress}>Purok 2, Tinago</Text>
-            </View>
-            <Ionicons name="shield-checkmark" size={18} color={Colors.accent} />
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.sectionTitle}>Active & Scheduled Jobs</Text>
+            {activeAssigned.length > 0 ? (
+              <Pressable onPress={() => router.push('/(worker)/requests')}>
+                <Text style={styles.viewAllLink}>View All</Text>
+              </Pressable>
+            ) : null}
           </View>
+
+          {activeAssigned.length > 0 ? (
+            <View style={styles.activeJobsList}>
+              {activeAssigned.slice(0, 3).map((job) => (
+                <Pressable
+                  key={job.id}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(worker)/request-details',
+                      params: { requestId: job.id },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.scheduleCard,
+                    pressed && { opacity: 0.92 },
+                  ]}
+                >
+                  <View style={styles.scheduleInfo}>
+                    <View style={styles.scheduleTopRow}>
+                      <Text style={styles.scheduleClient} numberOfLines={1}>
+                        {job.category?.name || 'Service'} •{' '}
+                        {job.seeker?.full_name || job.seeker?.username || 'Resident'}
+                      </Text>
+                      <StatusBadge
+                        label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
+                        status="accent"
+                        size="sm"
+                      />
+                    </View>
+                    <Text style={styles.scheduleJob} numberOfLines={1}>
+                      {job.description}
+                    </Text>
+                    <Text style={styles.scheduleAddress} numberOfLines={1}>
+                      {job.service_address}, Tinago
+                      {job.preferred_schedule ? ` • ${job.preferred_schedule}` : ''}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+                </Pressable>
+              ))}
+            </View>
+          ) : (
+            <View style={styles.noLeadsBox}>
+              <Ionicons name="calendar-outline" size={28} color={Colors.textTertiary} />
+              <Text style={styles.noLeadsTitle}>No Active Jobs Yet</Text>
+              <Text style={styles.noLeadsText}>
+                Accepted jobs and ongoing repairs in Barangay Tinago will appear here.
+              </Text>
+            </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -294,14 +351,29 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  viewAllLink: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
+  activeJobsList: {
+    gap: Spacing.sm,
+  },
+  scheduleTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginBottom: 2,
+  },
   scrollContent: {
     paddingBottom: Spacing.huge,
   },
   heroBanner: {
-    backgroundColor: '#0F172A',
-    paddingTop: 54,
+    backgroundColor: Colors.heroDark,
+    paddingTop: 52,
     paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xl,
+    paddingBottom: Spacing.huge,
     borderBottomLeftRadius: BorderRadius.xxl,
     borderBottomRightRadius: BorderRadius.xxl,
   },
@@ -413,7 +485,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
-    marginTop: -16,
+    marginTop: -24,
   },
   statCard: {
     flex: 1,

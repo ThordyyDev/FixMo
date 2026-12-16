@@ -15,6 +15,22 @@
   - Switched `src/app/(seeker)/search.tsx` to `useFocusEffect` so verified workers refresh on return.
   - Added `onBack={() => router.back()}` to `src/app/design-system.tsx`.
   - Fixed `Barangay Desk` tab filtering in `src/app/(worker)/messages.tsx` and cleared `actionError` on tab switch in `src/app/(worker)/requests.tsx`.
+- **Draft v4 UI Redesign Applied (Theme, Auth, Floating Pill Tab Bar, Seeker Home, Grab-Style AI Scan, Worker Dashboard & Details):**
+  - Updated `src/constants/theme.ts` to the Modern Civic Cobalt palette (`background: #F4F7FB`, `accent: #2563EB`, `heroDark: #0B1528`, `sky: #0284C7`).
+  - Added animated `SkeletonBox` and `SkeletonCard` (`src/components/SkeletonCard.tsx`) and wired skeletons into Seeker Home, Search, and Requests loading states.
+  - Redesigned `src/components/AuthScreen.tsx` to Draft v4's 3-step MoveIT-inspired flow (Welcome `#0B1528` hero → Login Options → Clean Email Login/Sign-Up preserving real Supabase Auth).
+  - Implemented floating pill bottom navigation in `src/app/(seeker)/_layout.tsx` (with elevated cobalt AI Scan FAB) and `src/app/(worker)/_layout.tsx` (hiding tab bar on `scan`, `request`, and `request-details`).
+  - Redesigned `src/app/(seeker)/index.tsx` (top-bar pills, cobalt AI Scan hero card with sparkle, 4-column tinted category grid + `See All →`, grouped `Barangay Tinago Desks` card) and `src/app/(seeker)/scan.tsx` (Grab-style dark corner-bracket viewfinder with 4 categories including `Appliance Repair`).
+  - Updated `src/app/(worker)/index.tsx` (`#0B1528` hero + overlapping 3-card stats) and `src/app/(worker)/request-details.tsx` (5-bar progress indicator + unified Client/Issue/Schedule card).
+- **UI & UX Polish Pass (Both Seeker & Worker):**
+  - Created dedicated full-screen `src/app/(worker)/request-details.tsx` (registered in `(worker)/_layout.tsx` with `tabBarButton: () => null` + `tabBarItemStyle: { display: 'none' }`) featuring 5-step Job Progress Stepper, Client Info, Diagnostic Photo handling, and sticky primary next-step CTA.
+  - Replaced cramped `Update Job Status` & `Job Order Details` modals in `src/app/(worker)/requests.tsx` with card-level navigation to `/(worker)/request-details` and direct next-step CTA (`Mark On the Way` → `Mark Arrived` → `Start Service` → `Complete Job`).
+  - Added quick **Cancel** button + confirmation `<Modal>` on pending cards in `src/app/(seeker)/requests.tsx` and added `resolveDiagnosticImageUri()` (`src/utils/media.ts`) across both Seeker & Worker details screens so non-URL placeholders never render a blank gray image box.
+  - Cleaned up `src/app/(seeker)/profile.tsx` and `src/app/(worker)/profile.tsx`: moved `SupabaseConnectionCard` and `Design System` under a collapsed `__DEV__`-only **Developer Tools** toggle in the footer, removed dead `onPress={() => {}}` rows, added real **Personal Information** edit modal (`updateProfile` + `refreshProfile`), and replaced info alerts with cross-platform `<Modal>` dialogs.
+  - Replaced hardcoded Worker Dashboard placeholders (`14 Completed`, `4.9 Rating`, `2:00 PM` schedule) in `src/app/(worker)/index.tsx` with real counts (`Completed`, `Assigned`, `New Leads`) and real **Active & Scheduled Jobs**.
+  - Created scoped SQL migration `supabase/migrations/20261214140000_worker_select_assigned_seeker_profile.sql` so assigned workers can read seeker contact info without exposing other profiles.
+  - Fixed `BUG-14` Web tab bar labels in `src/app/(seeker)/_layout.tsx` and `src/app/(worker)/_layout.tsx`.
+  - Verified live on `http://localhost:8082/` across Worker and Seeker modes (`0` console errors, `0` failed network requests) and `npm run typecheck` (`0` errors).
 - **T-02 — Seeker Request Cancel:**
   - Added `cancelSeekerServiceRequest` in `src/services/serviceRequests.ts` (scoped to authenticated seeker and `pending` requests).
   - Added **Cancel Request** button, cross-platform confirmation `<Modal>`, and inline `cancelError` banner in `src/app/(seeker)/request-details.tsx`.

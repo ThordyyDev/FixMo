@@ -8,7 +8,11 @@
 | Worker verification (Admin queue & RPC) | Implemented | — |
 | Worker discovery & search | Implemented | — |
 | Service requests (Create & view) | Implemented | — |
-| Worker job lifecycle (Accept / Decline / Statuses) | Implemented *(Accept verified live)* | High |
+| Draft v4 UI Redesign (Theme, Auth, Floating Tab Bars, Seeker & Worker UI) | Implemented | — |
+| Worker job lifecycle (Accept / Decline / Statuses / Details) | Implemented *(verified live)* | — |
+| Seeker request cancel | Implemented *(T-02)* | — |
+| 1-Tap Google Auth, Role Picker & strict routing (no switcher) | Not implemented | High |
+| Worker 4-document verification (Police, NBI, Residency, Valid ID) | Partial *(queue built, doc upload missing)* | High |
 | AI diagnostic scan (Camera & 4-category ML) | Simulated | High |
 | Real-time messaging | Placeholder | High |
 | Ratings and reviews | Not implemented | High |
@@ -55,6 +59,10 @@
   - Install SDK 58-compatible `expo-camera` / `expo-image-picker` via `npx expo install`.
   - Add camera capture + gallery upload + Photo Confirmation screen.
   - Connect to a real vision classification endpoint/Edge Function for all 4 categories (`Plumbing`, `Electrical Repair`, `Carpentry`, `Appliance Repair`) with confidence-threshold fallback.
+- [ ] **T-03B: Worker 4-Document Verification Upload & Admin Viewer** (`(worker)/profile.tsx`, `(admin)/verifications.tsx`, Supabase Storage)
+  - Add private Storage bucket (`worker-verification-docs`) + document tracking for **Police Clearance**, **NBI Clearance**, **Certificate of Residency**, and **Valid ID**, plus Admin document preview & rejection reason.
+- [ ] **T-03C: 1-Tap Google Auth, First-Time Role Picker & Strict Routing** (`AuthScreen.tsx`, `_layout.tsx`, `AuthContext.tsx`)
+  - Wire **Continue with Google** via Supabase Auth (`expo-web-browser` / `expo-auth-session`), keep a compact Email fallback for Admin/testing, show a 1-step **Seeker vs. Worker** picker on first login, route strictly by `profiles.role`, and remove/hide the dev role switcher.
 - [ ] **T-04: Real-Time Messaging** (`(seeker)/messages.tsx`, `(worker)/messages.tsx`)
   - Create `messages` table + RLS scoped to `service_requests` participants, add thread screen, and enable Supabase Realtime.
 

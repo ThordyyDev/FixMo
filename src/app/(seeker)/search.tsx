@@ -19,6 +19,7 @@ import {
   LoadingIndicator,
   EmptyState,
   ErrorMessage,
+  SkeletonCard,
 } from '@/components';
 import {
   getVerifiedWorkers,
@@ -209,10 +210,11 @@ export default function SeekerSearchScreen() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.scrollContent}
       >
-        {/* Loading State */}
+        {/* Loading State (Draft v4 Skeletons) */}
         {loading && (
-          <View style={styles.stateWrapper}>
-            <LoadingIndicator size="large" message="Loading verified workers in Tinago..." />
+          <View style={[styles.stateWrapper, { gap: Spacing.md }]}>
+            <SkeletonCard lines={3} />
+            <SkeletonCard lines={3} />
           </View>
         )}
 

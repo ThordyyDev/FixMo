@@ -1,280 +1,364 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
-  ScrollView,
-  Pressable,
-  ActivityIndicator,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
-import { StatusBadge, Button } from '@/components';
+import { Ionicons } from '@expo/vector-icons';
+import {
+  BorderRadius,
+  Colors,
+  Shadows,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
+import { Button } from '@/components';
 import { getServiceCategories } from '@/services';
 import { ServiceCategory } from '@/types';
 
 interface DiagnosticPreset {
   id: string;
-  title: string;
+  label: string;
   categoryName: string;
   categoryIcon: keyof typeof Ionicons.glyphMap;
-  description: string;
-  urgency: 'low' | 'medium' | 'high';
-  recommendation: string;
+  confidence: number;
+  summary: string;
 }
 
 const DIAGNOSTIC_PRESETS: DiagnosticPreset[] = [
   {
-    id: 'pipe-leak',
-    title: 'PVC Pipe Joint Leakage',
+    id: 'plumbing-leak',
+    label: 'PVC Pipe Joint Leakage',
     categoryName: 'Plumbing',
     categoryIcon: 'water-outline',
-    description: 'Persistent water dripping from kitchen main PVC drain elbow joint with moisture pooling on floor.',
-    urgency: 'medium',
-    recommendation: 'Replace defective P-trap seal and re-cement 1.5-inch PVC joint.',
+    confidence: 94.6,
+    summary: 'Detected moisture buildup and loose P-trap compression nut under sink.',
   },
   {
-    id: 'circuit-spark',
-    title: 'Scorched Wall Outlet & Breaker Trip',
-    categoryName: 'Electrical',
+    id: 'electrical-outlet',
+    label: 'Scorched Wall Outlet',
+    categoryName: 'Electrical Repair',
     categoryIcon: 'flash-outline',
-    description: 'Black carbon residue around 2-gang socket with repeated breaker trip upon appliance connection.',
-    urgency: 'high',
-    recommendation: 'Replace receptacle and test circuit wire insulation integrity.',
+    confidence: 91.2,
+    summary: 'Detected heat discoloration around outlet terminal; requires licensed inspection.',
   },
   {
-    id: 'door-hinge',
-    title: 'Detached Wooden Cabinet Hinge',
+    id: 'carpentry-hinge',
+    label: 'Detached Cabinet Hinge',
     categoryName: 'Carpentry',
     categoryIcon: 'hammer-outline',
-    description: 'Stripped screw holes in wooden frame causing cabinet door misalignment and sticking.',
-    urgency: 'low',
-    recommendation: 'Dowelling repair on screw holes and realignment of European concealed hinge.',
+    confidence: 89.8,
+    summary: 'Detected stripped hinge screw mounting on wooden cabinet door frame.',
+  },
+  {
+    id: 'appliance-ac',
+    label: 'Aircon Unit Not Cooling',
+    categoryName: 'Appliance Repair',
+    categoryIcon: 'construct-outline',
+    confidence: 88.4,
+    summary: 'Detected frosted evaporator coils indicating airflow or refrigerant service need.',
   },
 ];
 
+type ScanStep = 'viewfinder' | 'confirm' | 'analyzing' | 'result';
+
 export default function SeekerScanScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
-
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
-  const [diagnosticStep, setDiagnosticStep] = useState<'capture' | 'preview' | 'analyzing' | 'result'>('capture');
+  const [step, setStep] = useState<ScanStep>('viewfinder');
+  const [flashOn, setFlashOn] = useState(false);
   const [selectedPreset, setSelectedPreset] = useState<DiagnosticPreset>(DIAGNOSTIC_PRESETS[0]);
+  const [showHelpModal, setShowHelpModal] = useState(false);
 
   useEffect(() => {
-    getServiceCategories().then(({ data }) => {
+    void getServiceCategories().then(({ data }) => {
       if (data) setCategories(data);
     });
   }, []);
 
-  const handleSelectSample = (preset: DiagnosticPreset) => {
+  const handleTriggerCapture = (preset: DiagnosticPreset = selectedPreset) => {
     setSelectedPreset(preset);
-    setDiagnosticStep('preview');
+    setStep('confirm');
   };
 
-  const handleRunAnalysis = () => {
-    setDiagnosticStep('analyzing');
+  const handleAnalyze = () => {
+    setStep('analyzing');
     setTimeout(() => {
-      setDiagnosticStep('result');
-    }, 1400);
+      setStep('result');
+    }, 1100);
   };
 
-  const handleMatchWorkers = () => {
-    const matchedCategory = categories.find(
-      (c) => c.name.toLowerCase() === selectedPreset.categoryName.toLowerCase()
+  const handleMatchWorkers = (categoryName: string) => {
+    const matched = categories.find(
+      (c) => c.name.toLowerCase() === categoryName.toLowerCase()
     );
-
     router.push({
       pathname: '/(seeker)/search',
-      params: {
-        categoryId: matchedCategory?.id,
-      },
+      params: matched ? { categoryId: matched.id } : {},
     });
   };
 
   return (
-    <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      {/* Top Header */}
-      <View style={styles.headerRow}>
-        <View style={styles.headerLeft}>
-          <View style={styles.headerIconCircle}>
-            <Ionicons name="camera" size={20} color={Colors.surface} />
-          </View>
-          <View>
-            <Text style={styles.headerTitle}>AI Damage Diagnostic</Text>
-            <Text style={styles.headerSubtitle}>Barangay Tinago Computer Vision</Text>
-          </View>
+    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.screen}>
+      {/* Grab-style Top Bar */}
+      <View style={styles.topBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close AI Scan"
+          onPress={() => router.back()}
+          style={styles.iconCircleBtn}
+          hitSlop={8}
+        >
+          <Ionicons name="close" size={20} color={Colors.textInverse} />
+        </Pressable>
+
+        <View style={styles.titlePill}>
+          <Text style={styles.titlePillText}>FixMo AI Damage Scan</Text>
         </View>
 
-        <View style={styles.headerBadge}>
-          <Ionicons name="sparkles" size={12} color={Colors.accent} />
-          <Text style={styles.headerBadgeText}>AI Active</Text>
-        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="AI Scan help"
+          onPress={() => setShowHelpModal(true)}
+          style={styles.iconCircleBtn}
+          hitSlop={8}
+        >
+          <Ionicons name="help" size={18} color={Colors.textInverse} />
+        </Pressable>
       </View>
 
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom + 24, 40) }]}
-      >
-        {/* STEP 1: CAPTURE / SELECT REPAIR PHOTO */}
-        {diagnosticStep === 'capture' && (
-          <View style={styles.stepContainer}>
-            <Text style={styles.stepSubtitle}>
-              Point your camera at home damage or pick a sample repair case to simulate instant AI classification:
-            </Text>
+      {/* Dark Viewfinder / Confirmation / Analyzing Center */}
+      <View style={styles.viewfinderArea}>
+        <View style={styles.reticleBox}>
+          <View style={[styles.corner, styles.cornerTL]} />
+          <View style={[styles.corner, styles.cornerTR]} />
+          <View style={[styles.corner, styles.cornerBL]} />
+          <View style={[styles.corner, styles.cornerBR]} />
 
-            {/* Live Camera Viewfinder Box */}
-            <View style={styles.cameraBoxPreview}>
-              <View style={styles.cameraReticle}>
-                <Ionicons name="scan-outline" size={54} color={Colors.accent} />
+          {step === 'analyzing' ? (
+            <View style={styles.reticleContent}>
+              <ActivityIndicator size="large" color="#60A5FA" />
+              <Text style={styles.analyzingText}>Classifying repair category...</Text>
+            </View>
+          ) : (
+            <View style={styles.reticleContent}>
+              <View style={styles.reticleIconBadge}>
+                <Ionicons
+                  name={selectedPreset.categoryIcon}
+                  size={28}
+                  color="#60A5FA"
+                />
               </View>
-              <Text style={styles.cameraGuideText}>Point camera at the damage or leak</Text>
-              <Text style={styles.cameraSubGuideText}>Ensure adequate lighting for AI recognition</Text>
-
-              <Button
-                title="Simulate Camera Snapshot"
-                variant="primary"
-                size="md"
-                onPress={() => handleSelectSample(DIAGNOSTIC_PRESETS[0])}
-                leftIcon={<Ionicons name="camera" size={16} color={Colors.textInverse} />}
-                style={{ marginTop: Spacing.md }}
-              />
+              <View style={styles.reticlePill}>
+                <Text style={styles.reticlePillText}>
+                  {step === 'viewfinder'
+                    ? 'Point at leak, outlet, or damage'
+                    : selectedPreset.label}
+                </Text>
+              </View>
             </View>
+          )}
+        </View>
 
-            <Text style={styles.sampleHeader}>Or Select a Sample Case:</Text>
+        <Text style={styles.viewfinderHint}>
+          {step === 'viewfinder'
+            ? 'Stay within 1 meter for accurate 4-category classification'
+            : step === 'confirm'
+            ? 'Review your captured sample before running AI analysis'
+            : step === 'analyzing'
+            ? 'Checking Plumbing, Electrical, Carpentry, and Appliance categories...'
+            : `${selectedPreset.confidence}% match · ${selectedPreset.categoryName}`}
+        </Text>
 
-            <View style={styles.samplesList}>
-              {DIAGNOSTIC_PRESETS.map((preset) => (
-                <Pressable
-                  key={preset.id}
-                  onPress={() => handleSelectSample(preset)}
-                  style={({ pressed }) => [
-                    styles.sampleCard,
-                    pressed && styles.sampleCardPressed,
-                  ]}
-                >
-                  <View style={styles.sampleIconBox}>
-                    <Ionicons name={preset.categoryIcon} size={20} color={Colors.accent} />
-                  </View>
-                  <View style={styles.sampleTextInfo}>
-                    <Text style={styles.sampleTitle}>{preset.title}</Text>
-                    <Text style={styles.sampleCategory}>Category: {preset.categoryName}</Text>
-                  </View>
-                  <Ionicons name="arrow-forward" size={16} color={Colors.textTertiary} />
-                </Pressable>
-              ))}
-            </View>
+        {/* Grab-style Camera Control Row */}
+        {step === 'viewfinder' ? (
+          <View style={styles.controlsRow}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setFlashOn((prev) => !prev)}
+              style={styles.sideControlBtn}
+            >
+              <View
+                style={[
+                  styles.sideControlCircle,
+                  flashOn && styles.sideControlCircleActive,
+                ]}
+              >
+                <Ionicons
+                  name={flashOn ? 'flash' : 'flash-outline'}
+                  size={18}
+                  color={Colors.textInverse}
+                />
+              </View>
+              <Text style={styles.sideControlLabel}>{flashOn ? 'Flash On' : 'Flash'}</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Capture repair photo"
+              onPress={() => handleTriggerCapture(selectedPreset)}
+              style={({ pressed }) => [
+                styles.shutterBtn,
+                pressed && { transform: [{ scale: 0.94 }] },
+              ]}
+            >
+              <Ionicons name="camera" size={26} color={Colors.textInverse} />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => handleTriggerCapture(DIAGNOSTIC_PRESETS[3])}
+              style={styles.sideControlBtn}
+            >
+              <View style={styles.sideControlCircle}>
+                <Ionicons name="images-outline" size={18} color={Colors.textInverse} />
+              </View>
+              <Text style={styles.sideControlLabel}>Gallery</Text>
+            </Pressable>
           </View>
-        )}
+        ) : null}
+      </View>
 
-        {/* STEP 2: PREVIEW PHOTO */}
-        {diagnosticStep === 'preview' && (
-          <View style={styles.stepContainer}>
-            <Text style={styles.stepSubtitle}>Photo Captured Successfully</Text>
+      {/* Rounded White Bottom Sheet (Draft v4) */}
+      <View style={styles.bottomSheet}>
+        <View style={styles.sheetHandle} />
 
-            <View style={styles.previewCard}>
-              <View style={styles.previewImageMock}>
-                <Ionicons name={selectedPreset.categoryIcon} size={48} color={Colors.accent} />
-                <Text style={styles.previewImageLabel}>{selectedPreset.title}</Text>
-                <View style={styles.previewPill}>
-                  <Text style={styles.previewPillText}>Ready for AI Inspection</Text>
-                </View>
-              </View>
-
-              <Text style={styles.previewDescText}>{selectedPreset.description}</Text>
+        {step === 'viewfinder' ? (
+          <View style={styles.sheetContent}>
+            <View style={styles.sheetTopRow}>
+              <Text style={styles.sheetEyebrow}>SAMPLE DEMO CASES (4 CATEGORIES)</Text>
+              <Text style={styles.sheetBadge}>T-03 Camera Ready</Text>
             </View>
-
-            <View style={styles.modalActionsRow}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.presetsRow}
+            >
+              {DIAGNOSTIC_PRESETS.map((preset) => {
+                const isSelected = preset.id === selectedPreset.id;
+                return (
+                  <Pressable
+                    key={preset.id}
+                    onPress={() => handleTriggerCapture(preset)}
+                    style={[
+                      styles.presetChip,
+                      isSelected && styles.presetChipActive,
+                    ]}
+                  >
+                    <Ionicons
+                      name={preset.categoryIcon}
+                      size={15}
+                      color={isSelected ? Colors.accent : Colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        isSelected && styles.presetChipTextActive,
+                      ]}
+                    >
+                      {preset.categoryName}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : step === 'confirm' ? (
+          <View style={styles.sheetContent}>
+            <Text style={styles.sheetEyebrow}>PHOTO CAPTURE CONFIRMATION</Text>
+            <Text style={styles.sheetTitle}>{selectedPreset.label}</Text>
+            <Text style={styles.sheetDesc}>
+              Ready to classify into Plumbing, Electrical Repair, Carpentry, or Appliance Repair.
+            </Text>
+            <View style={styles.sheetActionsRow}>
               <Button
-                title="Retake Photo"
+                title="Retake"
                 variant="outline"
-                size="md"
-                onPress={() => setDiagnosticStep('capture')}
-                style={styles.modalActionHalf}
+                size="sm"
+                onPress={() => setStep('viewfinder')}
+                style={styles.flexBtn}
               />
               <Button
                 title="Analyze with AI"
                 variant="primary"
-                size="md"
-                onPress={handleRunAnalysis}
-                leftIcon={<Ionicons name="sparkles" size={16} color={Colors.textInverse} />}
-                style={styles.modalActionHalf}
+                size="sm"
+                onPress={handleAnalyze}
+                style={styles.flexBtn}
               />
             </View>
           </View>
-        )}
-
-        {/* STEP 3: ANALYZING SPINNER */}
-        {diagnosticStep === 'analyzing' && (
-          <View style={styles.analyzingContainer}>
-            <ActivityIndicator size="large" color={Colors.accent} />
-            <Text style={styles.analyzingTitle}>Running FixMo AI Model...</Text>
-            <Text style={styles.analyzingSubtext}>
-              Analyzing surface defects, edge fractures, and matching certified trades in Barangay Tinago
+        ) : step === 'analyzing' ? (
+          <View style={styles.sheetContent}>
+            <Text style={styles.sheetEyebrow}>AI CLASSIFICATION IN PROGRESS</Text>
+            <Text style={styles.sheetTitle}>Evaluating visual features...</Text>
+            <Text style={styles.sheetDesc}>
+              Decision-support classification only — final diagnosis is confirmed by a verified worker.
             </Text>
           </View>
-        )}
-
-        {/* STEP 4: DIAGNOSTIC RESULT */}
-        {diagnosticStep === 'result' && (
-          <View style={styles.stepContainer}>
-            <View style={styles.resultBanner}>
-              <Ionicons name="checkmark-circle" size={28} color={Colors.success} />
-              <View style={styles.resultBannerText}>
-                <Text style={styles.resultBannerTitle}>Issue Diagnosed</Text>
-                <Text style={styles.resultBannerConfidence}>Confidence Score: 94.6% Match</Text>
+        ) : (
+          <View style={styles.sheetContent}>
+            <View style={styles.sheetTopRow}>
+              <Text style={styles.sheetEyebrow}>
+                MATCH · {selectedPreset.categoryName.toUpperCase()}
+              </Text>
+              <View style={styles.confidenceBadge}>
+                <Text style={styles.confidenceBadgeText}>
+                  {selectedPreset.confidence}% Match
+                </Text>
               </View>
             </View>
-
-            <View style={styles.resultCard}>
-              <View style={styles.resultHeaderRow}>
-                <Text style={styles.resultLabel}>Identified Damage</Text>
-                <StatusBadge
-                  label={selectedPreset.urgency === 'high' ? 'High Urgency' : 'Normal Urgency'}
-                  status={selectedPreset.urgency === 'high' ? 'warning' : 'accent'}
-                  size="sm"
-                  showDot
-                />
-              </View>
-              <Text style={styles.resultTitleText}>{selectedPreset.title}</Text>
-
-              <View style={styles.resultDivider} />
-
-              <Text style={styles.resultLabel}>Recommended Trade</Text>
-              <View style={styles.resultCategoryPill}>
-                <Ionicons name={selectedPreset.categoryIcon} size={16} color={Colors.accent} />
-                <Text style={styles.resultCategoryPillText}>{selectedPreset.categoryName} Services</Text>
-              </View>
-
-              <View style={styles.resultDivider} />
-
-              <Text style={styles.resultLabel}>Diagnostic Assessment</Text>
-              <Text style={styles.resultRecommendationText}>{selectedPreset.recommendation}</Text>
-            </View>
-
-            <View style={styles.resultActions}>
+            <Text style={styles.sheetTitle}>{selectedPreset.label}</Text>
+            <Text style={styles.sheetDesc}>{selectedPreset.summary}</Text>
+            <View style={styles.sheetActionsRow}>
               <Button
-                title={`Find ${selectedPreset.categoryName} Workers in Tinago`}
-                variant="primary"
-                size="lg"
-                fullWidth
-                onPress={handleMatchWorkers}
-                leftIcon={<Ionicons name="search" size={18} color={Colors.textInverse} />}
+                title="Scan Again"
+                variant="outline"
+                size="sm"
+                onPress={() => setStep('viewfinder')}
+                style={styles.flexBtn}
               />
               <Button
-                title="Scan Another Issue"
-                variant="outline"
-                size="md"
-                fullWidth
-                onPress={() => setDiagnosticStep('capture')}
-                style={{ marginTop: Spacing.sm }}
+                title="Match Pro →"
+                variant="primary"
+                size="sm"
+                onPress={() => handleMatchWorkers(selectedPreset.categoryName)}
+                style={styles.flexBtn}
               />
             </View>
           </View>
         )}
-      </ScrollView>
+      </View>
+
+      {/* Help Modal */}
+      <Modal
+        visible={showHelpModal}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setShowHelpModal(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>How AI Damage Scan Works</Text>
+            <Text style={styles.modalBody}>
+              Capture or upload a clear, well-lit photo of your household repair issue. FixMo classifies it into Plumbing, Electrical Repair, Carpentry, or Appliance Repair to match you with verified Barangay Tinago workers.
+            </Text>
+            <Button
+              title="Got It"
+              variant="primary"
+              size="sm"
+              fullWidth
+              onPress={() => setShowHelpModal(false)}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -282,302 +366,272 @@ export default function SeekerScanScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: '#020617',
   },
-  headerRow: {
+  topBar: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    alignItems: 'center',
     paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    paddingTop: Spacing.sm,
   },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  headerIconCircle: {
+  iconCircleBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: Colors.accent,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerTitle: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  headerSubtitle: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  headerBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.accentLight,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
+  titlePill: {
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
+    paddingHorizontal: Spacing.md + 2,
+    paddingVertical: 6,
   },
-  headerBadgeText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.accent,
-  },
-  scrollContent: {
-    padding: Spacing.lg,
-  },
-  stepContainer: {
-    flex: 1,
-  },
-  stepSubtitle: {
+  titlePillText: {
     fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginBottom: Spacing.md,
-    lineHeight: 18,
-  },
-  cameraBoxPreview: {
-    backgroundColor: '#0F172A',
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.xl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.lg,
-    ...Shadows.subtle,
-  },
-  cameraReticle: {
-    width: 90,
-    height: 90,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: Colors.accent,
-    borderStyle: 'dashed',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.sm,
-  },
-  cameraGuideText: {
-    color: Colors.surface,
-    fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
-    textAlign: 'center',
+    color: Colors.textInverse,
   },
-  cameraSubGuideText: {
-    color: '#94A3B8',
-    fontSize: Typography.sizes.xs,
-    textAlign: 'center',
-    marginTop: 2,
-  },
-  sampleHeader: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: Spacing.sm,
-  },
-  samplesList: {
-    gap: Spacing.sm,
-  },
-  sampleCard: {
-    flexDirection: 'row',
+  viewfinderArea: {
+    flex: 1,
     alignItems: 'center',
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.subtle,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.xl,
   },
-  sampleCardPressed: {
-    backgroundColor: Colors.surfaceSecondary,
+  reticleBox: {
+    width: 230,
+    height: 230,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
   },
-  sampleIconBox: {
+  corner: {
+    position: 'absolute',
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.accentLight,
+    borderColor: '#3B82F6',
+  },
+  cornerTL: {
+    top: 0,
+    left: 0,
+    borderTopWidth: 4,
+    borderLeftWidth: 4,
+    borderTopLeftRadius: 18,
+  },
+  cornerTR: {
+    top: 0,
+    right: 0,
+    borderTopWidth: 4,
+    borderRightWidth: 4,
+    borderTopRightRadius: 18,
+  },
+  cornerBL: {
+    bottom: 0,
+    left: 0,
+    borderBottomWidth: 4,
+    borderLeftWidth: 4,
+    borderBottomLeftRadius: 18,
+  },
+  cornerBR: {
+    bottom: 0,
+    right: 0,
+    borderBottomWidth: 4,
+    borderRightWidth: 4,
+    borderBottomRightRadius: 18,
+  },
+  reticleContent: {
     alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: Spacing.md,
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.md,
   },
-  sampleTextInfo: {
-    flex: 1,
-  },
-  sampleTitle: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  sampleCategory: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  previewCard: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: Spacing.lg,
-    ...Shadows.subtle,
-  },
-  previewImageMock: {
-    backgroundColor: Colors.surfaceSecondary,
+  reticleIconBadge: {
+    width: 52,
+    height: 52,
     borderRadius: BorderRadius.lg,
-    height: 140,
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
+  },
+  reticlePill: {
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 5,
+  },
+  reticlePillText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
+    textAlign: 'center',
+  },
+  analyzingText: {
+    fontSize: Typography.sizes.xs,
+    color: '#CBD5E1',
+    fontWeight: Typography.weights.medium,
+  },
+  viewfinderHint: {
+    fontSize: Typography.sizes.xs,
+    color: '#CBD5E1',
+    textAlign: 'center',
+    marginTop: Spacing.lg,
+  },
+  controlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xxl,
+    marginTop: Spacing.xl,
+  },
+  sideControlBtn: {
+    alignItems: 'center',
+    gap: 5,
+  },
+  sideControlCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sideControlCircleActive: {
+    backgroundColor: Colors.accent,
+  },
+  sideControlLabel: {
+    fontSize: Typography.sizes.xxs,
+    color: '#CBD5E1',
+  },
+  shutterBtn: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Colors.accent,
+    borderWidth: 4,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.elevated,
+  },
+  bottomSheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: BorderRadius.xxl,
+    borderTopRightRadius: BorderRadius.xxl,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm + 2,
+    paddingBottom: Spacing.xl,
+  },
+  sheetHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.border,
+    alignSelf: 'center',
     marginBottom: Spacing.md,
   },
-  previewImageLabel: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginTop: Spacing.xs,
+  sheetContent: {
+    gap: Spacing.xs + 2,
   },
-  previewPill: {
-    backgroundColor: Colors.accentLight,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-    marginTop: Spacing.xs,
+  sheetTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
-  previewPillText: {
+  sheetEyebrow: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
+    letterSpacing: 0.4,
   },
-  previewDescText: {
-    fontSize: Typography.sizes.xs,
+  sheetBadge: {
+    fontSize: Typography.sizes.xxs,
     color: Colors.textSecondary,
-    lineHeight: 18,
+    fontWeight: Typography.weights.medium,
   },
-  modalActionsRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  modalActionHalf: {
-    flex: 1,
-  },
-  analyzingContainer: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.xxl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.subtle,
-  },
-  analyzingTitle: {
+  sheetTitle: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    marginTop: Spacing.md,
   },
-  analyzingSubtext: {
+  sheetDesc: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    textAlign: 'center',
-    marginTop: Spacing.xs,
-    lineHeight: 18,
-    maxWidth: 280,
+    lineHeight: Typography.lineHeights.xs,
+    marginBottom: Spacing.xs,
   },
-  resultBanner: {
+  presetsRow: {
+    gap: Spacing.sm,
+    paddingTop: Spacing.xs,
+  },
+  presetChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.successLight,
+    gap: 6,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.background,
     borderWidth: 1,
-    borderColor: Colors.successBorder,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.md,
-    marginBottom: Spacing.md,
-    gap: Spacing.md,
+    borderColor: Colors.border,
   },
-  resultBannerText: {
+  presetChipActive: {
+    backgroundColor: Colors.accentLight,
+    borderColor: Colors.accent,
+  },
+  presetChipText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.medium,
+    color: Colors.textSecondary,
+  },
+  presetChipTextActive: {
+    color: Colors.accent,
+    fontWeight: Typography.weights.semibold,
+  },
+  confidenceBadge: {
+    backgroundColor: Colors.successLight,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 3,
+  },
+  confidenceBadgeText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.successDark,
+  },
+  sheetActionsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  flexBtn: {
     flex: 1,
   },
-  resultBannerTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.successDark,
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 21, 40, 0.6)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
   },
-  resultBannerConfidence: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.successDark,
-    marginTop: 2,
-  },
-  resultCard: {
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
     padding: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    marginBottom: Spacing.lg,
-    ...Shadows.subtle,
+    ...Shadows.elevated,
   },
-  resultHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.xs,
-  },
-  resultLabel: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  resultTitleText: {
+  modalTitle: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
   },
-  resultDivider: {
-    height: 1,
-    backgroundColor: Colors.border,
-    marginVertical: Spacing.md,
-  },
-  resultCategoryPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Colors.accentLight,
-    alignSelf: 'flex-start',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: BorderRadius.full,
-    marginTop: Spacing.xs,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-  },
-  resultCategoryPillText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.accent,
-  },
-  resultRecommendationText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textPrimary,
-    lineHeight: 20,
-    marginTop: Spacing.xs,
-  },
-  resultActions: {
-    gap: Spacing.xs,
+  modalBody: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textSecondary,
+    lineHeight: Typography.lineHeights.sm,
+    marginBottom: Spacing.lg,
   },
 });

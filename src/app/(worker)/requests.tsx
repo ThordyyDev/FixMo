@@ -6,14 +6,11 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  Alert,
-  Linking,
   Modal,
-  Image,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
   StatusBadge,
@@ -27,7 +24,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getWorkerServiceRequests,
-  getAllowedWorkerTransitions,
+  getPrimaryNextWorkerTransition,
   updateWorkerServiceRequestStatus,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
@@ -79,6 +76,7 @@ const formatRequestDate = (isoString?: string | null): string => {
 };
 
 export default function WorkerRequestsScreen() {
+  const router = useRouter();
   const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState<TabType>('leads');
@@ -88,9 +86,14 @@ export default function WorkerRequestsScreen() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [declineTarget, setDeclineTarget] = useState<ServiceRequest | null>(null);
-  const [statusTarget, setStatusTarget] = useState<ServiceRequest | null>(null);
-  const [detailTarget, setDetailTarget] = useState<ServiceRequest | null>(null);
+  const [confirmModal, setConfirmModal] = useState<{
+    job: ServiceRequest;
+    nextStatus: ServiceRequestStatus;
+    title: string;
+    body: string;
+    confirmLabel: string;
+    variant: 'primary' | 'danger';
+  } | null>(null);
 
   const isMountedRef = useRef<boolean>(true);
 
@@ -185,7 +188,6 @@ export default function WorkerRequestsScreen() {
           const msg =
             updateErr?.message || 'Unable to update job status. Please try again.';
           setActionError(msg);
-          Alert.alert('Update Failed', msg);
           return;
         }
 
@@ -202,7 +204,14 @@ export default function WorkerRequestsScreen() {
   );
 
   const handleDeclineJob = useCallback((job: ServiceRequest) => {
-    setDeclineTarget(job);
+    setConfirmModal({
+      job,
+      nextStatus: 'rejected',
+      title: 'Decline Job Request?',
+      body: 'Are you sure you want to decline this service request? This cannot be undone.',
+      confirmLabel: 'Decline',
+      variant: 'danger',
+    });
   }, []);
 
   const handleAcceptJob = useCallback(
@@ -212,31 +221,35 @@ export default function WorkerRequestsScreen() {
     [applyStatusUpdate]
   );
 
-  const handleAdvanceStatus = useCallback((job: ServiceRequest) => {
-    const transitions = getAllowedWorkerTransitions(job.status);
-    if (transitions.length === 0) return;
-    setStatusTarget(job);
-  }, []);
+  const handlePrimaryNextStep = useCallback(
+    (job: ServiceRequest) => {
+      const next = getPrimaryNextWorkerTransition(job.status);
+      if (!next) return;
+      if (next.confirmRequired) {
+        setConfirmModal({
+          job,
+          nextStatus: next.nextStatus,
+          title: 'Complete This Job?',
+          body: 'Confirm that the repair service has been finished for this resident.',
+          confirmLabel: 'Complete Job',
+          variant: 'primary',
+        });
+      } else {
+        void applyStatusUpdate(job, next.nextStatus);
+      }
+    },
+    [applyStatusUpdate]
+  );
 
-  const handleCallResident = (phone?: string | null, residentName?: string) => {
-    if (!phone) {
-      Alert.alert(
-        'Phone Number Unavailable',
-        `A contact phone number is not available for ${residentName || 'this resident'}. Contact permissions or seeker profile details may be pending.`,
-        [{ text: 'OK' }]
-      );
-      return;
-    }
-
-    const cleanPhone = phone.replace(/[^0-9+]/g, '');
-    Linking.openURL(`tel:${cleanPhone}`).catch(() => {
-      Alert.alert('Call Failed', `Unable to initiate call to ${phone}.`);
-    });
-  };
-
-  const handleViewDetails = (req: ServiceRequest) => {
-    setDetailTarget(req);
-  };
+  const handleViewDetails = useCallback(
+    (req: ServiceRequest) => {
+      router.push({
+        pathname: '/(worker)/request-details',
+        params: { requestId: req.id },
+      });
+    },
+    [router]
+  );
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
@@ -406,31 +419,24 @@ export default function WorkerRequestsScreen() {
                     ) : activeTab === 'assigned' ? (
                       <>
                         <Button
-                          title="Call Resident"
+                          title="View Details"
                           variant="outline"
                           size="sm"
                           disabled={updatingId === job.id}
-                          onPress={() =>
-                            handleCallResident(job.seeker?.phone, clientName)
-                          }
-                          leftIcon={
-                            <Ionicons
-                              name="call"
-                              size={14}
-                              color={Colors.textPrimary}
-                            />
-                          }
+                          onPress={() => handleViewDetails(job)}
                           style={styles.actionBtn}
                         />
-                        <Button
-                          title="Update Status"
-                          variant="primary"
-                          size="sm"
-                          loading={updatingId === job.id}
-                          disabled={updatingId === job.id}
-                          onPress={() => handleAdvanceStatus(job)}
-                          style={styles.actionBtn}
-                        />
+                        {getPrimaryNextWorkerTransition(job.status) ? (
+                          <Button
+                            title={getPrimaryNextWorkerTransition(job.status)!.buttonLabel}
+                            variant="primary"
+                            size="sm"
+                            loading={updatingId === job.id}
+                            disabled={updatingId === job.id}
+                            onPress={() => handlePrimaryNextStep(job)}
+                            style={styles.actionBtn}
+                          />
+                        ) : null}
                       </>
                     ) : (
                       <Button
@@ -476,216 +482,41 @@ export default function WorkerRequestsScreen() {
           )}
         </ScrollView>
       )}
-      {/* Decline Confirmation Modal (cross-platform) */}
+      {/* Confirmation Modal for Decline / Complete Job (cross-platform) */}
       <Modal
-        visible={declineTarget !== null}
+        visible={confirmModal !== null}
         transparent
         statusBarTranslucent
         animationType="fade"
         onRequestClose={() => {
-          if (!updatingId) setDeclineTarget(null);
+          if (!updatingId) setConfirmModal(null);
         }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Decline Job Request?</Text>
-            <Text style={styles.modalBody}>
-              Are you sure you want to decline this service request? This cannot be undone.
-            </Text>
+            <Text style={styles.modalTitle}>{confirmModal?.title}</Text>
+            <Text style={styles.modalBody}>{confirmModal?.body}</Text>
             <View style={styles.modalRowActions}>
               <Button
-                title="Keep Lead"
+                title="Cancel"
                 variant="outline"
                 size="sm"
                 disabled={Boolean(updatingId)}
-                onPress={() => setDeclineTarget(null)}
+                onPress={() => setConfirmModal(null)}
                 style={styles.modalRowBtn}
               />
               <Button
-                title="Decline"
-                variant="danger"
+                title={confirmModal?.confirmLabel || 'Confirm'}
+                variant={confirmModal?.variant || 'primary'}
                 size="sm"
-                loading={Boolean(declineTarget && updatingId === declineTarget.id)}
+                loading={Boolean(confirmModal && updatingId === confirmModal.job.id)}
                 disabled={Boolean(updatingId)}
                 onPress={() => {
-                  if (!declineTarget) return;
-                  const target = declineTarget;
-                  setDeclineTarget(null);
-                  void applyStatusUpdate(target, 'rejected');
+                  if (!confirmModal) return;
+                  const { job, nextStatus } = confirmModal;
+                  setConfirmModal(null);
+                  void applyStatusUpdate(job, nextStatus);
                 }}
-                style={styles.modalRowBtn}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Update Status Modal (cross-platform) */}
-      <Modal
-        visible={statusTarget !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!updatingId) setStatusTarget(null);
-        }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Update Job Status</Text>
-            <Text style={styles.modalBody}>
-              Current:{' '}
-              {statusTarget
-                ? SERVICE_REQUEST_STATUS_LABELS[statusTarget.status] || statusTarget.status
-                : ''}
-            </Text>
-            <View style={styles.modalStackActions}>
-              {statusTarget
-                ? getAllowedWorkerTransitions(statusTarget.status).map((nextStatus) => (
-                    <Button
-                      key={nextStatus}
-                      title={SERVICE_REQUEST_STATUS_LABELS[nextStatus] || nextStatus}
-                      variant={nextStatus === 'completed' ? 'primary' : 'outline'}
-                      size="sm"
-                      disabled={Boolean(updatingId)}
-                      onPress={() => {
-                        const target = statusTarget;
-                        setStatusTarget(null);
-                        void applyStatusUpdate(target, nextStatus);
-                      }}
-                    />
-                  ))
-                : null}
-              <Button
-                title="Cancel"
-                variant="ghost"
-                size="sm"
-                disabled={Boolean(updatingId)}
-                onPress={() => setStatusTarget(null)}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-      {/* Job Order Specific Details Modal */}
-      <Modal
-        visible={detailTarget !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setDetailTarget(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.detailModalCard}>
-            <View style={styles.detailModalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Job Order Details</Text>
-                <Text style={styles.detailModalId}>
-                  {detailTarget ? `#REQ-${detailTarget.id.slice(0, 8).toUpperCase()}` : ''}
-                </Text>
-              </View>
-              <Pressable onPress={() => setDetailTarget(null)} hitSlop={8}>
-                <Ionicons name="close" size={22} color={Colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            {detailTarget ? (
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                style={styles.detailModalScroll}
-              >
-                <View style={styles.detailTopRow}>
-                  <View style={styles.categoryBadge}>
-                    <Text style={styles.categoryBadgeText}>
-                      {detailTarget.category?.name || 'General Service'}
-                    </Text>
-                  </View>
-                  <StatusBadge
-                    label={
-                      SERVICE_REQUEST_STATUS_LABELS[detailTarget.status] ||
-                      detailTarget.status
-                    }
-                    status={getBadgeVariant(detailTarget.status)}
-                    size="sm"
-                    showDot
-                  />
-                </View>
-
-                <Text style={styles.detailSectionLabel}>Client Information</Text>
-                <View style={styles.detailBox}>
-                  <Text style={styles.detailPrimaryText}>
-                    {detailTarget.seeker?.full_name ||
-                      detailTarget.seeker?.username ||
-                      'Resident'}
-                  </Text>
-                  {detailTarget.seeker?.username ? (
-                    <Text style={styles.detailSecondaryText}>
-                      @{detailTarget.seeker.username}
-                    </Text>
-                  ) : null}
-                  <Text style={styles.detailSecondaryText}>
-                    Address: {detailTarget.service_address}, Barangay Tinago
-                  </Text>
-                  <Text style={styles.detailSecondaryText}>
-                    Phone: {detailTarget.seeker?.phone || 'Not provided / restricted'}
-                  </Text>
-                </View>
-
-                <Text style={styles.detailSectionLabel}>Issue Description</Text>
-                <View style={styles.detailBox}>
-                  <Text style={styles.detailPrimaryText}>{detailTarget.description}</Text>
-                </View>
-
-                {detailTarget.image_path ? (
-                  <>
-                    <Text style={styles.detailSectionLabel}>Diagnostic Photo</Text>
-                    <Image
-                      source={{ uri: detailTarget.image_path }}
-                      style={styles.detailPhoto}
-                      resizeMode="cover"
-                    />
-                  </>
-                ) : null}
-
-                <Text style={styles.detailSectionLabel}>Schedule & Timestamps</Text>
-                <View style={styles.detailBox}>
-                  <Text style={styles.detailSecondaryText}>
-                    Preferred Schedule:{' '}
-                    {detailTarget.preferred_schedule
-                      ? formatRequestDate(detailTarget.preferred_schedule)
-                      : 'Flexible / ASAP'}
-                  </Text>
-                  <Text style={styles.detailSecondaryText}>
-                    Submitted: {formatRequestDate(detailTarget.created_at)}
-                  </Text>
-                  <Text style={styles.detailSecondaryText}>
-                    Last Updated: {formatRequestDate(detailTarget.updated_at)}
-                  </Text>
-                </View>
-              </ScrollView>
-            ) : null}
-
-            <View style={styles.detailModalFooter}>
-              {detailTarget &&
-              getAllowedWorkerTransitions(detailTarget.status).length > 0 &&
-              detailTarget.status !== 'pending' ? (
-                <Button
-                  title="Update Status"
-                  variant="primary"
-                  size="sm"
-                  onPress={() => {
-                    const target = detailTarget;
-                    setDetailTarget(null);
-                    handleAdvanceStatus(target);
-                  }}
-                  style={styles.modalRowBtn}
-                />
-              ) : null}
-              <Button
-                title="Close"
-                variant="outline"
-                size="sm"
-                onPress={() => setDetailTarget(null)}
                 style={styles.modalRowBtn}
               />
             </View>

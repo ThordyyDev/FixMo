@@ -6,7 +6,7 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  Alert,
+  Modal,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -26,10 +26,12 @@ import {
   EmptyState,
   ErrorMessage,
   LoadingIndicator,
+  SkeletonCard,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getSeekerServiceRequests,
+  cancelSeekerServiceRequest,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getWorkersByIds } from '@/services/workerDiscovery';
@@ -93,6 +95,10 @@ export default function SeekerRequestsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<FilterTab>('active');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ServiceRequest | null>(null);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [messageInfoName, setMessageInfoName] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
 
@@ -153,11 +159,29 @@ export default function SeekerRequestsScreen() {
   }, [fetchRequests]);
 
   const handleMessagePress = (workerName?: string) => {
-    Alert.alert(
-      'In-App Messaging',
-      `Direct messaging with ${workerName || 'this worker'} is currently unavailable. Chat will be enabled in an upcoming release.`,
-      [{ text: 'Got it' }]
-    );
+    setMessageInfoName(workerName || 'this worker');
+  };
+
+  const handleConfirmCancel = async () => {
+    if (!cancelTarget || cancellingId) return;
+    const target = cancelTarget;
+    setCancellingId(target.id);
+    setActionError(null);
+    try {
+      const { data: updated, error: cancelErr } = await cancelSeekerServiceRequest(target.id);
+      if (!isMountedRef.current) return;
+      if (cancelErr || !updated) {
+        setActionError(cancelErr?.message || 'Unable to cancel this request.');
+        setCancelTarget(null);
+        return;
+      }
+      setRequests((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setCancelTarget(null);
+    } finally {
+      if (isMountedRef.current) {
+        setCancellingId(null);
+      }
+    }
   };
 
   const handleDetailsPress = (requestId: string) => {
@@ -236,8 +260,9 @@ export default function SeekerRequestsScreen() {
       </View>
 
       {loading && !refreshing ? (
-        <View style={styles.centerContainer}>
-          <LoadingIndicator size="large" message="Loading your service requests..." />
+        <View style={[styles.content, { gap: Spacing.md }]}>
+          <SkeletonCard lines={3} />
+          <SkeletonCard lines={3} />
         </View>
       ) : error ? (
         <View style={styles.errorWrapper}>
@@ -261,6 +286,16 @@ export default function SeekerRequestsScreen() {
             />
           }
         >
+          {actionError ? (
+            <View style={styles.actionErrorBanner}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.actionErrorText}>{actionError}</Text>
+              <Pressable onPress={() => setActionError(null)} hitSlop={8}>
+                <Ionicons name="close" size={16} color={Colors.error} />
+              </Pressable>
+            </View>
+          ) : null}
+
           {displayedRequests.length > 0 ? (
             displayedRequests.map((req) => {
               const workerInfo = workersMap[req.worker_id];
@@ -347,12 +382,26 @@ export default function SeekerRequestsScreen() {
 
                   {/* Card Actions */}
                   <View style={styles.cardActions}>
+                    {req.status === 'pending' ? (
+                      <Button
+                        title="Cancel"
+                        variant="outline"
+                        size="sm"
+                        disabled={cancellingId === req.id}
+                        onPress={() => {
+                          setActionError(null);
+                          setCancelTarget(req);
+                        }}
+                        textStyle={{ color: Colors.error }}
+                        style={[styles.halfAction, { borderColor: Colors.errorBorder }]}
+                      />
+                    ) : null}
                     <Button
-                      title="View Request Details"
+                      title="View Details"
                       variant="secondary"
                       size="sm"
                       onPress={() => handleDetailsPress(req.id)}
-                      style={styles.fullAction}
+                      style={req.status === 'pending' ? styles.halfAction : styles.fullAction}
                     />
                   </View>
                 </View>
@@ -391,6 +440,69 @@ export default function SeekerRequestsScreen() {
           )}
         </ScrollView>
       )}
+      {/* Cancel Confirmation Modal */}
+      <Modal
+        visible={cancelTarget !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!cancellingId) setCancelTarget(null);
+        }}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Cancel Service Request?</Text>
+            <Text style={styles.modalBody}>
+              Are you sure you want to cancel this pending request? This action cannot be undone.
+            </Text>
+            <View style={styles.modalRowActions}>
+              <Button
+                title="Keep Request"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(cancellingId)}
+                onPress={() => setCancelTarget(null)}
+                style={styles.modalRowBtn}
+              />
+              <Button
+                title="Confirm Cancel"
+                variant="danger"
+                size="sm"
+                loading={Boolean(cancelTarget && cancellingId === cancelTarget.id)}
+                disabled={Boolean(cancellingId)}
+                onPress={handleConfirmCancel}
+                style={styles.modalRowBtn}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Messaging Notice Modal */}
+      <Modal
+        visible={messageInfoName !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setMessageInfoName(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>In-App Messaging</Text>
+            <Text style={styles.modalBody}>
+              Direct messaging with {messageInfoName} is scheduled for the upcoming real-time chat milestone (T-04).
+            </Text>
+            <Button
+              title="Got It"
+              variant="primary"
+              size="sm"
+              fullWidth
+              onPress={() => setMessageInfoName(null)}
+            />
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -554,9 +666,65 @@ const styles = StyleSheet.create({
     marginVertical: Spacing.xs,
   },
   cardActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
     marginTop: Spacing.xs,
+  },
+  halfAction: {
+    flex: 1,
   },
   fullAction: {
     width: '100%',
+  },
+  actionErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.errorLight,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+    marginBottom: Spacing.md,
+  },
+  actionErrorText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.errorDark,
+    lineHeight: Typography.lineHeights.xs,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(16, 24, 40, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.lg,
+    ...Shadows.elevated,
+  },
+  modalTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    marginBottom: Spacing.xs,
+  },
+  modalBody: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textSecondary,
+    lineHeight: Typography.lineHeights.sm,
+    marginBottom: Spacing.lg,
+  },
+  modalRowActions: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  modalRowBtn: {
+    flex: 1,
   },
 });

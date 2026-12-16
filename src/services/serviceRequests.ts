@@ -556,6 +556,48 @@ export const getAllowedWorkerTransitions = (
   return WORKER_ALLOWED_TRANSITIONS[currentStatus] || [];
 };
 
+export interface PrimaryWorkerTransition {
+  nextStatus: ServiceRequestStatus;
+  buttonLabel: string;
+  confirmRequired: boolean;
+}
+
+/**
+ * Returns the primary sequential next lifecycle action for an active worker job.
+ */
+export const getPrimaryNextWorkerTransition = (
+  currentStatus: ServiceRequestStatus
+): PrimaryWorkerTransition | null => {
+  switch (currentStatus) {
+    case 'accepted':
+      return {
+        nextStatus: 'on_the_way',
+        buttonLabel: 'Mark On the Way',
+        confirmRequired: false,
+      };
+    case 'on_the_way':
+      return {
+        nextStatus: 'arrived',
+        buttonLabel: 'Mark Arrived',
+        confirmRequired: false,
+      };
+    case 'arrived':
+      return {
+        nextStatus: 'in_service',
+        buttonLabel: 'Start Service',
+        confirmRequired: false,
+      };
+    case 'in_service':
+      return {
+        nextStatus: 'completed',
+        buttonLabel: 'Complete Job',
+        confirmRequired: true,
+      };
+    default:
+      return null;
+  }
+};
+
 /**
  * Updates the status of an assigned service request as the authenticated worker.
  */

@@ -7,10 +7,11 @@
 
 export const Colors = {
   // Surfaces & Backgrounds
-  background: '#F8F9FA', // Off-white/light gray background
+  background: '#F4F7FB', // Modern Civic Cobalt cool off-white canvas
   surface: '#FFFFFF', // Pure white card & sheet surface
   surfaceSecondary: '#F1F3F5', // Soft gray utility surface
-  surfaceHover: '#F8F9FA', // Subtle hover/press tint
+  surfaceHover: '#F8FAFC', // Subtle hover/press tint
+  heroDark: '#0B1528', // Deep navy hero & dark auth backdrop
 
   // Text Hierarchy
   textPrimary: '#191C21', // Charcoal/dark neutral for high readability
@@ -23,12 +24,14 @@ export const Colors = {
   borderStrong: '#D0D5DD', // Focused or active border lines
   divider: '#F2F4F7', // In-card separators
 
-  // Primary Accent (Restrained, professional cobalt utility tone)
-  accent: '#0C63E4',
-  accentHover: '#0A52BE',
-  accentPressed: '#08439B',
+  // Primary Accent (Modern Civic Cobalt)
+  accent: '#2563EB',
+  accentHover: '#1D4ED8',
+  accentPressed: '#1E40AF',
   accentLight: '#EFF4FE',
   accentBorder: '#C6DCFD',
+  sky: '#0284C7',
+  skyLight: '#F0F9FF',
 
   // Status & Feedback Colors
   success: '#12B76A', // Verified / Available / Completed

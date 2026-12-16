@@ -11,3 +11,4 @@ export * from './Avatar';
 export * from './ServiceCategoryCard';
 export * from './SupabaseConnectionCard';
 export * from './AuthScreen';
+export * from './SkeletonCard';

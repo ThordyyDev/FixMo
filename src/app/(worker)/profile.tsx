@@ -130,6 +130,8 @@ export default function WorkerProfileScreen() {
   // Modal visibility states for customization
   const [showWorkerProfileModal, setShowWorkerProfileModal] = useState<boolean>(false);
   const [showServicesModal, setShowServicesModal] = useState<boolean>(false);
+  const [infoModal, setInfoModal] = useState<'hotline' | 'about' | null>(null);
+  const [showDevTools, setShowDevTools] = useState<boolean>(false);
 
   // Worker profile state
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
@@ -564,32 +566,20 @@ export default function WorkerProfileScreen() {
           />
         </View>
 
-        {/* Section: Backend & Database Connection */}
+        {/* Section: Support & Info */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>Backend Connection</Text>
-          <SupabaseConnectionCard />
-        </View>
-
-        {/* Section: General */}
-        <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>General & Support</Text>
+          <Text style={styles.sectionHeading}>Support & Info</Text>
           <View style={styles.menuGroup}>
-            <MenuItem
-              icon="color-palette-outline"
-              title="Design System & UI Components"
-              badge="Demo"
-              onPress={() => router.push('/design-system')}
-            />
             <MenuItem
               icon="help-circle-outline"
               title="Worker Community Hotline"
-              onPress={() => {}}
+              onPress={() => setInfoModal('hotline')}
             />
             <MenuItem
               icon="information-circle-outline"
-              title="About FixMo Capstone Project"
+              title="About FixMo"
               showDivider={false}
-              onPress={() => {}}
+              onPress={() => setInfoModal('about')}
             />
           </View>
         </View>
@@ -609,10 +599,37 @@ export default function WorkerProfileScreen() {
           />
         </View>
 
-        {/* Footer */}
+        {/* Footer + Collapsible Dev Tools (only in __DEV__) */}
         <View style={styles.footer}>
-          <Text style={styles.footerText}>FixMo App • Worker Experience</Text>
+          <Text style={styles.footerText}>FixMo • Skilled Worker</Text>
           <Text style={styles.footerSubtext}>Barangay Tinago Skilled Worker Network</Text>
+
+          {__DEV__ ? (
+            <View style={styles.devToolsWrap}>
+              <Pressable
+                onPress={() => setShowDevTools((prev) => !prev)}
+                style={styles.devToggleBtn}
+              >
+                <Text style={styles.devToggleText}>
+                  {showDevTools ? 'Hide Developer Tools' : 'Developer Tools'}
+                </Text>
+              </Pressable>
+
+              {showDevTools ? (
+                <View style={styles.devToolsPanel}>
+                  <SupabaseConnectionCard />
+                  <Button
+                    title="Open Design System Showcase"
+                    variant="secondary"
+                    size="sm"
+                    fullWidth
+                    onPress={() => router.push('/design-system')}
+                    style={{ marginTop: Spacing.sm }}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </ScrollView>
 
@@ -1241,6 +1258,35 @@ export default function WorkerProfileScreen() {
         </SafeAreaView>
       </Modal>
 
+      {/* Hotline / About Info Modal */}
+      <Modal
+        visible={infoModal !== null}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setInfoModal(null)}
+      >
+        <View style={styles.infoModalBackdrop}>
+          <View style={styles.infoModalCard}>
+            <Text style={styles.infoModalTitle}>
+              {infoModal === 'hotline' ? 'Worker Community Hotline' : 'About FixMo'}
+            </Text>
+            <Text style={styles.infoModalBody}>
+              {infoModal === 'hotline'
+                ? 'Barangay Tinago Hall Worker Support Desk, Cebu City.\n\nHours: Monday–Saturday, 8:00 AM – 5:00 PM.\nVisit the Barangay Hall desk for verification assistance, profile updates, or service disputes.'
+                : 'FixMo is a mobile-based, camera-driven AI image classification and service-matching platform developed for Barangay Tinago, Cebu City (BSIT Capstone Project, Cebu Eastern College).'}
+            </Text>
+            <Button
+              title="Close"
+              variant="primary"
+              size="sm"
+              fullWidth
+              onPress={() => setInfoModal(null)}
+            />
+          </View>
+        </View>
+      </Modal>
+
     </SafeAreaView>
   );
 }
@@ -1783,6 +1829,51 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
     marginTop: 2,
+  },
+  devToolsWrap: {
+    width: '100%',
+    alignItems: 'center',
+    marginTop: Spacing.md,
+  },
+  devToggleBtn: {
+    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+  },
+  devToggleText: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textTertiary,
+    textDecorationLine: 'underline',
+  },
+  devToolsPanel: {
+    width: '100%',
+    marginTop: Spacing.sm,
+  },
+  infoModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(16, 24, 40, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.lg,
+  },
+  infoModalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.lg,
+    ...Shadows.elevated,
+  },
+  infoModalTitle: {
+    fontSize: Typography.sizes.lg,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    marginBottom: Spacing.xs,
+  },
+  infoModalBody: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textSecondary,
+    lineHeight: Typography.lineHeights.sm,
+    marginBottom: Spacing.lg,
   },
   modalScreen: {
     flex: 1,

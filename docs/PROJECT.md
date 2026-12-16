@@ -32,7 +32,8 @@
 | `worker` | `src/app/(worker)/` | Manage worker profile & offered services, toggle availability, accept/decline & update job statuses, message seekers. |
 | `admin` | `src/app/(admin)/` | Review pending worker profiles and approve, reject, or suspend accounts (`verifications.tsx`). |
 
-- **Mode Switching:** `RoleProvider` (`src/contexts/RoleContext.tsx`) handles in-memory Seeker ↔ Worker UI switching; `public.profiles.role` is protected from client-side escalation by DB trigger.
+- **Mode Switching (Dev/Test Only):** `RoleProvider` (`src/contexts/RoleContext.tsx`) currently provides an in-memory Seeker ↔ Worker switcher **for testing only**. In the production/defense app, there is **no role switching** — users choose `seeker` or `worker` at registration, and routing strictly follows `public.profiles.role` (`seeker` | `worker` | `admin`).
+- **Worker Verification Requirements:** Workers must submit 4 documents for Barangay Admin approval: **Police Clearance**, **NBI Clearance**, **Certificate of Residency**, and **Valid Government ID**.
 
 ---
 

@@ -5,7 +5,6 @@ import {
   View,
   ScrollView,
   Pressable,
-  Alert,
   Image,
   Modal,
 } from 'react-native';
@@ -35,6 +34,7 @@ import {
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getVerifiedWorkerById } from '@/services/workerDiscovery';
+import { resolveDiagnosticImageUri } from '@/utils';
 import {
   ServiceRequest,
   ServiceRequestStatus,
@@ -156,6 +156,7 @@ export default function SeekerRequestDetailsScreen() {
   const [isCancelModalVisible, setIsCancelModalVisible] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [isMessageModalVisible, setIsMessageModalVisible] = useState(false);
 
   const fetchDetails = useCallback(async () => {
     if (!requestId || typeof requestId !== 'string') {
@@ -229,13 +230,10 @@ export default function SeekerRequestDetailsScreen() {
   };
 
   const handleMessagePress = () => {
-    const name = workerInfo?.full_name || workerInfo?.username || 'this worker';
-    Alert.alert(
-      'In-App Messaging',
-      `Direct messaging with ${name} is currently in development for Phase 2. For immediate coordination, contact the Barangay Tinago Helpdesk.`,
-      [{ text: 'Got it' }]
-    );
+    setIsMessageModalVisible(true);
   };
+
+  const diagnosticImageUri = resolveDiagnosticImageUri(request?.image_path);
 
   const workerDisplayName =
     workerInfo?.full_name ||
@@ -378,7 +376,7 @@ export default function SeekerRequestDetailsScreen() {
           </Card>
 
           {/* Attached Damage / Repair Photo */}
-          {request.image_path ? (
+          {diagnosticImageUri ? (
             <Card style={styles.sectionCard}>
               <View style={styles.sectionHeader}>
                 <Ionicons name="image-outline" size={18} color={Colors.accent} />
@@ -392,7 +390,7 @@ export default function SeekerRequestDetailsScreen() {
                 ]}
               >
                 <Image
-                  source={{ uri: request.image_path }}
+                  source={{ uri: diagnosticImageUri }}
                   style={styles.attachedImage}
                   resizeMode="cover"
                 />
@@ -401,6 +399,16 @@ export default function SeekerRequestDetailsScreen() {
                   <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
                 </View>
               </Pressable>
+            </Card>
+          ) : request.image_path ? (
+            <Card style={styles.sectionCard}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="image-outline" size={18} color={Colors.textSecondary} />
+                <Text style={styles.sectionTitle}>Diagnostic Attachment</Text>
+              </View>
+              <Text style={styles.subText}>
+                Photo reference attached ({request.image_path}), preview unavailable on this device.
+              </Text>
             </Card>
           ) : null}
 
@@ -518,7 +526,7 @@ export default function SeekerRequestDetailsScreen() {
       )}
 
       {/* Modal for full photo preview */}
-      {request?.image_path && (
+      {diagnosticImageUri && (
         <Modal
           visible={isPreviewImageVisible}
           transparent
@@ -538,7 +546,7 @@ export default function SeekerRequestDetailsScreen() {
                 </Pressable>
               </View>
               <Image
-                source={{ uri: request.image_path }}
+                source={{ uri: diagnosticImageUri }}
                 style={styles.fullPreviewImage}
                 resizeMode="contain"
               />
@@ -546,6 +554,31 @@ export default function SeekerRequestDetailsScreen() {
           </View>
         </Modal>
       )}
+
+      {/* Modal for messaging info */}
+      <Modal
+        visible={isMessageModalVisible}
+        transparent
+        statusBarTranslucent
+        animationType="fade"
+        onRequestClose={() => setIsMessageModalVisible(false)}
+      >
+        <View style={styles.cancelModalBackdrop}>
+          <View style={styles.cancelModalCard}>
+            <Text style={styles.cancelModalTitle}>In-App Messaging</Text>
+            <Text style={styles.cancelModalBody}>
+              Direct messaging with {workerDisplayName} is scheduled for the upcoming real-time chat milestone (T-04).
+            </Text>
+            <Button
+              title="Got It"
+              variant="primary"
+              size="sm"
+              fullWidth
+              onPress={() => setIsMessageModalVisible(false)}
+            />
+          </View>
+        </View>
+      </Modal>
       {/* Modal for cancel request confirmation */}
       <Modal
         visible={isCancelModalVisible}
@@ -754,6 +787,7 @@ const styles = StyleSheet.create({
   },
   workerActions: {
     marginTop: Spacing.sm,
+    gap: Spacing.sm,
   },
   fullWidth: {
     width: '100%',

@@ -1,174 +1,194 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, StyleSheet, View, Text } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Typography, Spacing } from '@/constants/theme';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 
-export default function SeekerLayout() {
-  const insets = useSafeAreaInsets();
-  const bottomPadding = insets.bottom > 0
-    ? insets.bottom + (Platform.OS === 'ios' ? 2 : 6)
-    : (Platform.OS === 'android' ? 14 : 8);
-  const tabBarHeight = (Platform.OS === 'ios' ? 52 : 54) + bottomPadding;
+const HIDDEN_TAB_BAR_ROUTES = new Set(['request', 'request-details', 'scan']);
+const VISIBLE_TABS = new Set(['index', 'requests', 'scan', 'messages', 'profile']);
+
+const TAB_META: Record<
+  string,
+  {
+    label: string;
+    icon: keyof typeof Ionicons.glyphMap;
+    iconFocused: keyof typeof Ionicons.glyphMap;
+    isCenter?: boolean;
+  }
+> = {
+  index: { label: 'Home', icon: 'home-outline', iconFocused: 'home' },
+  requests: { label: 'Requests', icon: 'receipt-outline', iconFocused: 'receipt' },
+  scan: { label: 'AI Scan', icon: 'camera', iconFocused: 'camera', isCenter: true },
+  messages: {
+    label: 'Messages',
+    icon: 'chatbubble-ellipses-outline',
+    iconFocused: 'chatbubble-ellipses',
+  },
+  profile: { label: 'Profile', icon: 'person-outline', iconFocused: 'person' },
+};
+
+type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+function FloatingSeekerTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
+  const activeRoute = state.routes[state.index];
+
+  if (activeRoute && HIDDEN_TAB_BAR_ROUTES.has(activeRoute.name)) {
+    return null;
+  }
+
+  const bottomMargin = insets.bottom > 0 ? insets.bottom + 4 : Platform.OS === 'web' ? 12 : 14;
+  const visibleRoutes = state.routes.filter((r) => VISIBLE_TABS.has(r.name));
 
   return (
+    <View style={[styles.outerWrap, { paddingBottom: bottomMargin }]}>
+      <View style={styles.pillBar}>
+        {visibleRoutes.map((route) => {
+          const meta = TAB_META[route.name];
+          if (!meta) return null;
+          const isFocused = activeRoute?.key === route.key;
+
+          const onPress = () => {
+            const event = emitter.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigateToTab(route.key);
+            }
+          };
+
+          if (meta.isCenter) {
+            return (
+              <Pressable
+                key={route.key}
+                accessibilityRole="button"
+                accessibilityLabel="Open AI Damage Scan"
+                onPress={onPress}
+                style={({ pressed }) => [
+                  styles.centerSlot,
+                  pressed && styles.centerSlotPressed,
+                ]}
+              >
+                <View style={[styles.centerFab, isFocused && styles.centerFabActive]}>
+                  <Ionicons name="camera" size={22} color={Colors.textInverse} />
+                </View>
+              </Pressable>
+            );
+          }
+
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isFocused }}
+              onPress={onPress}
+              style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
+            >
+              <Ionicons
+                name={isFocused ? meta.iconFocused : meta.icon}
+                size={20}
+                color={isFocused ? Colors.accent : Colors.textSecondary}
+              />
+              <Text
+                style={[
+                  styles.tabLabel,
+                  isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
+                ]}
+                numberOfLines={1}
+              >
+                {meta.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export default function SeekerLayout() {
+  return (
     <Tabs
+      tabBar={(props) => <FloatingSeekerTabBar {...props} />}
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Colors.accent,
-        tabBarInactiveTintColor: Colors.textSecondary,
-        tabBarStyle: [
-          styles.tabBar,
-          {
-            height: tabBarHeight,
-            paddingBottom: bottomPadding,
-          },
-        ],
-        tabBarLabelStyle: styles.tabBarLabel,
-        tabBarItemStyle: styles.tabBarItem,
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Home',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'home' : 'home-outline'}
-              size={22}
-              color={typeof color === 'string' ? color : Colors.textSecondary}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="requests"
-        options={{
-          title: 'Requests',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'receipt' : 'receipt-outline'}
-              size={22}
-              color={typeof color === 'string' ? color : Colors.textSecondary}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="scan"
-        options={{
-          title: 'AI Scan',
-          tabBarIcon: ({ color, focused }) => (
-            <View style={[styles.centerScanBtn, focused && styles.centerScanBtnFocused]}>
-              <Ionicons
-                name="camera"
-                size={22}
-                color={Colors.surface}
-              />
-            </View>
-          ),
-          tabBarLabel: ({ focused }) => (
-            <Text
-              style={[
-                styles.tabBarLabel,
-                { color: focused ? Colors.accent : Colors.textSecondary },
-              ]}
-            >
-              AI Scan
-            </Text>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="messages"
-        options={{
-          title: 'Messages',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'chatbubble-ellipses' : 'chatbubble-ellipses-outline'}
-              size={22}
-              color={typeof color === 'string' ? color : Colors.textSecondary}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'person' : 'person-outline'}
-              size={22}
-              color={typeof color === 'string' ? color : Colors.textSecondary}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="search"
-        options={{
-          tabBarButton: () => null,
-          tabBarItemStyle: { display: 'none' },
-        }}
-      />
-      <Tabs.Screen
-        name="request"
-        options={{
-          tabBarButton: () => null,
-          tabBarItemStyle: { display: 'none' },
-          tabBarStyle: { display: 'none' },
-        }}
-      />
-      <Tabs.Screen
-        name="request-details"
-        options={{
-          tabBarButton: () => null,
-          tabBarItemStyle: { display: 'none' },
-          tabBarStyle: { display: 'none' },
-        }}
-      />
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
+      <Tabs.Screen name="requests" options={{ title: 'Requests' }} />
+      <Tabs.Screen name="scan" options={{ title: 'AI Scan' }} />
+      <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
+      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+      <Tabs.Screen name="search" options={{ title: 'Find a Worker' }} />
+      <Tabs.Screen name="request" options={{ title: 'Request Service' }} />
+      <Tabs.Screen name="request-details" options={{ title: 'Request Details' }} />
     </Tabs>
   );
 }
 
 const styles = StyleSheet.create({
-  tabBar: {
+  outerWrap: {
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+  },
+  pillBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
     backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
-    paddingTop: 6,
-    elevation: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+    ...Shadows.card,
   },
-  tabBarItem: {
-    paddingVertical: 2,
-  },
-  tabBarLabel: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-    marginTop: 2,
-  },
-  centerScanBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.accent,
+  tabItem: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: Colors.accent,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.35,
-    shadowRadius: 4,
-    elevation: 5,
-    marginTop: -4,
+    gap: 2,
+    paddingVertical: 2,
   },
-  centerScanBtnFocused: {
-    backgroundColor: '#0A52BE',
-    transform: [{ scale: 1.05 }],
+  tabItemPressed: {
+    opacity: 0.75,
+    transform: [{ scale: 0.96 }],
+  },
+  tabLabel: {
+    fontSize: Typography.sizes.xxs,
+    lineHeight: Typography.lineHeights.xxs,
+    fontWeight: Typography.weights.medium,
+  },
+  tabLabelActive: {
+    color: Colors.accent,
+    fontWeight: Typography.weights.semibold,
+  },
+  tabLabelInactive: {
+    color: Colors.textSecondary,
+  },
+  centerSlot: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -24,
+    paddingHorizontal: Spacing.xs,
+  },
+  centerSlotPressed: {
+    transform: [{ scale: 0.94 }],
+  },
+  centerFab: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Colors.accent,
+    borderWidth: 4,
+    borderColor: Colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.elevated,
+  },
+  centerFabActive: {
+    backgroundColor: Colors.accentHover,
   },
 });
