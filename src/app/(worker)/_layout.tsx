@@ -1,10 +1,12 @@
 import React from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { ChatNotificationBanner } from '@/components';
+import { useChatNotifications } from '@/hooks/useChatNotifications';
 
-const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details']);
+const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details', 'documents', 'chat']);
 const VISIBLE_TABS = new Set(['index', 'requests', 'messages', 'profile']);
 
 const TAB_META: Record<
@@ -27,7 +29,13 @@ const TAB_META: Record<
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-function FloatingWorkerTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
+function FloatingWorkerTabBar({
+  state,
+  emitter,
+  navigateToTab,
+  insets,
+  unreadMessagesCount,
+}: TabBarProps & { unreadMessagesCount: number }) {
   const activeRoute = state.routes[state.index];
 
   if (activeRoute && HIDDEN_TAB_BAR_ROUTES.has(activeRoute.name)) {
@@ -64,11 +72,20 @@ function FloatingWorkerTabBar({ state, emitter, navigateToTab, insets }: TabBarP
               onPress={onPress}
               style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
             >
-              <Ionicons
-                name={isFocused ? meta.iconFocused : meta.icon}
-                size={20}
-                color={isFocused ? Colors.accent : Colors.textSecondary}
-              />
+              <View style={styles.iconBadgeWrap}>
+                <Ionicons
+                  name={isFocused ? meta.iconFocused : meta.icon}
+                  size={20}
+                  color={isFocused ? Colors.accent : Colors.textSecondary}
+                />
+                {route.name === 'messages' && unreadMessagesCount > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>
+                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 style={[
                   styles.tabLabel,
@@ -87,23 +104,66 @@ function FloatingWorkerTabBar({ state, emitter, navigateToTab, insets }: TabBarP
 }
 
 export default function WorkerLayout() {
+  const router = useRouter();
+  const { unreadCount, notification, dismissNotification } = useChatNotifications('worker');
+
   return (
-    <Tabs
-      tabBar={(props) => <FloatingWorkerTabBar {...props} />}
-      screenOptions={{
-        headerShown: false,
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: 'Dashboard' }} />
-      <Tabs.Screen name="requests" options={{ title: 'Job Orders' }} />
-      <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-      <Tabs.Screen name="request-details" options={{ title: 'Job Order Details' }} />
-    </Tabs>
+    <View style={styles.layoutRoot}>
+      <Tabs
+        tabBar={(props) => (
+          <FloatingWorkerTabBar {...props} unreadMessagesCount={unreadCount} />
+        )}
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        <Tabs.Screen name="index" options={{ title: 'Dashboard' }} />
+        <Tabs.Screen name="requests" options={{ title: 'Job Orders' }} />
+        <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
+        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        <Tabs.Screen name="request-details" options={{ title: 'Job Order Details' }} />
+        <Tabs.Screen name="documents" options={{ title: 'Verification Documents' }} />
+        <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
+      </Tabs>
+      <ChatNotificationBanner
+        notification={notification}
+        onDismiss={dismissNotification}
+        onPress={(requestId) =>
+          router.push({ pathname: '/(worker)/chat', params: { requestId } })
+        }
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  layoutRoot: {
+    flex: 1,
+  },
+  iconBadgeWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: Colors.surface,
+  },
+  tabBadgeText: {
+    fontSize: 9,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
   outerWrap: {
     backgroundColor: Colors.background,
     paddingHorizontal: Spacing.md,

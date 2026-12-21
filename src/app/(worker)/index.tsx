@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -6,53 +6,60 @@ import {
   View,
   Pressable,
   RefreshControl,
-  Alert,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
-import { StatusBadge, Button, Avatar } from '@/components';
+import { StatusBadge, Button, Avatar, ToastBanner } from '@/components';
 import {
   getWorkerServiceRequests,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
-import { ServiceRequest } from '@/types';
+import { countUploadedWorkerDocuments } from '@/services/workerDocuments';
+import { ServiceRequest, WorkerProfile } from '@/types';
 
 export default function WorkerDashboardScreen() {
   const router = useRouter();
-  const { switchToSeeker } = useRole();
   const { user, profile } = useAuth();
+  const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
   const [isAvailable, setIsAvailable] = useState(true);
   const [togglingAvailability, setTogglingAvailability] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [loading, setLoading] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fetchStats = useCallback(async () => {
-    if (!user?.id) return;
+    const userId = user?.id;
+    if (!userId) return;
     setLoading(true);
     try {
       const [reqRes, wpRes] = await Promise.all([
-        getWorkerServiceRequests(user.id),
-        getWorkerProfile(user.id),
+        getWorkerServiceRequests(userId),
+        getWorkerProfile(userId),
       ]);
       if (reqRes.data) {
         setRequests(reqRes.data);
       }
       if (wpRes.data) {
+        setWorkerProfile(wpRes.data);
         setIsAvailable(wpRes.data.availability_status === 'available');
+      } else {
+        setWorkerProfile(null);
       }
     } catch {
       // non-fatal for dashboard overview
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [user]);
 
   const handleToggleAvailability = async () => {
     if (!user?.id || togglingAvailability) return;
+    setAvailabilityError(null);
     const nextAvailable = !isAvailable;
     setIsAvailable(nextAvailable);
     setTogglingAvailability(true);
@@ -63,12 +70,18 @@ export default function WorkerDashboardScreen() {
       });
       if (error) {
         setIsAvailable(!nextAvailable);
-        Alert.alert('Availability Update Failed', error.message);
+        setAvailabilityError(error.message);
+      } else {
+        setToastMessage(
+          nextAvailable
+            ? 'You are now Online — accepting Tinago jobs'
+            : 'You are now Offline'
+        );
       }
     } catch (err: unknown) {
       setIsAvailable(!nextAvailable);
       const msg = err instanceof Error ? err.message : 'Unable to update availability.';
-      Alert.alert('Availability Update Failed', msg);
+      setAvailabilityError(msg);
     } finally {
       setTogglingAvailability(false);
     }
@@ -83,6 +96,10 @@ export default function WorkerDashboardScreen() {
   const workerDisplayName =
     profile?.full_name || profile?.username || 'FixMo Skilled Worker';
 
+  const isVerified = workerProfile?.verification_status === 'verified';
+  const verificationStatus = workerProfile?.verification_status || 'pending';
+  const docProgress = countUploadedWorkerDocuments(workerProfile);
+
   const pendingLeads = requests.filter((r) => r.status === 'pending');
   const activeAssigned = requests.filter((r) =>
     ['accepted', 'on_the_way', 'arrived', 'in_service'].includes(r.status)
@@ -93,6 +110,7 @@ export default function WorkerDashboardScreen() {
 
   return (
     <View style={styles.screen}>
+      <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -119,27 +137,43 @@ export default function WorkerDashboardScreen() {
               </Text>
             </View>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Switch to seeker mode"
-              onPress={switchToSeeker}
-              style={({ pressed }) => [
-                styles.roleSwitchPill,
-                pressed && styles.roleSwitchPillPressed,
+            <View
+              style={[
+                styles.verificationPill,
+                isVerified ? styles.verificationPillVerified : styles.verificationPillPending,
               ]}
             >
-              <Ionicons name="person" size={13} color={Colors.accent} />
-              <Text style={styles.roleSwitchPillText}>Seeker Mode</Text>
-            </Pressable>
+              <Ionicons
+                name={isVerified ? 'shield-checkmark' : 'time-outline'}
+                size={13}
+                color={isVerified ? Colors.successDark : Colors.warningDark}
+              />
+              <Text
+                style={[
+                  styles.verificationPillText,
+                  isVerified ? styles.verificationPillTextVerified : styles.verificationPillTextPending,
+                ]}
+              >
+                {isVerified
+                  ? 'Verified'
+                  : verificationStatus === 'rejected'
+                  ? 'Rejected'
+                  : verificationStatus === 'suspended'
+                  ? 'Suspended'
+                  : 'Pending'}
+              </Text>
+            </View>
           </View>
 
           <View style={styles.workerProfileRow}>
-            <Avatar name={workerDisplayName} size="lg" isVerified />
+            <Avatar name={workerDisplayName} size="lg" isVerified={isVerified} />
             <View style={styles.workerProfileText}>
-              <Text style={styles.workerRoleTag}>Barangay Verified Worker</Text>
+              <Text style={styles.workerRoleTag}>
+                {isVerified ? 'Barangay Verified Worker' : 'Pending Barangay Verification'}
+              </Text>
               <Text style={styles.workerName}>{workerDisplayName}</Text>
               <Text style={styles.workerTrade}>
-                Registered Technician • Barangay Tinago, Cebu City
+                {workerProfile?.service_area || 'Barangay Tinago, Cebu City'}
               </Text>
             </View>
           </View>
@@ -169,6 +203,10 @@ export default function WorkerDashboardScreen() {
               {isAvailable ? 'Go Offline' : 'Go Online'}
             </Text>
           </Pressable>
+
+          {availabilityError ? (
+            <Text style={styles.availabilityErrorText}>{availabilityError}</Text>
+          ) : null}
         </View>
 
         {/* Stats Grid (100% live from Supabase service_requests) */}
@@ -199,6 +237,44 @@ export default function WorkerDashboardScreen() {
             <Text style={styles.statLabel}>New Leads</Text>
           </Pressable>
         </View>
+
+        {/* Pending Verification Notice Banner */}
+        {!isVerified ? (
+          <View style={styles.pendingBannerWrap}>
+            <View style={styles.pendingBannerCard}>
+              <View style={styles.pendingBannerHeader}>
+                <Ionicons name="shield-half-outline" size={20} color={Colors.warningDark} />
+                <Text style={styles.pendingBannerTitle}>
+                  {verificationStatus === 'rejected'
+                    ? 'Verification Not Approved'
+                    : verificationStatus === 'suspended'
+                    ? 'Account Suspended'
+                    : 'Pending Barangay Verification'}
+                </Text>
+              </View>
+              <Text style={styles.pendingBannerBody}>
+                {verificationStatus === 'rejected'
+                  ? workerProfile?.rejection_reason
+                    ? `Admin feedback: ${workerProfile.rejection_reason}`
+                    : 'Please review your verification documents or coordinate with the Barangay Tinago Hall Helpdesk.'
+                  : docProgress.allUploaded
+                  ? 'All 4 clearances uploaded! Your application is now waiting for Barangay Tinago Admin approval.'
+                  : `Upload your 4 required clearances (${docProgress.uploaded}/4 uploaded: Police, NBI, Residency, Valid ID) so Barangay Tinago Admins can verify your account.`}
+              </Text>
+              <Button
+                title={
+                  docProgress.allUploaded
+                    ? `View Verification Documents (${docProgress.uploaded}/4)`
+                    : `Upload 4 Documents (${docProgress.uploaded}/4)`
+                }
+                variant="primary"
+                size="sm"
+                onPress={() => router.push('/(worker)/documents')}
+                style={styles.pendingBannerBtn}
+              />
+            </View>
+          </View>
+        ) : null}
 
         {/* Incoming Job Opportunity Card */}
         <View style={styles.sectionContainer}>
@@ -342,6 +418,11 @@ export default function WorkerDashboardScreen() {
           )}
         </View>
       </ScrollView>
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </View>
   );
 }
@@ -404,22 +485,66 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.medium,
   },
-  roleSwitchPill: {
+  verificationPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.surface,
-    paddingHorizontal: Spacing.sm,
+    paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 5,
     borderRadius: BorderRadius.full,
   },
-  roleSwitchPillPressed: {
-    opacity: 0.85,
+  verificationPillVerified: {
+    backgroundColor: Colors.successLight,
   },
-  roleSwitchPillText: {
-    color: Colors.accent,
+  verificationPillPending: {
+    backgroundColor: Colors.warningLight,
+  },
+  verificationPillText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
+  },
+  verificationPillTextVerified: {
+    color: Colors.successDark,
+  },
+  verificationPillTextPending: {
+    color: Colors.warningDark,
+  },
+  availabilityErrorText: {
+    color: '#FCA5A5',
+    fontSize: Typography.sizes.xxs,
+    marginTop: Spacing.xs,
+  },
+  pendingBannerWrap: {
+    paddingHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+  },
+  pendingBannerCard: {
+    backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  pendingBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  pendingBannerTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warningDark,
+  },
+  pendingBannerBody: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textPrimary,
+    lineHeight: 18,
+  },
+  pendingBannerBtn: {
+    alignSelf: 'flex-start',
+    marginTop: Spacing.xs,
+    backgroundColor: Colors.surface,
   },
   workerProfileRow: {
     flexDirection: 'row',

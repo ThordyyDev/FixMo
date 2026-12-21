@@ -1,6 +1,8 @@
-﻿import React from 'react';
+﻿import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -9,6 +11,7 @@ import {
   TextStyle,
   StyleProp,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Colors, Spacing, BorderRadius, Typography, Layout } from '@/constants/theme';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
@@ -44,51 +47,88 @@ export const Button: React.FC<ButtonProps> = ({
   testID,
 }) => {
   const isInteractive = !disabled && !loading;
+  const [scale] = useState(() => new Animated.Value(1));
+
+  const handlePressIn = () => {
+    if (!isInteractive) return;
+    Animated.spring(scale, {
+      toValue: 0.96,
+      useNativeDriver: true,
+      stiffness: 400,
+      damping: 22,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(scale, {
+      toValue: 1,
+      useNativeDriver: true,
+      stiffness: 400,
+      damping: 22,
+    }).start();
+  };
+
+  const handlePress = () => {
+    if (!isInteractive) return;
+    if (Platform.OS !== 'web' && (variant === 'primary' || variant === 'danger')) {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }
+    onPress();
+  };
 
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !isInteractive, busy: loading }}
-      onPress={isInteractive ? onPress : undefined}
-      style={({ pressed }) => [
-        styles.base,
-        sizeStyles[size],
-        variantStyles[variant],
+    <Animated.View
+      style={[
         fullWidth && styles.fullWidth,
-        pressed && isInteractive && pressedStyles[variant],
-        disabled && styles.disabled,
+        { transform: [{ scale }] },
         style,
       ]}
     >
-      {loading ? (
-        <ActivityIndicator
-          size="small"
-          color={
-            variant === 'primary' || variant === 'danger'
-              ? Colors.textInverse
-              : Colors.accent
-          }
-        />
-      ) : (
-        <View style={styles.contentContainer}>
-          {leftIcon && <View style={styles.leftIconContainer}>{leftIcon}</View>}
-          <Text
-            style={[
-              styles.textBase,
-              textSizeStyles[size],
-              textVariantStyles[variant],
-              disabled && styles.textDisabled,
-              textStyle,
-            ]}
-            numberOfLines={1}
-          >
-            {title}
-          </Text>
-          {rightIcon && <View style={styles.rightIconContainer}>{rightIcon}</View>}
-        </View>
-      )}
-    </Pressable>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !isInteractive, busy: loading }}
+        onPress={isInteractive ? handlePress : undefined}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={({ pressed }) => [
+          styles.base,
+          sizeStyles[size],
+          variantStyles[variant],
+          fullWidth && styles.fullWidth,
+          pressed && isInteractive && pressedStyles[variant],
+          disabled && styles.disabled,
+        ]}
+      >
+        {loading ? (
+          <ActivityIndicator
+            size="small"
+            color={
+              variant === 'primary' || variant === 'danger'
+                ? Colors.textInverse
+                : Colors.accent
+            }
+          />
+        ) : (
+          <View style={styles.contentContainer}>
+            {leftIcon && <View style={styles.leftIconContainer}>{leftIcon}</View>}
+            <Text
+              style={[
+                styles.textBase,
+                textSizeStyles[size],
+                textVariantStyles[variant],
+                disabled && styles.textDisabled,
+                textStyle,
+              ]}
+              numberOfLines={1}
+            >
+              {title}
+            </Text>
+            {rightIcon && <View style={styles.rightIconContainer}>{rightIcon}</View>}
+          </View>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 };
 

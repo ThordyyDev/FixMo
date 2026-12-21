@@ -26,8 +26,10 @@ import {
   Avatar,
   Button,
   Card,
+  ConfirmBottomSheet,
   LoadingIndicator,
   ErrorMessage,
+  ToastBanner,
 } from '@/components';
 import {
   getServiceRequestById,
@@ -35,6 +37,7 @@ import {
   getPrimaryNextWorkerTransition,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
+import { isRequestChatVisible } from '@/services/messages';
 import { resolveDiagnosticImageUri } from '@/utils';
 import { ServiceRequest, ServiceRequestStatus } from '@/types';
 
@@ -133,6 +136,8 @@ export default function WorkerRequestDetailsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isDiagnosticSheetVisible, setIsDiagnosticSheetVisible] = useState(false);
   const [isPhotoModalVisible, setIsPhotoModalVisible] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
     title: string;
@@ -209,6 +214,9 @@ export default function WorkerRequestDetailsScreen() {
       }
 
       setRequest(updated);
+      setToastMessage(
+        `Status updated to ${SERVICE_REQUEST_STATUS_LABELS[nextStatus] || nextStatus}`
+      );
     } finally {
       if (isMountedRef.current) {
         setUpdating(false);
@@ -360,16 +368,33 @@ export default function WorkerRequestDetailsScreen() {
                       {request.service_address}, Barangay Tinago
                     </Text>
                   </View>
-                  {clientPhone ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Call ${clientName}`}
-                      onPress={handleCallClient}
-                      style={styles.callCircleBtn}
-                    >
-                      <Ionicons name="call-outline" size={18} color={Colors.accent} />
-                    </Pressable>
-                  ) : null}
+                  <View style={styles.clientActionsRow}>
+                    {isRequestChatVisible(request.status) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Message ${clientName}`}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(worker)/chat',
+                            params: { requestId: request.id },
+                          })
+                        }
+                        style={styles.messageCircleBtn}
+                      >
+                        <Ionicons name="chatbubble-ellipses-outline" size={18} color={Colors.accent} />
+                      </Pressable>
+                    ) : null}
+                    {clientPhone ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Call ${clientName}`}
+                        onPress={handleCallClient}
+                        style={styles.callCircleBtn}
+                      >
+                        <Ionicons name="call-outline" size={18} color={Colors.accent} />
+                      </Pressable>
+                    ) : null}
+                  </View>
                 </View>
                 {clientPhone ? (
                   <Text style={styles.phoneInlineText}>Phone: {clientPhone}</Text>
@@ -428,15 +453,23 @@ export default function WorkerRequestDetailsScreen() {
                 </Pressable>
               </Card>
             ) : request.image_path ? (
-              <Card style={styles.sectionCard}>
-                <View style={styles.sectionHeader}>
-                  <Ionicons name="image-outline" size={18} color={Colors.textSecondary} />
-                  <Text style={styles.sectionTitle}>Diagnostic Attachment</Text>
-                </View>
-                <Text style={styles.subText}>
-                  Photo reference attached ({request.image_path}), preview unavailable on this device.
-                </Text>
-              </Card>
+              <Pressable onPress={() => setIsDiagnosticSheetVisible(true)}>
+                <Card style={styles.sectionCard}>
+                  <View style={styles.sectionHeader}>
+                    <Ionicons name="scan-outline" size={18} color={Colors.accent} />
+                    <Text style={styles.sectionTitle}>Diagnostic / AI Scan Attached</Text>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={Colors.textTertiary}
+                      style={{ marginLeft: 'auto' }}
+                    />
+                  </View>
+                  <Text style={styles.subText}>
+                    Tap to inspect attached repair diagnosis & resident notes.
+                  </Text>
+                </Card>
+              </Pressable>
             ) : null}
 
             {/* Compact Reference Footer */}
@@ -505,47 +538,57 @@ export default function WorkerRequestDetailsScreen() {
         </>
       )}
 
-      {/* Confirmation Modal */}
-      <Modal
+      {/* Confirmation Spring Bottom Sheet */}
+      <ConfirmBottomSheet
         visible={confirmModal !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
+        onClose={() => {
           if (!updating) setConfirmModal(null);
         }}
+        title={confirmModal?.title || 'Confirm Action'}
+        subtitle={confirmModal?.body}
+        iconName={confirmModal?.variant === 'danger' ? 'alert-circle' : 'checkmark-circle'}
+        iconTone={confirmModal?.variant === 'danger' ? 'error' : 'accent'}
+        confirmLabel={confirmModal?.confirmLabel || 'Confirm'}
+        confirmVariant={confirmModal?.variant || 'primary'}
+        confirmLoading={updating}
+        onConfirm={() => {
+          if (!confirmModal) return;
+          const target = confirmModal.nextStatus;
+          setConfirmModal(null);
+          void applyTransition(target);
+        }}
+        cancelLabel="Cancel"
+      />
+
+      {/* Diagnostic / AI Scan Inspection Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={isDiagnosticSheetVisible}
+        onClose={() => setIsDiagnosticSheetVisible(false)}
+        title="Diagnostic Attachment Details"
+        subtitle={request?.category?.name || 'Service Request'}
+        iconName="scan-outline"
+        iconTone="accent"
+        cancelLabel="Close"
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{confirmModal?.title}</Text>
-            <Text style={styles.modalBody}>{confirmModal?.body}</Text>
-            <View style={styles.modalActions}>
-              <Button
-                title="Cancel"
-                variant="outline"
-                size="sm"
-                disabled={updating}
-                onPress={() => setConfirmModal(null)}
-                style={styles.footerBtn}
-              />
-              <Button
-                title={confirmModal?.confirmLabel || 'Confirm'}
-                variant={confirmModal?.variant || 'primary'}
-                size="sm"
-                loading={updating}
-                disabled={updating}
-                onPress={() => {
-                  if (!confirmModal) return;
-                  const target = confirmModal.nextStatus;
-                  setConfirmModal(null);
-                  void applyTransition(target);
-                }}
-                style={styles.footerBtn}
-              />
-            </View>
+        {request ? (
+          <View style={styles.diagSheetBody}>
+            <Text style={styles.diagSheetLabel}>RESIDENT ISSUE DESCRIPTION</Text>
+            <Text style={styles.diagSheetValue}>{request.description}</Text>
+            <Text style={styles.diagSheetLabel}>ATTACHMENT REFERENCE</Text>
+            <Text style={styles.diagSheetMeta}>{request.image_path}</Text>
+            <Text style={styles.diagSheetLabel}>SERVICE LOCATION</Text>
+            <Text style={styles.diagSheetValue}>
+              {request.service_address}, Barangay Tinago
+            </Text>
           </View>
-        </View>
-      </Modal>
+        ) : null}
+      </ConfirmBottomSheet>
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
 
       {/* Fullscreen Photo Preview Modal */}
       {diagnosticImageUri ? (
@@ -735,6 +778,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
     borderWidth: 1,
     borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  clientActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  messageCircleBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -968,5 +1026,30 @@ const styles = StyleSheet.create({
   fullPreviewImage: {
     flex: 1,
     width: '100%',
+  },
+  diagSheetBody: {
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    gap: 6,
+  },
+  diagSheetLabel: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textTertiary,
+    letterSpacing: 0.5,
+    marginTop: 4,
+  },
+  diagSheetValue: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textPrimary,
+    lineHeight: 20,
+  },
+  diagSheetMeta: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.accent,
+    fontWeight: Typography.weights.medium,
   },
 });

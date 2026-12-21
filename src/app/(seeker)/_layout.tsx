@@ -1,10 +1,12 @@
 import React from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { ChatNotificationBanner } from '@/components';
+import { useChatNotifications } from '@/hooks/useChatNotifications';
 
-const HIDDEN_TAB_BAR_ROUTES = new Set(['request', 'request-details', 'scan']);
+const HIDDEN_TAB_BAR_ROUTES = new Set(['request', 'request-details', 'scan', 'chat', 'worker-profile']);
 const VISIBLE_TABS = new Set(['index', 'requests', 'scan', 'messages', 'profile']);
 
 const TAB_META: Record<
@@ -29,7 +31,13 @@ const TAB_META: Record<
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
-function FloatingSeekerTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
+function FloatingSeekerTabBar({
+  state,
+  emitter,
+  navigateToTab,
+  insets,
+  unreadMessagesCount,
+}: TabBarProps & { unreadMessagesCount: number }) {
   const activeRoute = state.routes[state.index];
 
   if (activeRoute && HIDDEN_TAB_BAR_ROUTES.has(activeRoute.name)) {
@@ -85,11 +93,20 @@ function FloatingSeekerTabBar({ state, emitter, navigateToTab, insets }: TabBarP
               onPress={onPress}
               style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
             >
-              <Ionicons
-                name={isFocused ? meta.iconFocused : meta.icon}
-                size={20}
-                color={isFocused ? Colors.accent : Colors.textSecondary}
-              />
+              <View style={styles.iconBadgeWrap}>
+                <Ionicons
+                  name={isFocused ? meta.iconFocused : meta.icon}
+                  size={20}
+                  color={isFocused ? Colors.accent : Colors.textSecondary}
+                />
+                {route.name === 'messages' && unreadMessagesCount > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>
+                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 style={[
                   styles.tabLabel,
@@ -108,26 +125,69 @@ function FloatingSeekerTabBar({ state, emitter, navigateToTab, insets }: TabBarP
 }
 
 export default function SeekerLayout() {
+  const router = useRouter();
+  const { unreadCount, notification, dismissNotification } = useChatNotifications('seeker');
+
   return (
-    <Tabs
-      tabBar={(props) => <FloatingSeekerTabBar {...props} />}
-      screenOptions={{
-        headerShown: false,
-      }}
-    >
-      <Tabs.Screen name="index" options={{ title: 'Home' }} />
-      <Tabs.Screen name="requests" options={{ title: 'Requests' }} />
-      <Tabs.Screen name="scan" options={{ title: 'AI Scan' }} />
-      <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
-      <Tabs.Screen name="search" options={{ title: 'Find a Worker' }} />
-      <Tabs.Screen name="request" options={{ title: 'Request Service' }} />
-      <Tabs.Screen name="request-details" options={{ title: 'Request Details' }} />
-    </Tabs>
+    <View style={styles.layoutRoot}>
+      <Tabs
+        tabBar={(props) => (
+          <FloatingSeekerTabBar {...props} unreadMessagesCount={unreadCount} />
+        )}
+        screenOptions={{
+          headerShown: false,
+        }}
+      >
+        <Tabs.Screen name="index" options={{ title: 'Home' }} />
+        <Tabs.Screen name="requests" options={{ title: 'Requests' }} />
+        <Tabs.Screen name="scan" options={{ title: 'AI Scan' }} />
+        <Tabs.Screen name="messages" options={{ title: 'Messages' }} />
+        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
+        <Tabs.Screen name="search" options={{ title: 'Find a Worker' }} />
+        <Tabs.Screen name="request" options={{ title: 'Request Service' }} />
+        <Tabs.Screen name="request-details" options={{ title: 'Request Details' }} />
+        <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
+        <Tabs.Screen name="worker-profile" options={{ title: 'Worker Profile' }} />
+      </Tabs>
+      <ChatNotificationBanner
+        notification={notification}
+        onDismiss={dismissNotification}
+        onPress={(requestId) =>
+          router.push({ pathname: '/(seeker)/chat', params: { requestId } })
+        }
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  layoutRoot: {
+    flex: 1,
+  },
+  iconBadgeWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: Colors.surface,
+  },
+  tabBadgeText: {
+    fontSize: 9,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
   outerWrap: {
     backgroundColor: Colors.background,
     paddingHorizontal: Spacing.md,

@@ -54,6 +54,61 @@ export const validateUsername = (
 };
 
 /**
+ * Validates a FixMo user's age (15 to 120, whole number).
+ */
+export const validateAge = (
+  value: string | number | null | undefined
+): { isValid: boolean; error?: string; value: number | null } => {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return { isValid: false, error: 'Age is required.', value: null };
+  }
+
+  const parsed = typeof value === 'number' ? value : Number(String(value).trim());
+  if (Number.isNaN(parsed) || !Number.isInteger(parsed)) {
+    return { isValid: false, error: 'Please enter a valid whole number for age.', value: null };
+  }
+
+  if (parsed < 15 || parsed > 120) {
+    return { isValid: false, error: 'Age must be between 15 and 120.', value: null };
+  }
+
+  return { isValid: true, value: parsed };
+};
+
+/**
+ * Validates and normalizes a Philippine mobile phone number (+63 or 09 format).
+ */
+export const validatePhoneNumber = (
+  phone: string
+): { isValid: boolean; error?: string; normalized: string } => {
+  const cleaned = phone.trim().replace(/[\s\-()]/g, '');
+
+  if (!cleaned) {
+    return { isValid: false, error: 'Mobile number is required.', normalized: '' };
+  }
+
+  // Accept +639XXXXXXXXX, 639XXXXXXXXX, or 09XXXXXXXXX (10-12 digits)
+  if (/^\+639\d{9}$/.test(cleaned)) {
+    return { isValid: true, normalized: cleaned };
+  }
+  if (/^639\d{9}$/.test(cleaned)) {
+    return { isValid: true, normalized: `+${cleaned}` };
+  }
+  if (/^09\d{9}$/.test(cleaned)) {
+    return { isValid: true, normalized: `+63${cleaned.slice(1)}` };
+  }
+  if (/^9\d{9}$/.test(cleaned)) {
+    return { isValid: true, normalized: `+63${cleaned}` };
+  }
+
+  return {
+    isValid: false,
+    error: 'Enter a valid PH mobile number (e.g. 0917 123 4567 or +639171234567).',
+    normalized: cleaned,
+  };
+};
+
+/**
  * Normalizes username to lowercase for consistent storage and comparisons.
  */
 export const normalizeUsername = (username: string): string => {
@@ -113,18 +168,22 @@ export const createProfile = async (
   }
 
   try {
+    const insertPayload: Record<string, unknown> = {
+      id: input.id,
+      username: normalizedUser,
+      full_name: input.full_name ?? null,
+      phone: input.phone ?? null,
+      avatar_url: input.avatar_url ?? null,
+      role: input.role ?? 'seeker',
+    };
+
+    if (input.age !== undefined) {
+      insertPayload.age = input.age;
+    }
+
     const { data, error } = await supabase
       .from('profiles')
-      .insert([
-        {
-          id: input.id,
-          username: normalizedUser,
-          full_name: input.full_name ?? null,
-          phone: input.phone ?? null,
-          avatar_url: input.avatar_url ?? null,
-          role: input.role ?? 'seeker',
-        },
-      ])
+      .insert([insertPayload])
       .select()
       .single();
 
@@ -155,14 +214,17 @@ export const updateProfile = async (
   input: UpdateProfileInput
 ): Promise<{ data: Profile | null; error: Error | null }> => {
   try {
+    const updatePayload: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (input.full_name !== undefined) updatePayload.full_name = input.full_name;
+    if (input.age !== undefined) updatePayload.age = input.age;
+    if (input.phone !== undefined) updatePayload.phone = input.phone;
+    if (input.avatar_url !== undefined) updatePayload.avatar_url = input.avatar_url;
+
     const { data, error } = await supabase
       .from('profiles')
-      .update({
-        full_name: input.full_name !== undefined ? input.full_name : undefined,
-        phone: input.phone !== undefined ? input.phone : undefined,
-        avatar_url: input.avatar_url !== undefined ? input.avatar_url : undefined,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updatePayload)
       .eq('id', userId)
       .select()
       .single();
@@ -205,6 +267,11 @@ function sanitizeProfileError(error: any, username?: string): string {
     return username
       ? `The username '@${username}' is already taken. Please choose another username.`
       : 'This username is already taken. Please choose another username.';
+  }
+
+  // Missing age column migration note
+  if (message.includes('column') && message.includes('age')) {
+    return 'Database update required: please run migration 20261216130000_add_profile_age_column.sql in Supabase.';
   }
 
   // Row Level Security rejection

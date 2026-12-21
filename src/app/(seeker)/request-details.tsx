@@ -34,6 +34,7 @@ import {
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getVerifiedWorkerById } from '@/services/workerDiscovery';
+import { isRequestChatVisible } from '@/services/messages';
 import { resolveDiagnosticImageUri } from '@/utils';
 import {
   ServiceRequest,
@@ -202,10 +203,11 @@ export default function SeekerRequestDetailsScreen() {
   }, [requestId]);
 
   useEffect(() => {
-    let isMounted = true;
-    fetchDetails();
+    const timer = setTimeout(() => {
+      void fetchDetails();
+    }, 0);
     return () => {
-      isMounted = false;
+      clearTimeout(timer);
     };
   }, [fetchDetails]);
 
@@ -230,6 +232,13 @@ export default function SeekerRequestDetailsScreen() {
   };
 
   const handleMessagePress = () => {
+    if (request && isRequestChatVisible(request.status)) {
+      router.push({
+        pathname: '/(seeker)/chat',
+        params: { requestId: request.id },
+      });
+      return;
+    }
     setIsMessageModalVisible(true);
   };
 
@@ -565,9 +574,9 @@ export default function SeekerRequestDetailsScreen() {
       >
         <View style={styles.cancelModalBackdrop}>
           <View style={styles.cancelModalCard}>
-            <Text style={styles.cancelModalTitle}>In-App Messaging</Text>
+            <Text style={styles.cancelModalTitle}>Chat Not Yet Active</Text>
             <Text style={styles.cancelModalBody}>
-              Direct messaging with {workerDisplayName} is scheduled for the upcoming real-time chat milestone (T-04).
+              Real-time messaging with {workerDisplayName} unlocks automatically once they accept your service request.
             </Text>
             <Button
               title="Got It"

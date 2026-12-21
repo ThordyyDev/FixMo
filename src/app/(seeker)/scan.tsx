@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -18,7 +18,7 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
-import { Button } from '@/components';
+import { Button, ConfirmBottomSheet } from '@/components';
 import { getServiceCategories } from '@/services';
 import { ServiceCategory } from '@/types';
 
@@ -106,6 +106,7 @@ export default function SeekerScanScreen() {
 
   return (
     <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.screen}>
+      <StatusBar style="light" />
       {/* Grab-style Top Bar */}
       <View style={styles.topBar}>
         <Pressable
@@ -324,7 +325,7 @@ export default function SeekerScanScreen() {
                 style={styles.flexBtn}
               />
               <Button
-                title="Match Pro →"
+                title="Find Matching Workers"
                 variant="primary"
                 size="sm"
                 onPress={() => handleMatchWorkers(selectedPreset.categoryName)}
@@ -335,30 +336,16 @@ export default function SeekerScanScreen() {
         )}
       </View>
 
-      {/* Help Modal */}
-      <Modal
+      {/* Help Spring Bottom Sheet */}
+      <ConfirmBottomSheet
         visible={showHelpModal}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setShowHelpModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>How AI Damage Scan Works</Text>
-            <Text style={styles.modalBody}>
-              Capture or upload a clear, well-lit photo of your household repair issue. FixMo classifies it into Plumbing, Electrical Repair, Carpentry, or Appliance Repair to match you with verified Barangay Tinago workers.
-            </Text>
-            <Button
-              title="Got It"
-              variant="primary"
-              size="sm"
-              fullWidth
-              onPress={() => setShowHelpModal(false)}
-            />
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setShowHelpModal(false)}
+        title="How AI Damage Scan Works"
+        subtitle="Capture or upload a clear, well-lit photo of your household repair issue. FixMo classifies it into Plumbing, Electrical Repair, Carpentry, or Appliance Repair to match you with verified Barangay Tinago workers."
+        iconName="scan-outline"
+        iconTone="accent"
+        cancelLabel="Got It"
+      />
     </SafeAreaView>
   );
 }

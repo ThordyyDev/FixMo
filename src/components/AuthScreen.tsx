@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -24,7 +24,7 @@ export interface AuthScreenProps {
 type AuthStep = 'welcome' | 'options' | 'email-login' | 'email-signup';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' }) => {
-  const { signIn, signUp } = useAuth();
+  const { signIn, signUp, signInWithGoogle } = useAuth();
 
   const [step, setStep] = useState<AuthStep>(
     initialMode === 'register' ? 'email-signup' : 'welcome'
@@ -38,13 +38,27 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
   const [showPassword, setShowPassword] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
+  const [googleSubmitting, setGoogleSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-  const [oauthNotice, setOauthNotice] = useState<string | null>(null);
 
   const clearFeedback = () => {
     setErrorMessage(null);
     setSuccessMessage(null);
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (googleSubmitting) return;
+    clearFeedback();
+    setGoogleSubmitting(true);
+    try {
+      const { error, cancelled } = await signInWithGoogle();
+      if (error && !cancelled) {
+        setErrorMessage(error.message || 'Unable to sign in with Google. Please try again.');
+      }
+    } finally {
+      setGoogleSubmitting(false);
+    }
   };
 
   const handleSignIn = async () => {
@@ -207,21 +221,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
         </View>
 
         <View style={styles.optionsActions}>
+          {errorMessage ? (
+            <View style={styles.optionsErrorBanner}>
+              <Ionicons name="alert-circle" size={16} color="#FCA5A5" />
+              <Text style={styles.optionsErrorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
           <Pressable
             accessibilityRole="button"
-            onPress={() =>
-              setOauthNotice(
-                '1-Tap Google Sign-In is queued in Phase 1 (T-03C) once Google Cloud OAuth credentials are linked in Supabase. Use Continue With Email for now.'
-              )
-            }
-            style={({ pressed }) => [styles.whitePillBtn, pressed && styles.pressedScale]}
+            accessibilityLabel="Continue With Google"
+            disabled={googleSubmitting}
+            onPress={handleGoogleSignIn}
+            style={({ pressed }) => [
+              styles.whitePillBtn,
+              googleSubmitting && styles.btnDisabled,
+              pressed && styles.pressedScale,
+            ]}
           >
-            <Ionicons name="logo-google" size={18} color="#EA4335" />
-            <Text style={styles.whitePillBtnText}>Continue With Google</Text>
+            {googleSubmitting ? (
+              <ActivityIndicator size="small" color={Colors.accent} />
+            ) : (
+              <Ionicons name="logo-google" size={18} color="#EA4335" />
+            )}
+            <Text style={styles.whitePillBtnText}>
+              {googleSubmitting ? 'Connecting to Google...' : 'Continue With Google'}
+            </Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Continue With Email"
+            disabled={googleSubmitting}
             onPress={() => {
               clearFeedback();
               setStep('email-login');
@@ -240,6 +271,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
 
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Create Account with Email"
+            disabled={googleSubmitting}
             onPress={() => {
               clearFeedback();
               setStep('email-signup');
@@ -247,34 +280,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
             style={({ pressed }) => [styles.cobaltPillBtn, pressed && styles.pressedScale]}
           >
             <Ionicons name="person-add-outline" size={17} color={Colors.textInverse} />
-            <Text style={styles.cobaltPillBtnText}>Create Account</Text>
+            <Text style={styles.cobaltPillBtnText}>Sign Up With Email</Text>
           </Pressable>
         </View>
-
-        <Modal
-          visible={oauthNotice !== null}
-          transparent
-          statusBarTranslucent
-          animationType="fade"
-          onRequestClose={() => setOauthNotice(null)}
-        >
-          <View style={styles.modalBackdrop}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Google Sign-In</Text>
-              <Text style={styles.modalBody}>{oauthNotice}</Text>
-              <Button
-                title="Use Email Instead"
-                variant="primary"
-                size="sm"
-                fullWidth
-                onPress={() => {
-                  setOauthNotice(null);
-                  setStep('email-login');
-                }}
-              />
-            </View>
-          </View>
-        </Modal>
       </SafeAreaView>
     );
   }
@@ -550,6 +558,25 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxxl,
     gap: Spacing.md,
   },
+  optionsErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(248, 113, 113, 0.4)',
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
+  },
+  optionsErrorText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: '#FECACA',
+    lineHeight: Typography.lineHeights.xs,
+  },
+  btnDisabled: {
+    opacity: 0.7,
+  },
   whitePillBtn: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.full,
@@ -701,32 +728,5 @@ const styles = StyleSheet.create({
   formFooterText: {
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(11, 21, 40, 0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  modalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  modalBody: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.lg,
   },
 });

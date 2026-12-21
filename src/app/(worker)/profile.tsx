@@ -23,13 +23,13 @@ import {
   EmptyState,
   SupabaseConnectionCard,
 } from '@/components';
-import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getWorkerProfile,
   createWorkerProfile,
   updateWorkerProfile,
   validateExperienceYears,
+  countUploadedWorkerDocuments,
   getWorkerServices,
   addWorkerService,
   updateWorkerService,
@@ -123,7 +123,6 @@ const getVerificationBadge = (status?: WorkerVerificationStatus) => {
 
 export default function WorkerProfileScreen() {
   const router = useRouter();
-  const { switchToSeeker } = useRole();
   const { user, profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -139,7 +138,6 @@ export default function WorkerProfileScreen() {
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Editable profile form state
-  const [isSettingUp, setIsSettingUp] = useState<boolean>(false);
   const [bio, setBio] = useState<string>('');
   const [experienceYears, setExperienceYears] = useState<string>('');
   const [serviceArea, setServiceArea] = useState<string>('');
@@ -180,7 +178,8 @@ export default function WorkerProfileScreen() {
 
   // Load Worker Profile
   const loadProfile = useCallback(async () => {
-    if (!user?.id) {
+    const userId = user?.id;
+    if (!userId) {
       setLoading(false);
       return;
     }
@@ -188,7 +187,7 @@ export default function WorkerProfileScreen() {
     setLoading(true);
     setLoadError(null);
 
-    const { data, error } = await getWorkerProfile(user.id);
+    const { data, error } = await getWorkerProfile(userId);
 
     if (error) {
       setLoadError(error.message);
@@ -212,11 +211,12 @@ export default function WorkerProfileScreen() {
     }
 
     setLoading(false);
-  }, [user?.id]);
+  }, [user]);
 
   // Load Worker Services
   const loadServices = useCallback(async () => {
-    if (!user?.id) {
+    const userId = user?.id;
+    if (!userId) {
       setLoadingServices(false);
       return;
     }
@@ -224,7 +224,7 @@ export default function WorkerProfileScreen() {
     setLoadingServices(true);
     setServicesError(null);
 
-    const { data, error } = await getWorkerServices(user.id);
+    const { data, error } = await getWorkerServices(userId);
 
     if (error) {
       setServicesError(error.message);
@@ -233,7 +233,7 @@ export default function WorkerProfileScreen() {
     }
 
     setLoadingServices(false);
-  }, [user?.id]);
+  }, [user]);
 
   // Load Available Service Categories from Supabase
   const loadAvailableCategories = useCallback(async () => {
@@ -247,9 +247,12 @@ export default function WorkerProfileScreen() {
   }, []);
 
   useEffect(() => {
-    loadProfile();
-    loadServices();
-    loadAvailableCategories();
+    const timer = setTimeout(() => {
+      void loadProfile();
+      void loadServices();
+      void loadAvailableCategories();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadProfile, loadServices, loadAvailableCategories]);
 
   // Save / Update Worker Profile
@@ -297,7 +300,6 @@ export default function WorkerProfileScreen() {
           setFormError(error.message);
         } else if (data) {
           setWorkerProfile(data);
-          setIsSettingUp(false);
           setSuccessMessage('Worker profile created successfully.');
         }
       }
@@ -510,12 +512,24 @@ export default function WorkerProfileScreen() {
                   : 'warning'
               }
               onPress={() => {
-                if (!workerProfile) setIsSettingUp(true);
                 setFormError(null);
                 setExperienceError('');
                 setSuccessMessage(null);
                 setShowWorkerProfileModal(true);
               }}
+            />
+            <MenuItem
+              icon="document-text-outline"
+              title="Verification Documents"
+              badge={
+                loading
+                  ? 'Loading...'
+                  : `${countUploadedWorkerDocuments(workerProfile).uploaded}/4 Uploaded`
+              }
+              badgeVariant={
+                countUploadedWorkerDocuments(workerProfile).allUploaded ? 'success' : 'warning'
+              }
+              onPress={() => router.push('/(worker)/documents')}
             />
             <MenuItem
               icon="construct-outline"
@@ -542,28 +556,6 @@ export default function WorkerProfileScreen() {
               }}
             />
           </View>
-        </View>
-
-{/* Switch to Seeker Mode Callout Card */}
-        <View style={styles.switchRoleCard}>
-          <View style={styles.switchRoleHeader}>
-            <View style={styles.switchRoleIconBox}>
-              <Ionicons name="person" size={22} color={Colors.accent} />
-            </View>
-            <View style={styles.switchRoleText}>
-              <Text style={styles.switchRoleTitle}>Need home repairs yourself?</Text>
-              <Text style={styles.switchRoleDesc}>
-                Switch to Service Seeker Mode to search workers and run AI diagnostic camera scans.
-              </Text>
-            </View>
-          </View>
-          <Button
-            title="Switch to Service Seeker Mode"
-            variant="outline"
-            size="md"
-            onPress={switchToSeeker}
-            leftIcon={<Ionicons name="swap-horizontal" size={18} color={Colors.textPrimary} />}
-          />
         </View>
 
         {/* Section: Support & Info */}
@@ -1730,43 +1722,6 @@ const styles = StyleSheet.create({
   },
   deleteConfirmBtn: {
     flex: 1,
-  },
-  switchRoleCard: {
-    margin: Spacing.lg,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-  },
-  switchRoleHeader: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  switchRoleIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  switchRoleText: {
-    flex: 1,
-  },
-  switchRoleTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: 2,
-  },
-  switchRoleDesc: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: 18,
   },
   menuGroup: {
     backgroundColor: Colors.surface,

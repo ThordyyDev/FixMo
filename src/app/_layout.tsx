@@ -4,37 +4,71 @@ import { StatusBar } from 'expo-status-bar';
 import { View, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
-import { RoleProvider, useRole } from '@/contexts/RoleContext';
 import { LoadingIndicator } from '@/components';
 import { Colors } from '@/constants/theme';
 
+function getHomeRouteForRole(role?: string | null): '/(admin)/verifications' | '/(worker)' | '/(seeker)' {
+  if (role === 'admin') return '/(admin)/verifications';
+  if (role === 'worker') return '/(worker)';
+  return '/(seeker)';
+}
+
+function getAllowedGroupForRole(role?: string | null): '(admin)' | '(worker)' | '(seeker)' {
+  if (role === 'admin') return '(admin)';
+  if (role === 'worker') return '(worker)';
+  return '(seeker)';
+}
+
 function NavigationGuard() {
-  const { user, loading } = useAuth();
-  const { role } = useRole();
+  const { user, profile, loading, profileLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
+  const isCheckingAuth = loading || (Boolean(user) && profileLoading);
+
   useEffect(() => {
-    if (loading) return;
+    if (isCheckingAuth) return;
 
-    const inAuthGroup = segments[0] === 'auth';
+    const segmentList = segments as string[];
+    const firstSegment = segmentList[0];
+    const secondSegment = segmentList[1];
+    const inAuthGroup = firstSegment === 'auth';
+    const inRoleSelect = inAuthGroup && secondSegment === 'role-select';
+    const inDevDesignSystem = __DEV__ && firstSegment === 'design-system';
 
-    if (!user && !inAuthGroup) {
-      // User is not authenticated -> redirect to login
-      router.replace('/auth/login');
-    } else if (user && inAuthGroup) {
-      // User is authenticated and on auth screen -> redirect to active role
-      router.replace(role === 'worker' ? '/(worker)' : '/(seeker)');
+    // 1. Unauthenticated -> must stay in auth login/register (never role-select or app routes)
+    if (!user) {
+      if (!inAuthGroup || inRoleSelect) {
+        router.replace('/auth/login');
+      }
+      return;
     }
-  }, [user, loading, segments, role]);
 
-  if (loading) {
+    // 2. Authenticated but no profile row yet -> must complete Role Onboarding
+    if (!profile) {
+      if (!inRoleSelect) {
+        router.replace('/auth/role-select');
+      }
+      return;
+    }
+
+    // 3. Authenticated with profile -> enforce strict DB role group
+    if (inDevDesignSystem) {
+      return;
+    }
+
+    const allowedGroup = getAllowedGroupForRole(profile.role);
+    const homeRoute = getHomeRouteForRole(profile.role);
+
+    if (inAuthGroup || firstSegment !== allowedGroup) {
+      router.replace(homeRoute);
+    }
+  }, [user, profile, isCheckingAuth, segments, router]);
+
+  if (isCheckingAuth) {
     return (
       <View style={styles.splashContainer}>
-        <LoadingIndicator
-          size="large"
-          message="Loading FixMo..."
-        />
+        <LoadingIndicator size="large" message="Loading FixMo..." />
       </View>
     );
   }
@@ -69,9 +103,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style="dark" />
       <AuthProvider>
-        <RoleProvider>
-          <NavigationGuard />
-        </RoleProvider>
+        <NavigationGuard />
       </AuthProvider>
     </SafeAreaProvider>
   );

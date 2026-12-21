@@ -15,6 +15,7 @@ import {
   Header,
   Card,
   Avatar,
+  ConfirmBottomSheet,
   StatusBadge,
   TextInput,
   Button,
@@ -26,7 +27,10 @@ import {
   getVerifiedWorkerById,
   getCategoryIconName,
   createServiceRequest,
+  updateProfile,
+  validatePhoneNumber,
 } from '@/services';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   WorkerDiscoveryProfile,
   WorkerService,
@@ -120,6 +124,7 @@ const SAMPLE_PHOTOS = [
 export default function SeekerRequestServiceScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { user, profile, refreshProfile } = useAuth();
   const params = useLocalSearchParams<{ workerId?: string; categoryId?: string }>();
 
   // State
@@ -131,8 +136,12 @@ export default function SeekerRequestServiceScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [description, setDescription] = useState('');
   const [serviceAddress, setServiceAddress] = useState('');
+  const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
+  const [contactPhone, setContactPhone] = useState(profile?.phone || '');
   const [selectedSchedulePreset, setSelectedSchedulePreset] = useState<string>('asap');
   const [preferredScheduleISO, setPreferredScheduleISO] = useState<string | null>(null);
+
+  const missingProfilePhone = !profile?.phone?.trim();
 
   // Photo Attachment State
   const [attachedPhotoName, setAttachedPhotoName] = useState<string | null>(null);
@@ -144,6 +153,7 @@ export default function SeekerRequestServiceScreen() {
     category?: string;
     description?: string;
     address?: string;
+    phone?: string;
     general?: string;
   }>({});
   const [submitting, setSubmitting] = useState(false);
@@ -188,7 +198,10 @@ export default function SeekerRequestServiceScreen() {
   }, [params.workerId, params.categoryId]);
 
   useEffect(() => {
-    loadWorker();
+    const timer = setTimeout(() => {
+      void loadWorker();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [loadWorker]);
 
   // Selected category object
@@ -221,8 +234,17 @@ export default function SeekerRequestServiceScreen() {
       category?: string;
       description?: string;
       address?: string;
+      phone?: string;
       general?: string;
     } = {};
+
+    if (missingProfilePhone) {
+      const phoneCheck = validatePhoneNumber(contactPhone);
+      if (!phoneCheck.isValid) {
+        newErrors.phone =
+          phoneCheck.error || 'Please enter a valid PH mobile number so the worker can contact you.';
+      }
+    }
 
     if (!selectedCategoryId) {
       newErrors.category = 'Please choose a service category offered by this worker.';
@@ -272,6 +294,30 @@ export default function SeekerRequestServiceScreen() {
     setErrors({});
 
     try {
+      // Booking phone guard: persist required mobile number to profile before booking
+      if (missingProfilePhone) {
+        if (!user?.id) {
+          setErrors({ general: 'Authentication session expired. Please sign in again.' });
+          setSubmitting(false);
+          return;
+        }
+        const phoneCheck = validatePhoneNumber(contactPhone);
+        if (!phoneCheck.isValid) {
+          setErrors({ phone: phoneCheck.error });
+          setSubmitting(false);
+          return;
+        }
+        const { error: phoneSaveError } = await updateProfile(user.id, {
+          phone: phoneCheck.normalized,
+        });
+        if (phoneSaveError) {
+          setErrors({ general: phoneSaveError.message });
+          setSubmitting(false);
+          return;
+        }
+        await refreshProfile();
+      }
+
       const { data, error } = await createServiceRequest({
         workerId: worker.worker_id,
         categoryId: selectedCategoryId,
@@ -626,11 +672,48 @@ export default function SeekerRequestServiceScreen() {
             )}
           </View>
 
-          {/* Section: Service Address */}
+          {/* Booking Phone Guard (shown if existing account has no saved phone yet) */}
+          {missingProfilePhone ? (
+            <View style={styles.phoneGuardCard}>
+              <View style={styles.phoneGuardHeader}>
+                <Ionicons name="call-outline" size={18} color={Colors.accent} />
+                <Text style={styles.phoneGuardTitle}>Mobile Number Required to Book</Text>
+              </View>
+              <Text style={styles.phoneGuardDesc}>
+                Add your mobile number once so your assigned Barangay Tinago worker can reach you before arriving.
+              </Text>
+              <TextInput
+                label="Contact Mobile Number (+63)"
+                required
+                placeholder="e.g. 0917 123 4567"
+                value={contactPhone}
+                onChangeText={(text) => {
+                  setContactPhone(text);
+                  if (errors.phone) {
+                    setErrors((prev) => ({ ...prev, phone: undefined }));
+                  }
+                }}
+                keyboardType="phone-pad"
+                errorText={errors.phone}
+                editable={!submitting && worker.availability_status === 'available'}
+              />
+            </View>
+          ) : null}
+
+          {/* Section: Service Address + Tinago Location Picker Sheet */}
           <View style={styles.section}>
+            <View style={styles.addressHeaderRow}>
+              <Text style={styles.sectionTitle}>Service Address / Location</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Barangay Tinago landmark picker"
+                onPress={() => setIsLocationPickerOpen(true)}
+                hitSlop={8}
+              >
+                <Text style={styles.changeMapLink}>Change on Map ›</Text>
+              </Pressable>
+            </View>
             <TextInput
-              label="Service Address / Location"
-              required
               placeholder="e.g. House #14, Lopez Jaena St., Purok 2, Barangay Tinago"
               value={serviceAddress}
               onChangeText={(text) => {
@@ -689,33 +772,33 @@ export default function SeekerRequestServiceScreen() {
             </View>
           </View>
 
-          {/* Security & RLS Notice */}
-          <View style={styles.securityNoticeCard}>
-            <Ionicons name="shield-checkmark" size={16} color={Colors.success} />
-            <Text style={styles.securityNoticeText}>
-              Your request will be submitted directly to this verified worker with pending status.
-              Official Barangay Tinago RLS security active.
-            </Text>
-          </View>
-
-          {/* Submit Button */}
-          <View style={styles.submitSection}>
-            <Button
-              title={
-                worker.availability_status !== 'available'
-                  ? 'Worker Currently Unavailable'
-                  : 'Submit Service Request'
-              }
-              variant="primary"
-              size="lg"
-              fullWidth
-              loading={submitting}
-              disabled={submitting || worker.availability_status !== 'available'}
-              onPress={handleSubmit}
-            />
-          </View>
         </ScrollView>
       )}
+
+      {/* Sticky Bottom Confirm Bar (v5 Mockup) */}
+      {!loadingWorker && !loadError && worker && !isSuccess ? (
+        <View
+          style={[
+            styles.stickyFooter,
+            { paddingBottom: Math.max(insets.bottom + 10, 14) },
+          ]}
+        >
+          <Button
+            title={
+              worker.availability_status !== 'available'
+                ? 'Worker Currently Unavailable'
+                : 'Confirm Service Request'
+            }
+            variant="primary"
+            size="lg"
+            fullWidth
+            loading={submitting}
+            disabled={submitting || worker.availability_status !== 'available'}
+            onPress={handleSubmit}
+            style={styles.confirmPillBtn}
+          />
+        </View>
+      ) : null}
 
       {/* Photo Picker Modal */}
       <Modal
@@ -774,6 +857,48 @@ export default function SeekerRequestServiceScreen() {
           </View>
         </View>
       </Modal>
+      {/* MoveIT-Style Barangay Tinago Location Picker Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={isLocationPickerOpen}
+        onClose={() => setIsLocationPickerOpen(false)}
+        title="Barangay Tinago Landmarks"
+        subtitle="Tap a Purok zone below to quickly fill your service address, then add your house number."
+        iconName="location"
+        iconTone="accent"
+        cancelLabel="Close"
+      >
+        <View style={styles.landmarkList}>
+          {[
+            { zone: 'Purok 1', landmark: 'Near Tinago Elementary School, Barangay Tinago' },
+            { zone: 'Purok 2', landmark: 'Lopez Jaena St., Purok 2, Barangay Tinago' },
+            { zone: 'Purok 3', landmark: 'Near Barangay Tinago Hall, Cebu City' },
+            { zone: 'Purok 4', landmark: 'M.J. Cuenco Ave. Side, Purok 4, Barangay Tinago' },
+          ].map((item) => (
+            <Pressable
+              key={item.zone}
+              onPress={() => {
+                setServiceAddress(item.landmark);
+                if (errors.address) {
+                  setErrors((prev) => ({ ...prev, address: undefined }));
+                }
+                setIsLocationPickerOpen(false);
+              }}
+              style={({ pressed }) => [
+                styles.landmarkItem,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <View style={styles.landmarkBadge}>
+                <Text style={styles.landmarkBadgeText}>{item.zone}</Text>
+              </View>
+              <Text style={styles.landmarkText} numberOfLines={2}>
+                {item.landmark}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+            </Pressable>
+          ))}
+        </View>
+      </ConfirmBottomSheet>
     </SafeAreaView>
   );
 }
@@ -788,6 +913,58 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: Spacing.xl,
+  },
+  addressHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xs,
+  },
+  mapPickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+  },
+  mapPickBtnText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
+  landmarkList: {
+    gap: Spacing.xs,
+  },
+  landmarkItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.sm + 2,
+  },
+  landmarkBadge: {
+    backgroundColor: Colors.accentLight,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  landmarkBadgeText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  landmarkText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.textPrimary,
+    lineHeight: 17,
   },
   formContent: {
     padding: Spacing.lg,
@@ -887,7 +1064,28 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.medium,
   },
   section: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
     gap: Spacing.xs,
+    ...Shadows.subtle,
+  },
+  changeMapLink: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  stickyFooter: {
+    backgroundColor: Colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: Colors.border,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm + 2,
+  },
+  confirmPillBtn: {
+    borderRadius: BorderRadius.full,
   },
   sectionHeaderRow: {
     marginBottom: Spacing.xs,
@@ -1060,6 +1258,30 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.successDark,
     lineHeight: 16,
+  },
+  phoneGuardCard: {
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    gap: Spacing.xs,
+  },
+  phoneGuardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  phoneGuardTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  phoneGuardDesc: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+    marginBottom: Spacing.xs,
   },
   submitSection: {
     marginTop: Spacing.sm,

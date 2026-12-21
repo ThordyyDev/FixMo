@@ -14,9 +14,9 @@ import {
   Avatar,
   StatusBadge,
   Card,
+  ConfirmBottomSheet,
   TextInput,
   Button,
-  LoadingIndicator,
   EmptyState,
   ErrorMessage,
   SkeletonCard,
@@ -38,12 +38,17 @@ export default function SeekerSearchScreen() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(params.categoryId || 'All');
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [selectedWorker, setSelectedWorker] = useState<WorkerDiscoveryProfile | null>(null);
+  const [reviewFilter, setReviewFilter] = useState<'all' | '5star'>('all');
 
   // Synchronize categoryId param from Home or AI diagnostic navigation
   useEffect(() => {
-    if (params.categoryId) {
-      setSelectedCategoryId(params.categoryId);
-    }
+    if (!params.categoryId) return;
+    const timer = setTimeout(() => {
+      setSelectedCategoryId(params.categoryId as string);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [params.categoryId]);
 
   // Supabase Data State
@@ -105,11 +110,43 @@ export default function SeekerSearchScreen() {
             style={styles.backBtn}
             hitSlop={8}
           >
-            <Ionicons name="arrow-back" size={24} color={Colors.textPrimary} />
+            <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
           </Pressable>
           <View style={styles.headerTextGroup}>
-            <Text style={styles.title}>Find a Worker</Text>
-            <Text style={styles.subtitle}>Verified community workers in Barangay Tinago</Text>
+            <Text style={styles.title} numberOfLines={1}>Find a Worker</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>Verified workers in Barangay Tinago</Text>
+          </View>
+          <View style={styles.viewToggle}>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: viewMode === 'list' }}
+              onPress={() => setViewMode('list')}
+              style={[styles.viewToggleBtn, viewMode === 'list' && styles.viewToggleBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.viewToggleText,
+                  viewMode === 'list' && styles.viewToggleTextActive,
+                ]}
+              >
+                List
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: viewMode === 'map' }}
+              onPress={() => setViewMode('map')}
+              style={[styles.viewToggleBtn, viewMode === 'map' && styles.viewToggleBtnActive]}
+            >
+              <Text
+                style={[
+                  styles.viewToggleText,
+                  viewMode === 'map' && styles.viewToggleTextActive,
+                ]}
+              >
+                Map
+              </Text>
+            </Pressable>
           </View>
         </View>
 
@@ -258,8 +295,62 @@ export default function SeekerSearchScreen() {
           </View>
         )}
 
-        {/* Verified Workers List */}
-        {!loading && !error && filteredWorkers.length > 0 && (
+        {/* Verified Workers List or Barangay Tinago Map Preview */}
+        {!loading && !error && filteredWorkers.length > 0 && viewMode === 'map' && (
+          <View style={styles.mapPreviewCard}>
+            <View style={styles.mapCanvas}>
+              <View style={styles.mapZoneBadge}>
+                <View style={styles.mapLiveDot} />
+                <Text style={styles.mapZoneBadgeText}>Barangay Tinago, Cebu City • Purok 1–4</Text>
+              </View>
+              <View style={styles.mapPinsWrap}>
+                {filteredWorkers.map((worker) => {
+                  const name = worker.full_name || worker.username;
+                  const avail = worker.availability_status === 'available';
+                  return (
+                    <Pressable
+                      key={worker.worker_id}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(seeker)/worker-profile',
+                          params: {
+                            workerId: worker.worker_id,
+                            categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                          },
+                        })
+                      }
+                      style={({ pressed }) => [
+                        styles.mapWorkerPin,
+                        !avail && styles.mapWorkerPinMuted,
+                        pressed && { opacity: 0.85 },
+                      ]}
+                    >
+                      <Ionicons
+                        name="location"
+                        size={14}
+                        color={avail ? Colors.textInverse : Colors.textSecondary}
+                      />
+                      <Text
+                        style={[
+                          styles.mapWorkerPinText,
+                          !avail && styles.mapWorkerPinTextMuted,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {name}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <Text style={styles.mapHelperText}>
+                Tap any verified technician pin to view their profile, services, and request directly.
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {!loading && !error && filteredWorkers.length > 0 && viewMode === 'list' && (
           <>
             <View style={styles.resultsCountRow}>
               <Text style={styles.resultsCount}>
@@ -346,33 +437,51 @@ export default function SeekerSearchScreen() {
                   {/* Divider */}
                   <View style={styles.cardDivider} />
 
-                  {/* Metadata Row: Experience & Service Area */}
+                  {/* Metadata Row: Experience & Service Area + View Profile link */}
                   <View style={styles.metaRow}>
-                    {worker.experience_years !== null && worker.experience_years !== undefined ? (
-                      <View style={styles.metaItem}>
-                        <Ionicons name="ribbon-outline" size={14} color={Colors.textSecondary} />
+                    <View style={styles.metaLeftGroup}>
+                      {worker.experience_years !== null && worker.experience_years !== undefined ? (
                         <Text style={styles.metaText}>
-                          {worker.experience_years} {worker.experience_years === 1 ? 'yr' : 'yrs'} experience
+                          {worker.experience_years} {worker.experience_years === 1 ? 'yr' : 'yrs'} exp
                         </Text>
-                      </View>
-                    ) : null}
-
-                    {worker.service_area ? (
-                      <View style={styles.metaItem}>
-                        <Ionicons name="location-outline" size={14} color={Colors.textSecondary} />
+                      ) : null}
+                      {worker.experience_years !== null &&
+                      worker.experience_years !== undefined &&
+                      worker.service_area ? (
+                        <Text style={styles.metaDot}>•</Text>
+                      ) : null}
+                      {worker.service_area ? (
                         <Text style={styles.metaText} numberOfLines={1}>
                           {worker.service_area}
                         </Text>
-                      </View>
-                    ) : null}
+                      ) : null}
+                    </View>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`View profile of ${displayName}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(seeker)/worker-profile',
+                          params: {
+                            workerId: worker.worker_id,
+                            categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                          },
+                        })
+                      }
+                      hitSlop={8}
+                    >
+                      <Text style={styles.viewProfileLink}>View Profile ›</Text>
+                    </Pressable>
                   </View>
 
-                  {/* Request Action Button */}
+                  {/* Full-Width Pill Request Service CTA (v5 Mockup) */}
                   <View style={styles.cardActionRow}>
                     <Button
                       title={isAvailable ? 'Request Service' : 'Worker Unavailable'}
                       variant={isAvailable ? 'primary' : 'outline'}
                       size="md"
+                      fullWidth
                       disabled={!isAvailable}
                       onPress={() => {
                         router.push({
@@ -387,11 +496,7 @@ export default function SeekerSearchScreen() {
                           },
                         });
                       }}
-                      leftIcon={
-                        isAvailable ? (
-                          <Ionicons name="calendar-outline" size={16} color={Colors.textInverse} />
-                        ) : undefined
-                      }
+                      style={styles.requestPillBtn}
                     />
                   </View>
                 </Card>
@@ -400,6 +505,144 @@ export default function SeekerSearchScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Public Worker Profile + Reviews Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={selectedWorker !== null}
+        onClose={() => setSelectedWorker(null)}
+        title={selectedWorker?.full_name || selectedWorker?.username || 'Verified Worker'}
+        subtitle={
+          selectedWorker
+            ? `@${selectedWorker.username} • ${selectedWorker.service_area || 'Barangay Tinago, Cebu'}`
+            : undefined
+        }
+        confirmLabel={
+          selectedWorker?.availability_status === 'available'
+            ? 'Request Service'
+            : undefined
+        }
+        onConfirm={
+          selectedWorker?.availability_status === 'available'
+            ? () => {
+                const target = selectedWorker;
+                setSelectedWorker(null);
+                router.push({
+                  pathname: '/(seeker)/request',
+                  params: {
+                    workerId: target.worker_id,
+                    categoryId:
+                      selectedCategoryId !== 'All' &&
+                      target.services?.some((s) => s.category_id === selectedCategoryId)
+                        ? selectedCategoryId
+                        : undefined,
+                  },
+                });
+              }
+            : undefined
+        }
+        cancelLabel="Close"
+      >
+        {selectedWorker ? (
+          <View style={styles.profileSheetBody}>
+            <View style={styles.profileSheetBadges}>
+              <StatusBadge
+                label="Barangay Verified"
+                status="success"
+                size="sm"
+                showDot
+              />
+              <StatusBadge
+                label={
+                  selectedWorker.availability_status === 'available'
+                    ? 'Available Now'
+                    : 'Unavailable'
+                }
+                status={
+                  selectedWorker.availability_status === 'available' ? 'accent' : 'neutral'
+                }
+                size="sm"
+              />
+              {selectedWorker.experience_years !== null &&
+              selectedWorker.experience_years !== undefined ? (
+                <View style={styles.expChip}>
+                  <Text style={styles.expChipText}>
+                    {selectedWorker.experience_years} yrs exp
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+
+            {selectedWorker.bio ? (
+              <Text style={styles.profileSheetBio}>{selectedWorker.bio}</Text>
+            ) : null}
+
+            {selectedWorker.services && selectedWorker.services.length > 0 ? (
+              <View style={styles.servicesRow}>
+                {selectedWorker.services.map((ws) => (
+                  <View key={ws.id} style={styles.servicePill}>
+                    <Ionicons
+                      name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
+                      size={12}
+                      color={Colors.accent}
+                    />
+                    <Text style={styles.servicePillText}>
+                      {ws.category?.name || 'Service'}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {/* Resident Reviews Preview (Ready for Upcoming Ratings Feature) */}
+            <View style={styles.reviewsSection}>
+              <View style={styles.reviewsHeaderRow}>
+                <Text style={styles.reviewsTitle}>Resident Reviews</Text>
+                <View style={styles.reviewFilterRow}>
+                  <Pressable
+                    onPress={() => setReviewFilter('all')}
+                    style={[
+                      styles.reviewFilterPill,
+                      reviewFilter === 'all' && styles.reviewFilterPillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.reviewFilterText,
+                        reviewFilter === 'all' && styles.reviewFilterTextActive,
+                      ]}
+                    >
+                      All
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setReviewFilter('5star')}
+                    style={[
+                      styles.reviewFilterPill,
+                      reviewFilter === '5star' && styles.reviewFilterPillActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.reviewFilterText,
+                        reviewFilter === '5star' && styles.reviewFilterTextActive,
+                      ]}
+                    >
+                      5 ★
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+              <View style={styles.reviewsPlaceholderCard}>
+                <Ionicons name="star-outline" size={18} color={Colors.warning} />
+                <Text style={styles.reviewsPlaceholderText}>
+                  No resident reviews yet. Verified ratings from completed Barangay Tinago jobs
+                  will appear here.
+                </Text>
+              </View>
+            </View>
+          </View>
+        ) : null}
+      </ConfirmBottomSheet>
     </SafeAreaView>
   );
 }
@@ -419,19 +662,25 @@ const styles = StyleSheet.create({
   },
   headerTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     gap: Spacing.sm,
     marginBottom: Spacing.md,
   },
   backBtn: {
-    paddingTop: 4,
-    paddingRight: 4,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTextGroup: {
     flex: 1,
   },
   title: {
-    fontSize: Typography.sizes.display,
+    fontSize: Typography.sizes.xl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -591,9 +840,25 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: 'row',
-    gap: Spacing.lg,
     alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
     marginBottom: Spacing.md,
+  },
+  metaLeftGroup: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  metaDot: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textTertiary,
+  },
+  viewProfileLink: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
   },
   metaItem: {
     flexDirection: 'row',
@@ -604,8 +869,188 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     fontWeight: Typography.weights.medium,
+    flexShrink: 1,
   },
   cardActionRow: {
     marginTop: Spacing.xs,
+  },
+  requestPillBtn: {
+    borderRadius: BorderRadius.full,
+  },
+  viewToggle: {
+    flexDirection: 'row',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.full,
+    padding: 3,
+    gap: 2,
+  },
+  viewToggleBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+  },
+  viewToggleBtnActive: {
+    backgroundColor: Colors.accent,
+  },
+  viewToggleText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
+  },
+  viewToggleTextActive: {
+    color: Colors.textInverse,
+  },
+  mapPreviewCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    overflow: 'hidden',
+    ...Shadows.card,
+  },
+  mapCanvas: {
+    backgroundColor: '#EBF2FE',
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    minHeight: 260,
+    justifyContent: 'space-between',
+  },
+  mapZoneBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  mapLiveDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.success,
+  },
+  mapZoneBadgeText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
+  },
+  mapPinsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm,
+  },
+  mapWorkerPin: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    ...Shadows.subtle,
+  },
+  mapWorkerPinMuted: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  mapWorkerPinText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+    maxWidth: 140,
+  },
+  mapWorkerPinTextMuted: {
+    color: Colors.textSecondary,
+  },
+  mapHelperText: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+  },
+  profileSheetBody: {
+    gap: Spacing.md,
+  },
+  profileSheetBadges: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  expChip: {
+    backgroundColor: Colors.surfaceSecondary,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+  },
+  expChipText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
+  },
+  profileSheetBio: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textSecondary,
+    lineHeight: 20,
+  },
+  reviewsSection: {
+    borderTopWidth: 1,
+    borderTopColor: Colors.divider,
+    paddingTop: Spacing.md,
+    gap: Spacing.sm,
+  },
+  reviewsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reviewsTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  reviewFilterRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  reviewFilterPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.surfaceSecondary,
+  },
+  reviewFilterPillActive: {
+    backgroundColor: Colors.accentLight,
+  },
+  reviewFilterText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
+  },
+  reviewFilterTextActive: {
+    color: Colors.accent,
+  },
+  reviewsPlaceholderCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.background,
+    borderRadius: BorderRadius.lg,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.md,
+  },
+  reviewsPlaceholderText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    lineHeight: 17,
   },
 });

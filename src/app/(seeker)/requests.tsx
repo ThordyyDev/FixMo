@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  Modal,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,13 +19,14 @@ import {
 } from '@/constants/theme';
 import {
   Avatar,
+  ConfirmBottomSheet,
   StatusBadge,
   BadgeStatus,
   Button,
   EmptyState,
   ErrorMessage,
-  LoadingIndicator,
   SkeletonCard,
+  ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -35,6 +35,7 @@ import {
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getWorkersByIds } from '@/services/workerDiscovery';
+import { isRequestChatVisible } from '@/services/messages';
 import {
   ServiceRequest,
   ServiceRequestStatus,
@@ -99,6 +100,7 @@ export default function SeekerRequestsScreen() {
   const [cancelTarget, setCancelTarget] = useState<ServiceRequest | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [messageInfoName, setMessageInfoName] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const isMountedRef = useRef(true);
 
@@ -158,7 +160,14 @@ export default function SeekerRequestsScreen() {
     fetchRequests(true);
   }, [fetchRequests]);
 
-  const handleMessagePress = (workerName?: string) => {
+  const handleMessagePress = (req: ServiceRequest, workerName?: string) => {
+    if (isRequestChatVisible(req.status)) {
+      router.push({
+        pathname: '/(seeker)/chat',
+        params: { requestId: req.id },
+      });
+      return;
+    }
     setMessageInfoName(workerName || 'this worker');
   };
 
@@ -177,6 +186,7 @@ export default function SeekerRequestsScreen() {
       }
       setRequests((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setCancelTarget(null);
+      setToastMessage('Service request cancelled');
     } finally {
       if (isMountedRef.current) {
         setCancellingId(null);
@@ -373,7 +383,7 @@ export default function SeekerRequestsScreen() {
                         title="Message"
                         variant="outline"
                         size="sm"
-                        onPress={() => handleMessagePress(workerName)}
+                        onPress={() => handleMessagePress(req, workerName)}
                       />
                     </View>
                   )}
@@ -440,69 +450,39 @@ export default function SeekerRequestsScreen() {
           )}
         </ScrollView>
       )}
-      {/* Cancel Confirmation Modal */}
-      <Modal
+      {/* Cancel Confirmation Spring Bottom Sheet */}
+      <ConfirmBottomSheet
         visible={cancelTarget !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
+        onClose={() => {
           if (!cancellingId) setCancelTarget(null);
         }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Cancel Service Request?</Text>
-            <Text style={styles.modalBody}>
-              Are you sure you want to cancel this pending request? This action cannot be undone.
-            </Text>
-            <View style={styles.modalRowActions}>
-              <Button
-                title="Keep Request"
-                variant="outline"
-                size="sm"
-                disabled={Boolean(cancellingId)}
-                onPress={() => setCancelTarget(null)}
-                style={styles.modalRowBtn}
-              />
-              <Button
-                title="Confirm Cancel"
-                variant="danger"
-                size="sm"
-                loading={Boolean(cancelTarget && cancellingId === cancelTarget.id)}
-                disabled={Boolean(cancellingId)}
-                onPress={handleConfirmCancel}
-                style={styles.modalRowBtn}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+        title="Cancel Service Request?"
+        subtitle="Are you sure you want to cancel this pending request? This action cannot be undone."
+        iconName="alert-circle"
+        iconTone="error"
+        confirmLabel="Confirm Cancel"
+        confirmVariant="danger"
+        confirmLoading={Boolean(cancelTarget && cancellingId === cancelTarget.id)}
+        onConfirm={() => void handleConfirmCancel()}
+        cancelLabel="Keep Request"
+      />
 
-      {/* Messaging Notice Modal */}
-      <Modal
+      {/* Messaging Notice Bottom Sheet */}
+      <ConfirmBottomSheet
         visible={messageInfoName !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setMessageInfoName(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>In-App Messaging</Text>
-            <Text style={styles.modalBody}>
-              Direct messaging with {messageInfoName} is scheduled for the upcoming real-time chat milestone (T-04).
-            </Text>
-            <Button
-              title="Got It"
-              variant="primary"
-              size="sm"
-              fullWidth
-              onPress={() => setMessageInfoName(null)}
-            />
-          </View>
-        </View>
-      </Modal>
+        onClose={() => setMessageInfoName(null)}
+        title="Chat Not Yet Active"
+        subtitle={`Real-time messaging with ${messageInfoName} unlocks automatically once they accept your service request.`}
+        iconName="chatbubble-ellipses-outline"
+        iconTone="accent"
+        cancelLabel="Got It"
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }

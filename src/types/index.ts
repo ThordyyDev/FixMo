@@ -23,6 +23,7 @@ export interface Profile {
   id: string;
   username: string;
   full_name: string | null;
+  age?: number | null;
   phone: string | null;
   avatar_url: string | null;
   role: string;
@@ -34,6 +35,7 @@ export interface CreateProfileInput {
   id: string;
   username: string;
   full_name?: string | null;
+  age?: number | null;
   phone?: string | null;
   avatar_url?: string | null;
   role?: 'seeker' | 'worker';
@@ -43,29 +45,71 @@ export interface AdminUpdateWorkerVerificationResult {
   worker_id: string;
   verification_status: WorkerVerificationStatus;
   verified_at: string | null;
+  rejection_reason?: string | null;
   updated_at: string;
 }
 
-export interface PendingWorkerItem {
+export type WorkerDocumentKey =
+  | 'police_clearance_path'
+  | 'nbi_clearance_path'
+  | 'residency_certificate_path'
+  | 'valid_id_path';
+
+export interface AdminWorkerItem {
   id: string;
   bio: string | null;
   experience_years: number | null;
   service_area: string | null;
   availability_status: WorkerAvailabilityStatus;
   verification_status: WorkerVerificationStatus;
+  verified_at: string | null;
+  rejection_reason: string | null;
+  documents_submitted_at: string | null;
+  police_clearance_path: string | null;
+  nbi_clearance_path: string | null;
+  residency_certificate_path: string | null;
+  valid_id_path: string | null;
   created_at: string;
   profile: {
     id: string;
     username: string;
     full_name: string | null;
+    phone: string | null;
+    age?: number | null;
     avatar_url: string | null;
   } | null;
 }
 
+export type PendingWorkerItem = AdminWorkerItem;
+
+export interface AdminDashboardStats {
+  totalSeekers: number;
+  totalWorkers: number;
+  pendingWorkers: number;
+  verifiedWorkers: number;
+  suspendedOrRejectedWorkers: number;
+  totalRequests: number;
+  activeRequests: number;
+  completedRequests: number;
+}
+
 export interface UpdateProfileInput {
   full_name?: string | null;
+  age?: number | null;
   phone?: string | null;
   avatar_url?: string | null;
+}
+
+export interface CompleteOnboardingInput {
+  role: 'seeker' | 'worker';
+  fullName: string;
+  age: number;
+  username: string;
+  phone: string;
+  bio?: string | null;
+  experienceYears?: number | null;
+  serviceArea?: string | null;
+  categoryIds?: string[];
 }
 
 /**
@@ -102,6 +146,12 @@ export interface WorkerProfile {
   availability_status: WorkerAvailabilityStatus;
   verification_status: WorkerVerificationStatus;
   verified_at: string | null;
+  rejection_reason?: string | null;
+  documents_submitted_at?: string | null;
+  police_clearance_path?: string | null;
+  nbi_clearance_path?: string | null;
+  residency_certificate_path?: string | null;
+  valid_id_path?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -219,5 +269,36 @@ export interface CreateServiceRequestInput {
 export interface ServiceRequestFilter {
   status?: ServiceRequestStatus;
   categoryId?: string;
+}
+
+/**
+ * FixMo Real-Time Message model mapped to public.messages table in Supabase.
+ */
+export interface ChatMessage {
+  id: string;
+  request_id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  read_at: string | null;
+}
+
+/**
+ * Conversation summary combining a service_request with its latest message & unread count.
+ */
+export interface ConversationSummary {
+  requestId: string;
+  requestStatus: ServiceRequestStatus;
+  categoryName: string;
+  serviceAddress: string;
+  description: string;
+  counterpartId: string;
+  counterpartName: string;
+  counterpartUsername: string;
+  counterpartAvatarUrl: string | null;
+  counterpartVerified: boolean;
+  lastMessage: ChatMessage | null;
+  unreadCount: number;
+  updatedAt: string;
 }
 

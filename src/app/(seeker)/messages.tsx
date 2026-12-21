@@ -1,100 +1,152 @@
-﻿import React, { useState } from 'react';
+﻿import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   View,
-  ScrollView,
-  Pressable,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Colors, Spacing, BorderRadius, Typography } from '@/constants/theme';
-import { Avatar } from '@/components';
+import { Ionicons } from '@expo/vector-icons';
+import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { Avatar, EmptyState, ErrorMessage, SkeletonCard, StatusBadge } from '@/components';
+import { useAuth } from '@/contexts/AuthContext';
+import { getUserConversations, SERVICE_REQUEST_STATUS_LABELS, supabase } from '@/services';
+import { ConversationSummary } from '@/types';
 
-interface ChatItem {
-  id: string;
-  name: string;
-  specialty: string;
-  lastMessage: string;
-  date: string;
-  unread?: boolean;
-  isVerified?: boolean;
+function formatConversationTime(iso: string): string {
+  try {
+    const date = new Date(iso);
+    const now = new Date();
+    const isToday = date.toDateString() === now.toDateString();
+    if (isToday) {
+      return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    }
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
 }
 
-const CHAT_LIST: ChatItem[] = [
-  {
-    id: '1',
-    name: 'Danilo Orais',
-    specialty: 'Plumber',
-    lastMessage: 'I am walking towards Purok 2 now with the PVC pipes.',
-    date: '10:15 AM',
-    unread: true,
-    isVerified: true,
-  },
-  {
-    id: '2',
-    name: 'Reynaldo Cruz',
-    specialty: 'Electrician',
-    lastMessage: 'Job marked completed. Thank you for rating!',
-    date: 'Sep 25',
-    unread: false,
-    isVerified: true,
-  },
-  {
-    id: '3',
-    name: 'Barangay Tinago Helpdesk',
-    specialty: 'Community Center',
-    lastMessage: 'Your electrical assistance ticket has been reviewed.',
-    date: 'Sep 20',
-    unread: false,
-    isVerified: false,
-  },
-];
-
 export default function SeekerMessagesScreen() {
-  const [activeTab, setActiveTab] = useState<'chats' | 'notifications'>('chats');
+  const router = useRouter();
+  const { user } = useAuth();
+
+  const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadConversations = useCallback(
+    async (isPull = false) => {
+      const userId = user?.id;
+      if (!userId) {
+        setLoading(false);
+        return;
+      }
+
+      if (!isPull) setLoading(true);
+      setError(null);
+
+      try {
+        const { data, error: fetchErr } = await getUserConversations(userId, 'seeker');
+        if (fetchErr) {
+          setError(fetchErr.message);
+        } else {
+          setConversations(data);
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [user]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadConversations(false);
+    }, [loadConversations])
+  );
+
+  // Live refresh inbox when new messages arrive or are read
+  useEffect(() => {
+    if (!user?.id) return;
+    const channel = supabase
+      .channel(`fixmo-seeker-inbox-list-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'messages' },
+        () => {
+          void loadConversations(true);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user, loadConversations]);
+
+  const activeChats = conversations.filter((c) => c.requestStatus !== 'completed');
+  const completedChats = conversations.filter((c) => c.requestStatus === 'completed');
+  const totalUnread = conversations.reduce((sum, c) => sum + c.unreadCount, 0);
+  const visibleChats = activeTab === 'active' ? activeChats : completedChats;
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <View style={styles.header}>
-        <Text style={styles.screenTitle}>Messages</Text>
+        <View style={styles.headerTitleRow}>
+          <Text style={styles.screenTitle}>Messages</Text>
+          {totalUnread > 0 ? (
+            <View style={styles.headerUnreadPill}>
+              <View style={styles.headerUnreadDot} />
+              <Text style={styles.headerUnreadText}>
+                {totalUnread} Unread
+              </Text>
+            </View>
+          ) : null}
+        </View>
 
         <View style={styles.pillRow}>
           <Pressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'chats' }}
-            onPress={() => setActiveTab('chats')}
+            accessibilityState={{ selected: activeTab === 'active' }}
+            onPress={() => setActiveTab('active')}
             style={[
               styles.pillButton,
-              activeTab === 'chats' ? styles.pillButtonActive : styles.pillButtonInactive,
+              activeTab === 'active' ? styles.pillButtonActive : styles.pillButtonInactive,
             ]}
           >
             <Text
               style={[
                 styles.pillText,
-                activeTab === 'chats' ? styles.pillTextActive : styles.pillTextInactive,
+                activeTab === 'active' ? styles.pillTextActive : styles.pillTextInactive,
               ]}
             >
-              Chats
+              Active Jobs ({activeChats.length})
             </Text>
           </Pressable>
 
           <Pressable
             accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'notifications' }}
-            onPress={() => setActiveTab('notifications')}
+            accessibilityState={{ selected: activeTab === 'completed' }}
+            onPress={() => setActiveTab('completed')}
             style={[
               styles.pillButton,
-              activeTab === 'notifications' ? styles.pillButtonActive : styles.pillButtonInactive,
+              activeTab === 'completed' ? styles.pillButtonActive : styles.pillButtonInactive,
             ]}
           >
             <Text
               style={[
                 styles.pillText,
-                activeTab === 'notifications' ? styles.pillTextActive : styles.pillTextInactive,
+                activeTab === 'completed' ? styles.pillTextActive : styles.pillTextInactive,
               ]}
             >
-              Notifications
+              Completed ({completedChats.length})
             </Text>
           </Pressable>
         </View>
@@ -103,61 +155,110 @@ export default function SeekerMessagesScreen() {
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollList}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              setRefreshing(true);
+              void loadConversations(true);
+            }}
+            tintColor={Colors.accent}
+          />
+        }
       >
-        {activeTab === 'chats' ? (
-          CHAT_LIST.map((chat) => (
+        {loading ? (
+          <View style={styles.skeletonWrap}>
+            <SkeletonCard />
+            <SkeletonCard />
+          </View>
+        ) : error ? (
+          <View style={styles.padWrap}>
+            <ErrorMessage message={error} onRetry={() => void loadConversations(false)} />
+          </View>
+        ) : visibleChats.length === 0 ? (
+          <View style={styles.padWrap}>
+            <EmptyState
+              iconName="chatbubble-ellipses-outline"
+              title={activeTab === 'active' ? 'No Active Chats Yet' : 'No Past Conversations'}
+              description={
+                activeTab === 'active'
+                  ? 'Once a verified Barangay Tinago worker accepts your service request, your live chat will appear here.'
+                  : 'Conversations from your completed service requests will be archived here.'
+              }
+              actionText={activeTab === 'active' ? 'View My Requests' : undefined}
+              onActionPress={
+                activeTab === 'active' ? () => router.push('/(seeker)/requests') : undefined
+              }
+            />
+          </View>
+        ) : (
+          visibleChats.map((chat) => (
             <Pressable
-              key={chat.id}
+              key={chat.requestId}
               accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: '/(seeker)/chat',
+                  params: { requestId: chat.requestId },
+                })
+              }
               style={({ pressed }) => [
                 styles.chatRow,
+                chat.unreadCount > 0 && styles.chatRowUnread,
                 pressed && styles.chatRowPressed,
               ]}
             >
               <Avatar
-                name={chat.name}
+                name={chat.counterpartName}
                 size="lg"
-                isVerified={chat.isVerified}
+                isVerified={chat.counterpartVerified}
                 style={styles.avatarSpacing}
               />
 
               <View style={styles.chatInfo}>
                 <View style={styles.chatNameRow}>
                   <Text style={styles.chatName} numberOfLines={1}>
-                    {chat.name} <Text style={styles.chatSpecialty}>• {chat.specialty}</Text>
+                    {chat.counterpartName}
                   </Text>
-                  <Text style={[styles.chatDate, chat.unread && styles.chatDateUnread]}>
-                    {chat.date}
-                  </Text>
+                  <Text style={styles.chatDate}>{formatConversationTime(chat.updatedAt)}</Text>
                 </View>
 
-                <View style={styles.messageBottomRow}>
+                <View style={styles.metaRow}>
+                  <Text style={styles.chatCategory} numberOfLines={1}>
+                    {chat.categoryName}
+                  </Text>
+                  <StatusBadge
+                    label={SERVICE_REQUEST_STATUS_LABELS[chat.requestStatus] || chat.requestStatus}
+                    status={chat.requestStatus === 'completed' ? 'success' : 'accent'}
+                    size="sm"
+                  />
+                </View>
+
+                <View style={styles.previewRow}>
                   <Text
-                    style={[styles.lastMessage, chat.unread && styles.lastMessageUnread]}
+                    style={[
+                      styles.chatLastMessage,
+                      chat.unreadCount > 0 && styles.chatLastMessageUnread,
+                    ]}
                     numberOfLines={1}
                   >
-                    {chat.lastMessage}
+                    {chat.lastMessage
+                      ? chat.lastMessage.body
+                      : 'Tap to start coordinating with your worker...'}
                   </Text>
-                  {chat.unread && <View style={styles.unreadDot} />}
+                  {chat.unreadCount > 0 ? (
+                    <View style={styles.unreadBadge}>
+                      <Text style={styles.unreadBadgeText}>
+                        Unread ({chat.unreadCount})
+                      </Text>
+                    </View>
+                  ) : (
+                    <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+                  )}
                 </View>
               </View>
             </Pressable>
           ))
-        ) : (
-          <View style={styles.notificationsContainer}>
-            <View style={styles.notificationItem}>
-              <View style={styles.notifIconBox}>
-                <Ionicons name="checkmark-circle" size={20} color={Colors.success} />
-              </View>
-              <View style={styles.notifInfo}>
-                <Text style={styles.notifTitle}>Worker Assigned</Text>
-                <Text style={styles.notifBody}>
-                  Danilo Orais accepted your plumbing request in Purok 2.
-                </Text>
-                <Text style={styles.notifTime}>30 mins ago</Text>
-              </View>
-            </View>
-          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -167,154 +268,165 @@ export default function SeekerMessagesScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
   },
   header: {
+    backgroundColor: Colors.surface,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
-    backgroundColor: Colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: Colors.divider,
+  },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  headerUnreadPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.errorLight,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  headerUnreadDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.error,
+  },
+  headerUnreadText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.errorDark,
+  },
+  chatRowUnread: {
+    backgroundColor: Colors.accentLight,
+    borderColor: Colors.accentBorder,
   },
   screenTitle: {
-    fontSize: Typography.sizes.display,
+    fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    marginBottom: Spacing.md,
   },
   pillRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
   },
   pillButton: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
     borderRadius: BorderRadius.full,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   pillButtonActive: {
-    backgroundColor: Colors.textPrimary,
+    backgroundColor: Colors.accent,
   },
   pillButtonInactive: {
     backgroundColor: Colors.surfaceSecondary,
   },
   pillText: {
-    fontSize: Typography.sizes.sm,
+    fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
   },
   pillTextActive: {
     color: Colors.textInverse,
   },
   pillTextInactive: {
-    color: Colors.textPrimary,
+    color: Colors.textSecondary,
   },
   scrollList: {
-    paddingTop: Spacing.xs,
+    padding: Spacing.lg,
+    paddingBottom: Spacing.huge,
+    gap: Spacing.sm,
+  },
+  skeletonWrap: {
+    gap: Spacing.sm,
+  },
+  padWrap: {
+    paddingTop: Spacing.lg,
   },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.divider,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    ...Shadows.subtle,
   },
   chatRowPressed: {
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.surfaceHover,
   },
   avatarSpacing: {
     marginRight: Spacing.md,
   },
   chatInfo: {
     flex: 1,
+    gap: 3,
   },
   chatNameRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
   chatName: {
+    flex: 1,
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    flex: 1,
-    paddingRight: Spacing.xs,
-  },
-  chatSpecialty: {
-    fontWeight: Typography.weights.regular,
-    color: Colors.textSecondary,
-    fontSize: Typography.sizes.xs,
   },
   chatDate: {
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
   },
-  chatDateUnread: {
-    color: Colors.accent,
-    fontWeight: Typography.weights.semibold,
-  },
-  messageBottomRow: {
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: Spacing.xs,
   },
-  lastMessage: {
+  chatCategory: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.accent,
+    fontWeight: Typography.weights.medium,
+  },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  chatLastMessage: {
+    flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    flex: 1,
-    paddingRight: Spacing.sm,
-    lineHeight: 18,
   },
-  lastMessageUnread: {
+  chatLastMessageUnread: {
     color: Colors.textPrimary,
     fontWeight: Typography.weights.semibold,
   },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  unreadBadge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: Colors.accent,
-  },
-  notificationsContainer: {
-    padding: Spacing.lg,
-  },
-  notificationItem: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    padding: Spacing.md,
-    backgroundColor: Colors.background,
-    borderRadius: BorderRadius.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  notifIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: 6,
   },
-  notifInfo: {
-    flex: 1,
-  },
-  notifTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textPrimary,
-    marginBottom: 2,
-  },
-  notifBody: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: 18,
-  },
-  notifTime: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
-    marginTop: 4,
+  unreadBadgeText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
   },
 });

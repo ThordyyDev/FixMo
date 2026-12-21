@@ -17,9 +17,8 @@ import {
   TextInput,
   SupabaseConnectionCard,
 } from '@/components';
-import { useRole } from '@/contexts/RoleContext';
 import { useAuth } from '@/contexts/AuthContext';
-import { updateProfile } from '@/services/profile';
+import { updateProfile, validateAge, validatePhoneNumber } from '@/services/profile';
 
 interface MenuItemProps {
   icon: keyof typeof Ionicons.glyphMap;
@@ -68,13 +67,13 @@ const MenuItem: React.FC<MenuItemProps> = ({
 
 export default function SeekerProfileScreen() {
   const router = useRouter();
-  const { switchToWorker } = useRole();
   const { user, profile, signOut, refreshProfile } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
   // Edit Personal Info modal state
   const [showEditModal, setShowEditModal] = useState(false);
   const [fullNameInput, setFullNameInput] = useState('');
+  const [ageInput, setAgeInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string | null>(null);
@@ -86,6 +85,7 @@ export default function SeekerProfileScreen() {
 
   const handleOpenEditModal = () => {
     setFullNameInput(profile?.full_name || '');
+    setAgeInput(profile?.age !== null && profile?.age !== undefined ? String(profile.age) : '');
     setPhoneInput(profile?.phone || '');
     setProfileFormError(null);
     setProfileSaveSuccess(null);
@@ -94,15 +94,36 @@ export default function SeekerProfileScreen() {
 
   const handleSavePersonalInfo = async () => {
     if (!user?.id || savingProfile) return;
-    setSavingProfile(true);
     setProfileFormError(null);
     setProfileSaveSuccess(null);
 
+    const payload: { full_name?: string | null; age?: number | null; phone?: string | null } = {
+      full_name: fullNameInput.trim() || null,
+    };
+
+    if (ageInput.trim() !== '') {
+      const ageCheck = validateAge(ageInput);
+      if (!ageCheck.isValid) {
+        setProfileFormError(ageCheck.error || 'Please enter a valid age.');
+        return;
+      }
+      payload.age = ageCheck.value;
+    }
+
+    if (phoneInput.trim() !== '') {
+      const phoneCheck = validatePhoneNumber(phoneInput);
+      if (!phoneCheck.isValid) {
+        setProfileFormError(phoneCheck.error || 'Please enter a valid mobile number.');
+        return;
+      }
+      payload.phone = phoneCheck.normalized;
+    } else {
+      payload.phone = null;
+    }
+
+    setSavingProfile(true);
     try {
-      const { error } = await updateProfile(user.id, {
-        full_name: fullNameInput.trim() || null,
-        phone: phoneInput.trim() || null,
-      });
+      const { error } = await updateProfile(user.id, payload);
 
       if (error) {
         setProfileFormError(error.message);
@@ -171,57 +192,14 @@ export default function SeekerProfileScreen() {
           <View style={styles.profileInfo}>
             <Text style={styles.userName}>{displayName}</Text>
             <Text style={styles.userHandle}>{usernameHandle}</Text>
-            <Text style={styles.userRole}>{displayRole} • Barangay Tinago</Text>
+            <Text style={styles.userRole}>
+              {displayRole} • Barangay Tinago
+              {profile?.age ? ` • Age ${profile.age}` : ''}
+            </Text>
             {displayEmail ? <Text style={styles.userEmail}>{displayEmail}</Text> : null}
             {profile?.phone ? <Text style={styles.userEmail}>{profile.phone}</Text> : null}
           </View>
         </View>
-
-        {/* Switch to Worker Mode Callout Card */}
-        <View style={styles.switchRoleCard}>
-          <View style={styles.switchRoleHeader}>
-            <View style={styles.switchRoleIconBox}>
-              <Ionicons name="construct" size={22} color={Colors.accent} />
-            </View>
-            <View style={styles.switchRoleText}>
-              <Text style={styles.switchRoleTitle}>Are you a skilled worker?</Text>
-              <Text style={styles.switchRoleDesc}>
-                Switch to Worker Mode to receive repair job orders from Barangay Tinago residents.
-              </Text>
-            </View>
-          </View>
-          <Button
-            title="Switch to Skilled Worker Mode"
-            variant="primary"
-            size="md"
-            onPress={switchToWorker}
-            leftIcon={<Ionicons name="swap-horizontal" size={18} color={Colors.textInverse} />}
-          />
-        </View>
-
-        {/* Administrator Portal Card (Visible only for admins) */}
-        {profile?.role === 'admin' && (
-          <View style={styles.adminPortalCard}>
-            <View style={styles.adminPortalHeader}>
-              <View style={styles.adminIconBox}>
-                <Ionicons name="shield-checkmark" size={22} color={Colors.success} />
-              </View>
-              <View style={styles.adminTextContainer}>
-                <Text style={styles.adminPortalTitle}>Administrator Portal</Text>
-                <Text style={styles.adminPortalDesc}>
-                  Review worker verification applications, verify credentials, and manage approvals.
-                </Text>
-              </View>
-            </View>
-            <Button
-              title="Open Worker Approvals"
-              variant="outline"
-              size="md"
-              onPress={() => router.push('/(admin)/verifications')}
-              leftIcon={<Ionicons name="shield-outline" size={18} color={Colors.textPrimary} />}
-            />
-          </View>
-        )}
 
         {/* Section: Account */}
         <View style={styles.sectionContainer}>
@@ -362,6 +340,16 @@ export default function SeekerProfileScreen() {
             />
 
             <TextInput
+              label="Age"
+              placeholder="e.g. 26"
+              value={ageInput}
+              onChangeText={(text) => setAgeInput(text.replace(/[^0-9]/g, ''))}
+              keyboardType="numeric"
+              maxLength={3}
+              containerStyle={styles.inputSpacing}
+            />
+
+            <TextInput
               label="Contact Phone Number"
               placeholder="e.g. 0917 123 4567"
               value={phoneInput}
@@ -483,79 +471,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
     marginTop: 2,
-  },
-  switchRoleCard: {
-    marginHorizontal: Spacing.lg,
-    marginTop: Spacing.lg,
-    marginBottom: Spacing.md,
-    backgroundColor: Colors.accentLight,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-  },
-  switchRoleHeader: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  switchRoleIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  switchRoleText: {
-    flex: 1,
-  },
-  switchRoleTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.accent,
-    marginBottom: 2,
-  },
-  switchRoleDesc: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: 18,
-  },
-  adminPortalCard: {
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.md,
-    backgroundColor: Colors.successLight,
-    borderWidth: 1,
-    borderColor: Colors.successBorder,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-  },
-  adminPortalHeader: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  adminIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  adminTextContainer: {
-    flex: 1,
-  },
-  adminPortalTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.successDark,
-    marginBottom: 2,
-  },
-  adminPortalDesc: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: 18,
   },
   sectionContainer: {
     paddingHorizontal: Spacing.lg,

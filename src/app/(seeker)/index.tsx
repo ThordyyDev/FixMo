@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
   BorderRadius,
@@ -19,15 +18,19 @@ import {
   Typography,
 } from '@/constants/theme';
 import {
-  Button,
+  ConfirmBottomSheet,
   EmptyState,
   ErrorMessage,
   SkeletonBox,
   StatusBadge,
 } from '@/components';
-import { useRole } from '@/contexts/RoleContext';
-import { getServiceCategories, getCategoryIconName } from '@/services';
-import { ServiceCategory } from '@/types';
+import {
+  getServiceCategories,
+  getCategoryIconName,
+  getSeekerServiceRequests,
+  SERVICE_REQUEST_STATUS_LABELS,
+} from '@/services';
+import { ServiceCategory, ServiceRequest } from '@/types';
 
 const getCategoryTint = (name: string): { bg: string; fg: string } => {
   const lower = name.toLowerCase();
@@ -45,13 +48,24 @@ const getCategoryTint = (name: string): { bg: string; fg: string } => {
 
 export default function SeekerHomeScreen() {
   const router = useRouter();
-  const { switchToWorker } = useRole();
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loadingCategories, setLoadingCategories] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
+  const [activeRequests, setActiveRequests] = useState<ServiceRequest[]>([]);
   const [helpdeskModalVisible, setHelpdeskModalVisible] = useState<boolean>(false);
+  const [notifSheetVisible, setNotifSheetVisible] = useState<boolean>(false);
+
+  const loadActiveRequests = useCallback(async () => {
+    const { data } = await getSeekerServiceRequests();
+    if (data) {
+      const ongoing = data.filter(
+        (r) => r.status !== 'completed' && r.status !== 'cancelled' && r.status !== 'rejected'
+      );
+      setActiveRequests(ongoing);
+    }
+  }, []);
 
   const loadCategories = useCallback(async (isPull = false) => {
     if (!isPull) setLoadingCategories(true);
@@ -64,9 +78,16 @@ export default function SeekerHomeScreen() {
       setCategories(data);
     }
 
+    await loadActiveRequests();
     setLoadingCategories(false);
     setRefreshing(false);
-  }, []);
+  }, [loadActiveRequests]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadActiveRequests();
+    }, [loadActiveRequests])
+  );
 
   useEffect(() => {
     let active = true;
@@ -108,7 +129,7 @@ export default function SeekerHomeScreen() {
           />
         }
       >
-        {/* Top Bar Pills (Draft v4) */}
+        {/* Top Bar (Draft v5: Tinago Location Pill + Notification Bell) */}
         <View style={styles.topPillsRow}>
           <Pressable
             accessibilityRole="button"
@@ -118,18 +139,17 @@ export default function SeekerHomeScreen() {
           >
             <View style={styles.liveDot} />
             <Text style={styles.pillText}>Barangay Tinago, Cebu</Text>
+            <Ionicons name="chevron-down" size={13} color={Colors.textSecondary} />
           </Pressable>
 
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Switch to Worker Mode"
-            onPress={switchToWorker}
-            style={({ pressed }) => [styles.rolePill, pressed && styles.pillPressed]}
+            accessibilityLabel="Open notifications"
+            onPress={() => setNotifSheetVisible(true)}
+            style={({ pressed }) => [styles.bellButton, pressed && styles.pillPressed]}
           >
-            <Text style={styles.pillText}>Worker Mode</Text>
-            <View style={styles.miniSwitchTrack}>
-              <View style={styles.miniSwitchThumb} />
-            </View>
+            <Ionicons name="notifications-outline" size={20} color={Colors.textPrimary} />
+            {activeRequests.length > 0 ? <View style={styles.bellDot} /> : null}
           </Pressable>
         </View>
 
@@ -185,7 +205,7 @@ export default function SeekerHomeScreen() {
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionHeading}>Service Categories</Text>
             <Pressable onPress={() => router.push('/(seeker)/search')} hitSlop={8}>
-              <Text style={styles.seeAllLink}>See All →</Text>
+              <Text style={styles.seeAllLink}>See All</Text>
             </Pressable>
           </View>
 
@@ -289,6 +309,42 @@ export default function SeekerHomeScreen() {
           </View>
         </View>
 
+        {/* Quick-Track Active Job Pill (Wired to real active Supabase request) */}
+        {activeRequests.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Track your active service request"
+            onPress={() =>
+              router.push({
+                pathname: '/(seeker)/request-details',
+                params: { requestId: activeRequests[0].id },
+              })
+            }
+            style={({ pressed }) => [styles.quickTrackPill, pressed && styles.heroPressed]}
+          >
+            <View style={styles.quickTrackLeft}>
+              <View style={styles.quickTrackPulseDot} />
+              <View style={styles.quickTrackTextWrap}>
+                <Text style={styles.quickTrackEyebrow}>
+                  ACTIVE JOB •{' '}
+                  {(
+                    SERVICE_REQUEST_STATUS_LABELS[activeRequests[0].status] ||
+                    activeRequests[0].status
+                  ).toUpperCase()}
+                </Text>
+                <Text style={styles.quickTrackTitle} numberOfLines={1}>
+                  {activeRequests[0].category?.name || 'Service Request'} —{' '}
+                  {activeRequests[0].service_address}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.quickTrackCta}>
+              <Text style={styles.quickTrackCtaText}>Track</Text>
+              <Ionicons name="arrow-forward" size={13} color={Colors.textInverse} />
+            </View>
+          </Pressable>
+        ) : null}
+
         {/* Tinago Safety & Quality Standards */}
         <View style={styles.sectionBlock}>
           <View>
@@ -330,31 +386,89 @@ export default function SeekerHomeScreen() {
         </View>
       </ScrollView>
 
-      {/* Helpdesk Info Modal */}
-      <Modal
+      {/* Barangay Hall Helpdesk Spring Bottom Sheet */}
+      <ConfirmBottomSheet
         visible={helpdeskModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setHelpdeskModalVisible(false)}
+        onClose={() => setHelpdeskModalVisible(false)}
+        title="Barangay Tinago Helpdesk"
+        subtitle="Official Worker Verification & Resident Support"
+        iconName="shield-checkmark"
+        iconTone="success"
+        cancelLabel="Got It"
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Barangay Tinago Helpdesk</Text>
-            <Text style={styles.modalBody}>
-              All skilled workers listed on FixMo are reviewed and verified by Barangay Tinago administrators.{'\n\n'}
-              Desk Hours: Monday–Saturday, 8:00 AM – 5:00 PM at Barangay Tinago Hall, Cebu City.
+        <View style={styles.sheetInfoCard}>
+          <View style={styles.sheetInfoRow}>
+            <Ionicons name="location-outline" size={16} color={Colors.accent} />
+            <Text style={styles.sheetInfoText}>Barangay Tinago Hall, Cebu City</Text>
+          </View>
+          <View style={styles.sheetInfoRow}>
+            <Ionicons name="time-outline" size={16} color={Colors.accent} />
+            <Text style={styles.sheetInfoText}>Monday–Saturday, 8:00 AM – 5:00 PM</Text>
+          </View>
+          <View style={styles.sheetInfoRow}>
+            <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
+            <Text style={styles.sheetInfoText}>
+              All listed technicians submit Police Clearance, NBI Clearance, Certificate of
+              Residency, and a Valid ID for Barangay Admin approval.
             </Text>
-            <Button
-              title="Close"
-              variant="primary"
-              size="sm"
-              fullWidth
-              onPress={() => setHelpdeskModalVisible(false)}
-            />
           </View>
         </View>
-      </Modal>
+      </ConfirmBottomSheet>
+
+      {/* Notification Bell Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={notifSheetVisible}
+        onClose={() => setNotifSheetVisible(false)}
+        title="Notifications & Updates"
+        subtitle="Live status updates for your Barangay Tinago service requests"
+        iconName="notifications"
+        iconTone="accent"
+        confirmLabel="Open Requests"
+        onConfirm={() => {
+          setNotifSheetVisible(false);
+          router.push('/(seeker)/requests');
+        }}
+        cancelLabel="Close"
+      >
+        {activeRequests.length > 0 ? (
+          <View style={styles.notifList}>
+            {activeRequests.slice(0, 3).map((req) => (
+              <Pressable
+                key={req.id}
+                onPress={() => {
+                  setNotifSheetVisible(false);
+                  router.push({
+                    pathname: '/(seeker)/request-details',
+                    params: { requestId: req.id },
+                  });
+                }}
+                style={styles.notifItem}
+              >
+                <View style={styles.notifIconWrap}>
+                  <Ionicons name="construct-outline" size={16} color={Colors.accent} />
+                </View>
+                <View style={styles.notifTextWrap}>
+                  <Text style={styles.notifItemTitle} numberOfLines={1}>
+                    {req.category?.name || 'Service Request'} •{' '}
+                    {SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
+                  </Text>
+                  <Text style={styles.notifItemSub} numberOfLines={1}>
+                    {req.service_address}, Barangay Tinago
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.sheetInfoCard}>
+            <Text style={styles.sheetInfoText}>
+              You are all caught up! When a verified worker accepts or updates your request, you
+              will see live updates here.
+            </Text>
+          </View>
+        )}
+      </ConfirmBottomSheet>
     </SafeAreaView>
   );
 }
@@ -374,7 +488,133 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  bellButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 8,
+    right: 9,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.accent,
+    borderWidth: 1.5,
+    borderColor: Colors.surface,
+  },
+  quickTrackPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Colors.heroDark,
+    borderRadius: BorderRadius.xl,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 4,
     gap: Spacing.sm,
+    ...Shadows.card,
+  },
+  quickTrackLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  quickTrackPulseDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.success,
+  },
+  quickTrackTextWrap: {
+    flex: 1,
+  },
+  quickTrackEyebrow: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: '#93C5FD',
+    letterSpacing: 0.4,
+  },
+  quickTrackTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
+    marginTop: 1,
+  },
+  quickTrackCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+  },
+  quickTrackCtaText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  sheetInfoCard: {
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  sheetInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.sm,
+  },
+  sheetInfoText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    lineHeight: 18,
+  },
+  notifList: {
+    gap: Spacing.xs,
+  },
+  notifItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.sm + 2,
+  },
+  notifIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.accentLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifTextWrap: {
+    flex: 1,
+  },
+  notifItemTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  notifItemSub: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 1,
   },
   locationPill: {
     flexDirection: 'row',
@@ -387,16 +627,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
   },
-  rolePill: {
+  verifiedPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.surface,
+    gap: 5,
+    backgroundColor: Colors.successLight,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.successBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
+  },
+  verifiedPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.successDark,
   },
   pillPressed: {
     opacity: 0.85,
@@ -411,20 +656,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.medium,
     color: Colors.textPrimary,
-  },
-  miniSwitchTrack: {
-    width: 24,
-    height: 14,
-    borderRadius: 7,
-    backgroundColor: '#E2E8F0',
-    padding: 2,
-    justifyContent: 'center',
-  },
-  miniSwitchThumb: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.surface,
   },
   headline: {
     fontSize: 22,

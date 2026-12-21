@@ -4,6 +4,81 @@
 
 ---
 
+## 2026-12-21 — Worker 4-Document Upload, Upgraded PC Admin Dashboard & Real-Time Messaging
+
+### Features / Work Completed
+- **Package & SQL Migrations:**
+  - Installed SDK 58-compatible `expo-image-picker` via `npx expo install expo-image-picker` (using `mediaTypes: ['images']`).
+  - Created `supabase/migrations/20261221120000_worker_verification_docs_and_admin_dashboard.sql` adding `police_clearance_path`, `nbi_clearance_path`, `residency_certificate_path`, `valid_id_path`, `rejection_reason`, and `documents_submitted_at` to `public.worker_profiles`; column-level worker `UPDATE` grants; updated `admin_update_worker_verification()` with `p_rejection_reason`; safe `worker_resubmit_verification()` RPC (using transaction-local GUC `fixmo.allow_worker_resubmit`); private Storage bucket `worker-verification-docs` with owner + admin RLS; and Admin `SELECT`/`UPDATE` policies for Dashboard stats and `service_categories`.
+  - Created `supabase/migrations/20261221130000_realtime_messages.sql` adding `public.messages` table, indexes, participant-scoped RLS (writable during `accepted` → `in_service`, read-only archive on `completed`), and `supabase_realtime` publication membership.
+- **Worker 4-Document Upload & Resubmission:**
+  - Created `src/services/workerDocuments.ts` (`uploadWorkerVerificationDocument`, `getSignedWorkerDocumentUrl`, `resubmitWorkerVerification`, `countUploadedWorkerDocuments`) and `src/app/(worker)/documents.tsx` (progress bar, admin rejection feedback card, 4 upload cards with Camera/Gallery picker, private signed-URL thumbnails + full-size lightbox, and Resubmit button).
+  - Updated `src/app/(worker)/index.tsx` (Pending/Rejected banner shows `X/4` progress, admin `rejection_reason`, and direct CTA to `/(worker)/documents`) and `src/app/(worker)/profile.tsx` (added `Verification Documents` menu row with `X/4 Uploaded` badge).
+- **Upgraded PC Admin Dashboard:**
+  - Expanded `src/services/admin.ts` with `getAllAdminWorkers`, `getAdminDashboardStats`, `getAllServiceCategoriesForAdmin`, `adminToggleServiceCategory`, and `rejectionReason` support on `adminUpdateWorkerVerification`.
+  - Rewrote `src/app/(admin)/verifications.tsx` (preserving PC-only guard and Sign Out) with 4 live Barangay Tinago stat tiles, 3 tabs (**Verification Queue**, **Manage Workers** with search + Suspend/Re-Verify, **Service Categories** with Active/Hidden toggles), a **4-Document Inspector Modal** with signed URLs & full-size zoom, and an Approve / Reject / Suspend modal requiring a written reason for rejections/suspensions.
+- **Real-Time Chat (Messaging) (`BUG-03` Resolved):**
+  - Created `src/services/messages.ts` (`getUserConversations`, `getMessagesForRequest`, `sendChatMessage`, `markRequestMessagesRead`, `subscribeToRequestMessages`, `isRequestChatWritable`, `isRequestChatVisible`) and reusable `src/components/ChatThreadScreen.tsx` (live Supabase Realtime stream, quick-reply chips, read-only banner for completed jobs).
+  - Added `src/app/(seeker)/chat.tsx` and `src/app/(worker)/chat.tsx`, registered hidden routes in both `_layout.tsx` files, rewrote `src/app/(seeker)/messages.tsx` and `src/app/(worker)/messages.tsx` to display real Active & Completed conversations with unread counts, and wired direct **Message** buttons in both `src/app/(seeker)/request-details.tsx` and `src/app/(worker)/request-details.tsx`.
+
+### Affected Files
+- `package.json`, `package-lock.json`
+- `supabase/migrations/20261221120000_worker_verification_docs_and_admin_dashboard.sql` (new)
+- `supabase/migrations/20261221130000_realtime_messages.sql` (new)
+- `src/types/index.ts`, `src/services/index.ts`, `src/components/index.ts`
+- `src/services/workerDocuments.ts` (new), `src/services/admin.ts`, `src/services/messages.ts` (new)
+- `src/components/ChatThreadScreen.tsx` (new)
+- `src/app/(worker)/_layout.tsx`, `src/app/(worker)/documents.tsx` (new), `src/app/(worker)/index.tsx`, `src/app/(worker)/profile.tsx`, `src/app/(worker)/messages.tsx`, `src/app/(worker)/chat.tsx` (new), `src/app/(worker)/request-details.tsx`
+- `src/app/(seeker)/_layout.tsx`, `src/app/(seeker)/messages.tsx`, `src/app/(seeker)/chat.tsx` (new), `src/app/(seeker)/request-details.tsx`
+- `src/app/(admin)/verifications.tsx`
+
+### Verification
+- `npx tsc --noEmit`: 0 errors.
+- `npx eslint` on all 19 created/modified files: 0 errors.
+
+---
+
+## 2026-12-16 — T-03C: 100% Free Auth, Role Onboarding, Strict Routing & PC-Only Admin
+
+### Features / Work Completed
+- **Packages & DB Migration:**
+  - Installed SDK 58-compatible `expo-web-browser` and `expo-auth-session` via `npx expo install` (config plugin automatically registered in `app.json`).
+  - Created `supabase/migrations/20261216130000_add_profile_age_column.sql` to add `age integer` (`15..120` constraint) to `public.profiles`.
+  - Enabled `detectSessionInUrl: Platform.OS === 'web'` in `src/services/supabase.ts` for Web OAuth redirects.
+- **Google OAuth & Onboarding Context (`src/contexts/AuthContext.tsx`, `src/app/auth/callback.tsx`, `src/services/profile.ts`, `src/types/index.ts`):**
+  - Added `WebBrowser.maybeCompleteAuthSession()`, `resolveNativeOAuthRedirectUri()` (forces `exp://<host>/--/auth/callback` in Expo Go so `app.json`'s `fixmo` scheme never blocks Expo Go callbacks), `signInWithGoogle()` (with `prompt: 'select_account'`, Android `{ createTask: true, useProxyActivity: false, showInRecents: false }` for `FLAG_ACTIVITY_NO_HISTORY`, and single-consume callback deduplication), `/auth/callback` screen, and `completeRoleOnboarding()`.
+  - Stopped auto-creating `'seeker'` rows in `AuthContext.tsx`; authenticated users without a `public.profiles` row now route to `/auth/role-select`.
+  - Added `validateAge` and `validatePhoneNumber` helpers in `src/services/profile.ts` and persisted `age` on profile create/update.
+- **Auth UI, First-Time Onboarding & Booking Phone Guard:**
+  - Wired **Continue With Google** in `src/components/AuthScreen.tsx` alongside **Continue With Email** and **Sign Up With Email** (100% free — no SMS/WhatsApp OTP, no Admin option, no Web sizing overrides).
+  - Created `src/app/auth/role-select.tsx` (registered in `src/app/auth/_layout.tsx`) where first-time users choose **Service Seeker** or **Skilled Worker** (never Admin), fill Legal/Full Name, Age, Username, and `+63` Mobile Number; workers also pick Trade/Specialty chips, Years of Experience, Service Area, and Bio, starting as `Pending Verification`.
+  - Added Booking Phone Guard in `src/app/(seeker)/request.tsx` requiring legacy/existing seekers without a saved phone to save a `+63` mobile number before booking.
+- **Strict Role Routing, Switcher Removal & PC-Only Admin:**
+  - Updated `src/app/_layout.tsx` and `src/app/index.tsx` to route strictly by `public.profiles.role` (`seeker` → `/(seeker)`, `worker` → `/(worker)`, `admin` → `/(admin)/verifications`) and block cross-role access.
+  - Removed Seeker ↔ Worker role switcher UI from `src/app/(seeker)/index.tsx`, `src/app/(seeker)/profile.tsx`, `src/app/(worker)/index.tsx`, and `src/app/(worker)/profile.tsx`.
+  - Added dynamic verification badge + **Pending Barangay Verification** banner to `src/app/(worker)/index.tsx`.
+  - Locked `src/app/(admin)/verifications.tsx` to PC Web (`Platform.OS !== 'web'` shows an **Admin Portal is PC-Only** screen with Sign Out), added a **Sign Out** button to the PC Admin header, and replaced Web-incompatible `Alert.alert` approvals with a cross-platform confirmation `<Modal>`.
+
+### Affected Files
+- `app.json`, `package.json`, `package-lock.json`
+- `supabase/migrations/20261216130000_add_profile_age_column.sql` (new)
+- `src/services/supabase.ts`, `src/services/profile.ts`, `src/types/index.ts`
+- `src/contexts/AuthContext.tsx`, `src/contexts/index.ts`
+- `src/components/AuthScreen.tsx`
+- `src/app/auth/_layout.tsx`, `src/app/auth/role-select.tsx` (new), `src/app/auth/callback.tsx` (new)
+- `src/app/_layout.tsx`, `src/app/index.tsx`
+- `src/app/(seeker)/index.tsx`, `src/app/(seeker)/profile.tsx`, `src/app/(seeker)/request.tsx`
+- `src/app/(worker)/index.tsx`, `src/app/(worker)/profile.tsx`
+- `src/app/(admin)/verifications.tsx`
+
+### Testing Results & Supabase Setup Completed
+- `npx tsc --noEmit`: 0 errors.
+- `npx eslint` on all touched files: 0 errors (pre-existing `unicode-bom` warnings only).
+- **Supabase Applied:** Ran `20261216130000_add_profile_age_column.sql` and `20261214140000_worker_select_assigned_seeker_profile.sql`, updated `tataiizx187@gmail.com` (`@fixmotest`) `profiles.role` to `'worker'`, published Google Cloud OAuth app (`FixMo`) to Production, enabled Google provider in Supabase, and saved `http://localhost:8081/**`, `fixmo://**`, `exp://**`, `exps://**` redirect patterns.
+- **Live Verification:** Confirmed Google Sign-In works end-to-end on both PC Chrome (`http://localhost:8081`) and Android Expo Go (`exp://<tunnel>/--/auth/callback`), including **Sign Out → Continue With Google** re-login. *(Note: Antigravity IDE's built-in browser blocks `https://` → `http://localhost` redirects, so PC Google OAuth should be tested in Chrome/Edge.)*
+
+---
+
 ## 2026-12-14 — T-01: Worker Job Lifecycle Mutations
 
 ### Features / Work Completed
