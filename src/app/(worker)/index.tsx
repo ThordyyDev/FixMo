@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -12,14 +12,21 @@ import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
-import { StatusBadge, Button, Avatar, ToastBanner } from '@/components';
+import { StatusBadge, Button, Avatar, NotificationCenterSheet, ToastBanner } from '@/components';
 import {
   getWorkerServiceRequests,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
 import { countUploadedWorkerDocuments } from '@/services/workerDocuments';
-import { ServiceRequest, WorkerProfile } from '@/types';
+import { getReviewsForWorker } from '@/services/reviews';
+import {
+  getUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeToUserNotifications,
+} from '@/services/notifications';
+import { AppNotification, ServiceRequest, WorkerProfile, WorkerRatingSummary } from '@/types';
 
 export default function WorkerDashboardScreen() {
   const router = useRouter();
@@ -29,17 +36,44 @@ export default function WorkerDashboardScreen() {
   const [togglingAvailability, setTogglingAvailability] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
+  const [ratingSummary, setRatingSummary] = useState<WorkerRatingSummary>({
+    averageRating: null,
+    reviewCount: 0,
+  });
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notifSheetVisible, setNotifSheetVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user?.id) return;
+    const { data } = await getUserNotifications(user.id);
+    setNotifications(data);
+  }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const timer = setTimeout(() => {
+      void loadNotifications();
+    }, 0);
+    const unsub = subscribeToUserNotifications(user.id, () => {
+      void loadNotifications();
+    });
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
+  }, [user, loadNotifications]);
 
   const fetchStats = useCallback(async () => {
     const userId = user?.id;
     if (!userId) return;
     setLoading(true);
     try {
-      const [reqRes, wpRes] = await Promise.all([
+      const [reqRes, wpRes, revRes] = await Promise.all([
         getWorkerServiceRequests(userId),
         getWorkerProfile(userId),
+        getReviewsForWorker(userId),
       ]);
       if (reqRes.data) {
         setRequests(reqRes.data);
@@ -50,12 +84,16 @@ export default function WorkerDashboardScreen() {
       } else {
         setWorkerProfile(null);
       }
+      if (!revRes.error) {
+        setRatingSummary(revRes.summary);
+      }
+      void loadNotifications();
     } catch {
       // non-fatal for dashboard overview
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, loadNotifications]);
 
   const handleToggleAvailability = async () => {
     if (!user?.id || togglingAvailability) return;
@@ -105,6 +143,7 @@ export default function WorkerDashboardScreen() {
     ['accepted', 'on_the_way', 'arrived', 'in_service'].includes(r.status)
   );
   const completedJobs = requests.filter((r) => r.status === 'completed');
+  const unreadNotifCount = notifications.filter((n) => !n.read_at).length;
 
   const latestLead = pendingLeads.length > 0 ? pendingLeads[0] : null;
 
@@ -137,31 +176,52 @@ export default function WorkerDashboardScreen() {
               </Text>
             </View>
 
-            <View
-              style={[
-                styles.verificationPill,
-                isVerified ? styles.verificationPillVerified : styles.verificationPillPending,
-              ]}
-            >
-              <Ionicons
-                name={isVerified ? 'shield-checkmark' : 'time-outline'}
-                size={13}
-                color={isVerified ? Colors.successDark : Colors.warningDark}
-              />
-              <Text
+            <View style={styles.heroTopRight}>
+              <View
                 style={[
-                  styles.verificationPillText,
-                  isVerified ? styles.verificationPillTextVerified : styles.verificationPillTextPending,
+                  styles.verificationPill,
+                  isVerified ? styles.verificationPillVerified : styles.verificationPillPending,
                 ]}
               >
-                {isVerified
-                  ? 'Verified'
-                  : verificationStatus === 'rejected'
-                  ? 'Rejected'
-                  : verificationStatus === 'suspended'
-                  ? 'Suspended'
-                  : 'Pending'}
-              </Text>
+                <Ionicons
+                  name={isVerified ? 'shield-checkmark' : 'time-outline'}
+                  size={13}
+                  color={isVerified ? Colors.successDark : Colors.warningDark}
+                />
+                <Text
+                  style={[
+                    styles.verificationPillText,
+                    isVerified ? styles.verificationPillTextVerified : styles.verificationPillTextPending,
+                  ]}
+                >
+                  {isVerified
+                    ? 'Verified'
+                    : verificationStatus === 'rejected'
+                    ? 'Rejected'
+                    : verificationStatus === 'suspended'
+                    ? 'Suspended'
+                    : 'Pending'}
+                </Text>
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open worker notifications"
+                onPress={() => {
+                  void loadNotifications();
+                  setNotifSheetVisible(true);
+                }}
+                style={styles.heroBellBtn}
+              >
+                <Ionicons name="notifications-outline" size={18} color={Colors.textInverse} />
+                {unreadNotifCount > 0 ? (
+                  <View style={styles.heroBellBadge}>
+                    <Text style={styles.heroBellBadgeText}>
+                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
             </View>
           </View>
 
@@ -174,6 +234,9 @@ export default function WorkerDashboardScreen() {
               <Text style={styles.workerName}>{workerDisplayName}</Text>
               <Text style={styles.workerTrade}>
                 {workerProfile?.service_area || 'Barangay Tinago, Cebu City'}
+                {ratingSummary.averageRating !== null
+                  ? ` • ★ ${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
+                  : ''}
               </Text>
             </View>
           </View>
@@ -418,6 +481,39 @@ export default function WorkerDashboardScreen() {
           )}
         </View>
       </ScrollView>
+      <NotificationCenterSheet
+        visible={notifSheetVisible}
+        onClose={() => setNotifSheetVisible(false)}
+        notifications={notifications}
+        onMarkAllRead={() => {
+          if (!user?.id) return;
+          setNotifications((prev) =>
+            prev.map((n) => ({ ...n, read_at: n.read_at || new Date().toISOString() }))
+          );
+          void markAllNotificationsRead(user.id);
+        }}
+        onPressNotification={(item) => {
+          setNotifSheetVisible(false);
+          if (!item.read_at) {
+            setNotifications((prev) =>
+              prev.map((n) =>
+                n.id === item.id ? { ...n, read_at: new Date().toISOString() } : n
+              )
+            );
+            void markNotificationRead(item.id);
+          }
+          if (item.type === 'verification_update') {
+            router.push('/(worker)/documents');
+          } else if (item.request_id) {
+            router.push({
+              pathname: '/(worker)/request-details',
+              params: { requestId: item.request_id },
+            });
+          } else {
+            router.push('/(worker)/requests');
+          }
+        }}
+      />
       <ToastBanner
         message={toastMessage}
         tone="success"
@@ -778,5 +874,38 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
     marginTop: 2,
+  },
+  heroTopRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  heroBellBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  heroBellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: Colors.heroDark,
+  },
+  heroBellBadgeText: {
+    fontSize: 9,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
   },
 });

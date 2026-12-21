@@ -6,19 +6,34 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import { Button, ErrorMessage, LoadingIndicator } from '@/components';
-import { getCategoryIconName, getVerifiedWorkerById } from '@/services';
-import { WorkerDiscoveryProfile } from '@/types';
+import {
+  calculateDistanceKm,
+  formatDistanceLabel,
+  getCategoryIconName,
+  getReviewsForWorker,
+  getVerifiedWorkerById,
+  resolveFallbackTinagoCoords,
+  TINAGO_CENTER,
+} from '@/services';
+import { WorkerDiscoveryProfile, WorkerRatingSummary, WorkerReview } from '@/types';
 
 type ReviewFilter = 'all' | 'highest' | 'written';
 
 export default function SeekerPublicWorkerProfileScreen() {
   const router = useRouter();
-  const { workerId, categoryId } = useLocalSearchParams<{
+  const { workerId, categoryId, imagePath, aiSummary } = useLocalSearchParams<{
     workerId?: string;
     categoryId?: string;
+    imagePath?: string;
+    aiSummary?: string;
   }>();
 
   const [worker, setWorker] = useState<WorkerDiscoveryProfile | null>(null);
+  const [reviews, setReviews] = useState<WorkerReview[]>([]);
+  const [ratingSummary, setRatingSummary] = useState<WorkerRatingSummary>({
+    averageRating: null,
+    reviewCount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
@@ -33,13 +48,20 @@ export default function SeekerPublicWorkerProfileScreen() {
     setLoading(true);
     setError(null);
     try {
-      const { data, error: fetchErr } = await getVerifiedWorkerById(workerId);
-      if (fetchErr) {
-        setError(fetchErr.message);
-      } else if (!data) {
+      const [workerRes, revRes] = await Promise.all([
+        getVerifiedWorkerById(workerId),
+        getReviewsForWorker(workerId),
+      ]);
+      if (workerRes.error) {
+        setError(workerRes.error.message);
+      } else if (!workerRes.data) {
         setError('This worker profile was not found or is no longer verified.');
       } else {
-        setWorker(data);
+        setWorker(workerRes.data);
+      }
+      if (!revRes.error) {
+        setReviews(revRes.data);
+        setRatingSummary(revRes.summary);
       }
     } finally {
       setLoading(false);
@@ -68,6 +90,19 @@ export default function SeekerPublicWorkerProfileScreen() {
       ?.map((s) => s.category?.name)
       .filter(Boolean)
       .join(' & ') || 'Skilled Trades';
+
+  const distanceText = worker
+    ? formatDistanceLabel(
+        calculateDistanceKm(TINAGO_CENTER, resolveFallbackTinagoCoords(worker.service_area))
+      )
+    : null;
+
+  const filteredReviews =
+    reviewFilter === 'highest'
+      ? [...reviews].sort((a, b) => b.rating - a.rating)
+      : reviewFilter === 'written'
+        ? reviews.filter((r) => Boolean(r.comment && r.comment.trim()))
+        : reviews;
 
   return (
     <View style={styles.screen}>
@@ -133,16 +168,25 @@ export default function SeekerPublicWorkerProfileScreen() {
 
               <Text style={styles.workerSubtitle}>
                 {primaryServices} • {worker.service_area || 'Barangay Tinago, Cebu'}
+                {distanceText ? ` • ${distanceText}` : ''}
               </Text>
 
               {/* 3-Column Stats Card (Rating | Status | Experience) */}
               <View style={styles.statsCard}>
                 <View style={styles.statCol}>
                   <View style={styles.statValueRow}>
-                    <Text style={styles.statValue}>New</Text>
+                    <Text style={styles.statValue}>
+                      {ratingSummary.averageRating !== null
+                        ? ratingSummary.averageRating.toFixed(1)
+                        : 'New'}
+                    </Text>
                     <Ionicons name="star" size={14} color={Colors.warning} />
                   </View>
-                  <Text style={styles.statLabel}>Rating</Text>
+                  <Text style={styles.statLabel}>
+                    {ratingSummary.reviewCount > 0
+                      ? `Rating (${ratingSummary.reviewCount})`
+                      : 'Rating'}
+                  </Text>
                 </View>
 
                 <View style={styles.statDivider} />
@@ -203,7 +247,7 @@ export default function SeekerPublicWorkerProfileScreen() {
                 <View style={styles.filterPillsRow}>
                   {(
                     [
-                      { key: 'all', label: 'All (0)' },
+                      { key: 'all', label: `All (${reviews.length})` },
                       { key: 'highest', label: 'Highest rating' },
                       { key: 'written', label: 'Written reviews' },
                     ] as const
@@ -231,18 +275,51 @@ export default function SeekerPublicWorkerProfileScreen() {
                   })}
                 </View>
 
-                <View style={styles.reviewEmptyCard}>
-                  <View style={styles.reviewEmptyStars}>
-                    {[0, 1, 2, 3, 4].map((idx) => (
-                      <Ionicons key={idx} name="star-outline" size={16} color={Colors.warning} />
+                {filteredReviews.length === 0 ? (
+                  <View style={styles.reviewEmptyCard}>
+                    <View style={styles.reviewEmptyStars}>
+                      {[0, 1, 2, 3, 4].map((idx) => (
+                        <Ionicons key={idx} name="star-outline" size={16} color={Colors.warning} />
+                      ))}
+                    </View>
+                    <Text style={styles.reviewEmptyTitle}>
+                      {reviews.length === 0 ? 'No Resident Reviews Yet' : 'No Matching Reviews'}
+                    </Text>
+                    <Text style={styles.reviewEmptyBody}>
+                      Verified Barangay Tinago ratings and written feedback will appear here once
+                      residents rate completed jobs.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.reviewsList}>
+                    {filteredReviews.map((rev) => (
+                      <View key={rev.id} style={styles.reviewCard}>
+                        <View style={styles.reviewCardTop}>
+                          <Text style={styles.reviewerName}>
+                            {rev.reviewer_name || 'Barangay Tinago Resident'}
+                          </Text>
+                          <View style={styles.reviewStarsRow}>
+                            {Array.from({ length: rev.rating }).map((_, idx) => (
+                              <Ionicons key={idx} name="star" size={12} color={Colors.warning} />
+                            ))}
+                          </View>
+                        </View>
+                        {rev.tags && rev.tags.length > 0 ? (
+                          <View style={styles.reviewTagsRow}>
+                            {rev.tags.map((tag) => (
+                              <View key={tag} style={styles.reviewTagPill}>
+                                <Text style={styles.reviewTagText}>{tag}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+                        {rev.comment ? (
+                          <Text style={styles.reviewComment}>&ldquo;{rev.comment}&rdquo;</Text>
+                        ) : null}
+                      </View>
                     ))}
                   </View>
-                  <Text style={styles.reviewEmptyTitle}>No Resident Reviews Yet</Text>
-                  <Text style={styles.reviewEmptyBody}>
-                    Verified Barangay Tinago ratings and written feedback will appear here once
-                    residents rate completed jobs.
-                  </Text>
-                </View>
+                )}
               </View>
             </View>
           </ScrollView>
@@ -267,6 +344,8 @@ export default function SeekerPublicWorkerProfileScreen() {
                     params: {
                       workerId: worker.worker_id,
                       categoryId: categoryId || undefined,
+                      imagePath: imagePath || undefined,
+                      aiSummary: aiSummary || undefined,
                     },
                   })
                 }
@@ -495,6 +574,52 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     textAlign: 'center',
+    lineHeight: 18,
+  },
+  reviewsList: {
+    gap: Spacing.sm,
+  },
+  reviewCard: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.xl,
+    padding: Spacing.md,
+    gap: 6,
+  },
+  reviewCardTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  reviewerName: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  reviewStarsRow: {
+    flexDirection: 'row',
+    gap: 2,
+  },
+  reviewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  reviewTagPill: {
+    backgroundColor: Colors.accentLight,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+  },
+  reviewTagText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
+  reviewComment: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
     lineHeight: 18,
   },
   stickyFooter: {

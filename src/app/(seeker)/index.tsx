@@ -21,16 +21,22 @@ import {
   ConfirmBottomSheet,
   EmptyState,
   ErrorMessage,
+  NotificationCenterSheet,
   SkeletonBox,
   StatusBadge,
 } from '@/components';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   getServiceCategories,
   getCategoryIconName,
   getSeekerServiceRequests,
+  getUserNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
   SERVICE_REQUEST_STATUS_LABELS,
+  subscribeToUserNotifications,
 } from '@/services';
-import { ServiceCategory, ServiceRequest } from '@/types';
+import { AppNotification, ServiceCategory, ServiceRequest } from '@/types';
 
 const getCategoryTint = (name: string): { bg: string; fg: string } => {
   const lower = name.toLowerCase();
@@ -48,14 +54,38 @@ const getCategoryTint = (name: string): { bg: string; fg: string } => {
 
 export default function SeekerHomeScreen() {
   const router = useRouter();
+  const { user } = useAuth();
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loadingCategories, setLoadingCategories] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const [activeRequests, setActiveRequests] = useState<ServiceRequest[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [helpdeskModalVisible, setHelpdeskModalVisible] = useState<boolean>(false);
   const [notifSheetVisible, setNotifSheetVisible] = useState<boolean>(false);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user?.id) return;
+    const { data } = await getUserNotifications(user.id);
+    setNotifications(data);
+  }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const timer = setTimeout(() => {
+      void loadNotifications();
+    }, 0);
+    const unsub = subscribeToUserNotifications(user.id, () => {
+      void loadNotifications();
+    });
+    return () => {
+      clearTimeout(timer);
+      unsub();
+    };
+  }, [user, loadNotifications]);
+
+  const unreadNotifCount = notifications.filter((n) => !n.read_at).length;
 
   const loadActiveRequests = useCallback(async () => {
     const { data } = await getSeekerServiceRequests();
@@ -145,11 +175,20 @@ export default function SeekerHomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open notifications"
-            onPress={() => setNotifSheetVisible(true)}
+            onPress={() => {
+              void loadNotifications();
+              setNotifSheetVisible(true);
+            }}
             style={({ pressed }) => [styles.bellButton, pressed && styles.pillPressed]}
           >
             <Ionicons name="notifications-outline" size={20} color={Colors.textPrimary} />
-            {activeRequests.length > 0 ? <View style={styles.bellDot} /> : null}
+            {unreadNotifCount > 0 ? (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </Text>
+              </View>
+            ) : null}
           </Pressable>
         </View>
 
@@ -415,60 +454,38 @@ export default function SeekerHomeScreen() {
         </View>
       </ConfirmBottomSheet>
 
-      {/* Notification Bell Bottom Sheet */}
-      <ConfirmBottomSheet
+      {/* Persistent In-App Notification Center Sheet */}
+      <NotificationCenterSheet
         visible={notifSheetVisible}
         onClose={() => setNotifSheetVisible(false)}
-        title="Notifications & Updates"
-        subtitle="Live status updates for your Barangay Tinago service requests"
-        iconName="notifications"
-        iconTone="accent"
-        confirmLabel="Open Requests"
-        onConfirm={() => {
-          setNotifSheetVisible(false);
-          router.push('/(seeker)/requests');
+        notifications={notifications}
+        onMarkAllRead={() => {
+          if (!user?.id) return;
+          setNotifications((prev) =>
+            prev.map((n) => ({ ...n, read_at: n.read_at || new Date().toISOString() }))
+          );
+          void markAllNotificationsRead(user.id);
         }}
-        cancelLabel="Close"
-      >
-        {activeRequests.length > 0 ? (
-          <View style={styles.notifList}>
-            {activeRequests.slice(0, 3).map((req) => (
-              <Pressable
-                key={req.id}
-                onPress={() => {
-                  setNotifSheetVisible(false);
-                  router.push({
-                    pathname: '/(seeker)/request-details',
-                    params: { requestId: req.id },
-                  });
-                }}
-                style={styles.notifItem}
-              >
-                <View style={styles.notifIconWrap}>
-                  <Ionicons name="construct-outline" size={16} color={Colors.accent} />
-                </View>
-                <View style={styles.notifTextWrap}>
-                  <Text style={styles.notifItemTitle} numberOfLines={1}>
-                    {req.category?.name || 'Service Request'} •{' '}
-                    {SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
-                  </Text>
-                  <Text style={styles.notifItemSub} numberOfLines={1}>
-                    {req.service_address}, Barangay Tinago
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
-              </Pressable>
-            ))}
-          </View>
-        ) : (
-          <View style={styles.sheetInfoCard}>
-            <Text style={styles.sheetInfoText}>
-              You are all caught up! When a verified worker accepts or updates your request, you
-              will see live updates here.
-            </Text>
-          </View>
-        )}
-      </ConfirmBottomSheet>
+        onPressNotification={(item) => {
+          setNotifSheetVisible(false);
+          if (!item.read_at) {
+            setNotifications((prev) =>
+              prev.map((n) =>
+                n.id === item.id ? { ...n, read_at: new Date().toISOString() } : n
+              )
+            );
+            void markNotificationRead(item.id);
+          }
+          if (item.request_id) {
+            router.push({
+              pathname: '/(seeker)/request-details',
+              params: { requestId: item.request_id },
+            });
+          } else {
+            router.push('/(seeker)/requests');
+          }
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -510,6 +527,25 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
     borderWidth: 1.5,
     borderColor: Colors.surface,
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
+    backgroundColor: Colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+    borderWidth: 1.5,
+    borderColor: Colors.surface,
+  },
+  bellBadgeText: {
+    fontSize: 9,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
   },
   quickTrackPill: {
     flexDirection: 'row',

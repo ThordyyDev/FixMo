@@ -4,6 +4,27 @@
 
 ---
 
+## 2026-12-21 (Part 2) — Draft v5 UI/UX Upgrade, Ratings & Reviews, GPS / Service Mode & Live Tracking, and In-App Notifications Center
+
+### Features / Work Completed
+- **Draft v5 UI/UX & Motion Upgrade:**
+  - Installed `expo-haptics` via `npx expo install expo-haptics`; added `ConfirmBottomSheet`, `ToastBanner`, and spring press scale + haptics to `Button.tsx`.
+  - Built dedicated full-screen Public Worker Profile (`src/app/(seeker)/worker-profile.tsx`), upgraded Find a Worker (`search.tsx`) with cobalt `List | Map` toggle, grouped Request Service (`request.tsx`) into white cards with sticky bottom CTA, and removed trailing arrow characters from CTA buttons.
+- **Ratings & Reviews System:**
+  - Created `public.reviews` table + completed-job seeker RLS in `supabase/migrations/20261221160000_reviews_gps_service_mode_and_notifications.sql`.
+  - Built `src/services/reviews.ts` and `src/components/RatingPromptCard.tsx` (1–5★ + dynamic Grab-style tags + optional comment) wired to `(seeker)/request-details.tsx` and `(seeker)/requests.tsx` (`Rate Service ★` fallback pill).
+  - Displayed live average ratings and reviews on `(seeker)/search.tsx`, `(seeker)/worker-profile.tsx`, and `(worker)/index.tsx`.
+- **GPS, Distance, Service Mode & Live Tracking:**
+  - Installed `expo-location` via `npx expo install expo-location`; added `service_mode` (`home_service` | `visit_technician`), seeker pin coordinates, and live worker GPS columns to `public.service_requests` (added to `supabase_realtime`).
+  - Built `src/services/location.ts` (Haversine distance, ETA estimation, live GPS helper, Tinago Purok 1–4 pins).
+  - Upgraded `(seeker)/request.tsx` with `Home Service` / `Visit Technician` toggle, compact Attach Photo inside Problem Description, and Pin Location + **Use My Current Location (GPS)** sheet.
+  - Added distance badges on `(seeker)/search.tsx` & `(seeker)/worker-profile.tsx`, **Track Live** button on `(seeker)/requests.tsx`, Live GPS Tracking card on `(seeker)/request-details.tsx`, and automatic live worker GPS updates while `on_the_way` in `(worker)/request-details.tsx`.
+- **In-App Notifications Center:**
+  - Created `public.notifications` table + 4 automatic `SECURITY DEFINER` triggers (new request, status change, new review, worker verification update) + Realtime publication.
+  - Built `src/services/notifications.ts` and `src/components/NotificationCenterSheet.tsx` (`All` | `Unread`, `Mark all read`, deep-linking), wired to live Bell icons with red unread badges on both `(seeker)/index.tsx` and `(worker)/index.tsx`.
+
+---
+
 ## 2026-12-21 — Worker 4-Document Upload, Upgraded PC Admin Dashboard & Real-Time Messaging
 
 ### Features / Work Completed

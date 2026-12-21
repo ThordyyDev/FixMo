@@ -36,6 +36,7 @@ import {
 } from '@/services/serviceRequests';
 import { getWorkersByIds } from '@/services/workerDiscovery';
 import { isRequestChatVisible } from '@/services/messages';
+import { getReviewedRequestIdsForSeeker } from '@/services/reviews';
 import {
   ServiceRequest,
   ServiceRequestStatus,
@@ -92,6 +93,7 @@ export default function SeekerRequestsScreen() {
 
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [workersMap, setWorkersMap] = useState<Record<string, WorkerDiscoveryProfile>>({});
+  const [reviewedMap, setReviewedMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +125,13 @@ export default function SeekerRequestsScreen() {
 
       setRequests(data);
 
+      if (user?.id) {
+        const revMap = await getReviewedRequestIdsForSeeker(user.id);
+        if (isMountedRef.current) {
+          setReviewedMap(revMap);
+        }
+      }
+
       // Collect unique worker IDs to batch fetch public profiles
       const workerIds = Array.from(new Set(data.map((r) => r.worker_id).filter(Boolean)));
       if (workerIds.length > 0) {
@@ -142,7 +151,7 @@ export default function SeekerRequestsScreen() {
         setRefreshing(false);
       }
     }
-  }, []);
+  }, [user]);
 
   // Reload data whenever screen comes into focus
   useFocusEffect(
@@ -390,29 +399,72 @@ export default function SeekerRequestsScreen() {
 
                   <View style={styles.cardDivider} />
 
-                  {/* Card Actions */}
+                  {/* Card Actions (No Duplicate Buttons) */}
                   <View style={styles.cardActions}>
                     {req.status === 'pending' ? (
+                      <>
+                        <Button
+                          title="Cancel"
+                          variant="outline"
+                          size="sm"
+                          disabled={cancellingId === req.id}
+                          onPress={() => {
+                            setActionError(null);
+                            setCancelTarget(req);
+                          }}
+                          textStyle={{ color: Colors.error }}
+                          style={[styles.halfAction, { borderColor: Colors.errorBorder }]}
+                        />
+                        <Button
+                          title="View Details"
+                          variant="secondary"
+                          size="sm"
+                          onPress={() => handleDetailsPress(req.id)}
+                          style={styles.halfAction}
+                        />
+                      </>
+                    ) : req.status === 'on_the_way' ? (
                       <Button
-                        title="Cancel"
-                        variant="outline"
+                        title="Track Live"
+                        variant="primary"
                         size="sm"
-                        disabled={cancellingId === req.id}
-                        onPress={() => {
-                          setActionError(null);
-                          setCancelTarget(req);
-                        }}
-                        textStyle={{ color: Colors.error }}
-                        style={[styles.halfAction, { borderColor: Colors.errorBorder }]}
+                        onPress={() => handleDetailsPress(req.id)}
+                        leftIcon={<Ionicons name="locate-outline" size={14} color={Colors.textInverse} />}
+                        style={styles.fullAction}
                       />
-                    ) : null}
-                    <Button
-                      title="View Details"
-                      variant="secondary"
-                      size="sm"
-                      onPress={() => handleDetailsPress(req.id)}
-                      style={req.status === 'pending' ? styles.halfAction : styles.fullAction}
-                    />
+                    ) : req.status === 'completed' ? (
+                      reviewedMap[req.id] ? (
+                        <>
+                          <View style={styles.ratedPill}>
+                            <Ionicons name="star" size={13} color={Colors.warning} />
+                            <Text style={styles.ratedPillText}>Rated {reviewedMap[req.id]}★</Text>
+                          </View>
+                          <Button
+                            title="View Details"
+                            variant="secondary"
+                            size="sm"
+                            onPress={() => handleDetailsPress(req.id)}
+                            style={styles.halfAction}
+                          />
+                        </>
+                      ) : (
+                        <Button
+                          title="Rate Service ★"
+                          variant="primary"
+                          size="sm"
+                          onPress={() => handleDetailsPress(req.id)}
+                          style={styles.fullAction}
+                        />
+                      )
+                    ) : (
+                      <Button
+                        title="View Details"
+                        variant="secondary"
+                        size="sm"
+                        onPress={() => handleDetailsPress(req.id)}
+                        style={styles.fullAction}
+                      />
+                    )}
                   </View>
                 </View>
               );
@@ -706,5 +758,22 @@ const styles = StyleSheet.create({
   },
   modalRowBtn: {
     flex: 1,
+  },
+  ratedPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: BorderRadius.lg,
+    minHeight: 38,
+  },
+  ratedPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warningDark,
   },
 });

@@ -131,6 +131,7 @@ export default function SeekerLayout() {
   return (
     <View style={styles.layoutRoot}>
       <Tabs
+        backBehavior="history"
         tabBar={(props) => (
           <FloatingSeekerTabBar {...props} unreadMessagesCount={unreadCount} />
         )}

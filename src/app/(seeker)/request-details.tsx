@@ -27,6 +27,10 @@ import {
   Card,
   LoadingIndicator,
   ErrorMessage,
+  RatingPromptCard,
+  RouteMetrics,
+  TinagoMapView,
+  ToastBanner,
 } from '@/components';
 import {
   getServiceRequestById,
@@ -35,11 +39,20 @@ import {
 } from '@/services/serviceRequests';
 import { getVerifiedWorkerById } from '@/services/workerDiscovery';
 import { isRequestChatVisible } from '@/services/messages';
+import { getReviewForRequest } from '@/services/reviews';
+import {
+  calculateDistanceKm,
+  estimateArrivalMinutes,
+  formatDistanceLabel,
+  resolveFallbackTinagoCoords,
+  subscribeToRequestUpdates,
+} from '@/services/location';
 import { resolveDiagnosticImageUri } from '@/utils';
 import {
   ServiceRequest,
   ServiceRequestStatus,
   WorkerDiscoveryProfile,
+  WorkerReview,
 } from '@/types';
 
 /**
@@ -158,6 +171,9 @@ export default function SeekerRequestDetailsScreen() {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [isMessageModalVisible, setIsMessageModalVisible] = useState(false);
+  const [existingReview, setExistingReview] = useState<WorkerReview | null>(null);
+  const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const fetchDetails = useCallback(async () => {
     if (!requestId || typeof requestId !== 'string') {
@@ -193,6 +209,11 @@ export default function SeekerRequestDetailsScreen() {
           setWorkerInfo(workerData);
         }
       }
+
+      if (data.status === 'completed') {
+        const { data: rev } = await getReviewForRequest(data.id);
+        setExistingReview(rev);
+      }
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : 'Failed to load request details.';
@@ -210,6 +231,32 @@ export default function SeekerRequestDetailsScreen() {
       clearTimeout(timer);
     };
   }, [fetchDetails]);
+
+  // Subscribe to live worker GPS & status updates for this request
+  useEffect(() => {
+    if (!requestId || typeof requestId !== 'string') return;
+    return subscribeToRequestUpdates(requestId, (partial) => {
+      setRequest((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          status: (partial.status as ServiceRequestStatus) || prev.status,
+          worker_latitude:
+            partial.worker_latitude !== undefined
+              ? partial.worker_latitude
+              : prev.worker_latitude,
+          worker_longitude:
+            partial.worker_longitude !== undefined
+              ? partial.worker_longitude
+              : prev.worker_longitude,
+          worker_location_updated_at:
+            partial.worker_location_updated_at !== undefined
+              ? partial.worker_location_updated_at
+              : prev.worker_location_updated_at,
+        };
+      });
+    });
+  }, [requestId]);
 
   const handleConfirmCancel = async () => {
     if (!request || cancelling) return;
@@ -292,6 +339,132 @@ export default function SeekerRequestDetailsScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.content}
         >
+          {/* Live GPS Tracking Map (On the Way) OR Pinned Service Location Map (Pending -> In Service) */}
+          {!isTerminated && request.status !== 'completed' ? (() => {
+            const destCoords =
+              request.service_latitude && request.service_longitude
+                ? { latitude: request.service_latitude, longitude: request.service_longitude }
+                : resolveFallbackTinagoCoords(request.service_address);
+            const isEnRoute = request.status === 'on_the_way';
+
+            if (!isEnRoute) {
+              return (
+                <View style={styles.liveTrackCard}>
+                  <View style={styles.liveTrackMapHeader}>
+                    <View style={styles.liveTrackTopRow}>
+                      <View style={styles.liveTrackBadge}>
+                        <Ionicons name="location" size={12} color={Colors.accent} />
+                        <Text style={styles.liveTrackBadgeText}>
+                          {request.service_mode === 'visit_technician'
+                            ? 'TECHNICIAN WORKSHOP LOCATION'
+                            : 'PINNED SERVICE LOCATION'}
+                        </Text>
+                      </View>
+                      <StatusBadge
+                        label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+                        status={getBadgeVariant(request.status)}
+                        size="sm"
+                      />
+                    </View>
+
+                    <TinagoMapView
+                      mode="directory"
+                      height={190}
+                      selectedCoords={destCoords}
+                      directoryPins={[
+                        {
+                          id: request.id,
+                          label:
+                            request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Pin',
+                          available: true,
+                          latitude: destCoords.latitude,
+                          longitude: destCoords.longitude,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            }
+
+            const workerCoords =
+              request.worker_latitude && request.worker_longitude
+                ? { latitude: request.worker_latitude, longitude: request.worker_longitude }
+                : resolveFallbackTinagoCoords(workerInfo?.service_area);
+            const distKm = routeMetrics
+              ? routeMetrics.distanceMeters / 1000
+              : calculateDistanceKm(workerCoords, destCoords);
+            const etaMins = routeMetrics
+              ? Math.max(1, Math.round(routeMetrics.durationSeconds / 60))
+              : estimateArrivalMinutes(distKm);
+            const hasLiveGps = Boolean(request.worker_latitude && request.worker_longitude);
+
+            return (
+              <View style={styles.liveTrackCard}>
+                <View style={styles.liveTrackMapHeader}>
+                  <View style={styles.liveTrackTopRow}>
+                    <View style={styles.liveTrackBadge}>
+                      <View style={styles.liveTrackGreenDot} />
+                      <Text style={styles.liveTrackBadgeText}>
+                        {hasLiveGps ? 'LIVE GPS TRACKING' : 'EN ROUTE IN TINAGO'}
+                      </Text>
+                    </View>
+                    <View style={styles.liveTrackEtaPill}>
+                      <Text style={styles.liveTrackEtaText}>
+                        ~{etaMins} min{etaMins === 1 ? '' : 's'} • {formatDistanceLabel(distKm)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <TinagoMapView
+                    mode="tracking"
+                    height={210}
+                    selectedCoords={destCoords}
+                    workerCoords={workerCoords}
+                    workerLabel={workerDisplayName}
+                    destinationLabel={
+                      request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Home'
+                    }
+                    onRouteCalculated={setRouteMetrics}
+                  />
+                </View>
+
+                <View style={styles.liveTrackFooter}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.liveTrackFooterTitle}>
+                      {workerDisplayName} is on the way
+                    </Text>
+                    <Text style={styles.liveTrackFooterSub}>
+                      {request.service_mode === 'visit_technician'
+                        ? 'Visit Technician mode'
+                        : 'Home Service • Live tracking stops on arrival'}
+                    </Text>
+                  </View>
+                  <Button
+                    title="Message"
+                    variant="primary"
+                    size="sm"
+                    onPress={handleMessagePress}
+                  />
+                </View>
+              </View>
+            );
+          })() : null}
+
+          {/* Post-Job 1-5 Star Rating Prompt once Completed */}
+          {request.status === 'completed' ? (
+            <RatingPromptCard
+              requestId={request.id}
+              workerId={request.worker_id}
+              workerName={workerDisplayName}
+              existingReview={existingReview}
+              onSubmitted={(rev) => {
+                setExistingReview(rev);
+                setToastMessage(`Submitted ${rev.rating}★ review for ${workerDisplayName}`);
+              }}
+            />
+          ) : null}
+
           {/* Status Progression Stepper */}
           <Card style={styles.stepperCard}>
             <Text style={styles.stepperSectionTitle}>Service Progress</Text>
@@ -626,6 +799,11 @@ export default function SeekerRequestDetailsScreen() {
           </View>
         </View>
       </Modal>
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -960,5 +1138,122 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 320,
     backgroundColor: '#000000',
+  },
+  liveTrackCard: {
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.xl,
+    overflow: 'hidden',
+    ...Shadows.card,
+  },
+  liveTrackMapHeader: {
+    backgroundColor: '#EBF2FE',
+    padding: Spacing.md,
+    gap: Spacing.md,
+  },
+  liveTrackTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
+  liveTrackBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  liveTrackGreenDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: Colors.success,
+  },
+  liveTrackBadgeText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    letterSpacing: 0.3,
+  },
+  liveTrackEtaPill: {
+    backgroundColor: Colors.heroDark,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  liveTrackEtaText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  liveTrackRouteVisual: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  livePinGroup: {
+    alignItems: 'center',
+    gap: 4,
+    maxWidth: 100,
+  },
+  liveWorkerPin: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.surface,
+    ...Shadows.subtle,
+  },
+  liveHomePin: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: Colors.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.surface,
+    ...Shadows.subtle,
+  },
+  livePinLabel: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  liveRouteDashedLine: {
+    flex: 1,
+    height: 2,
+    borderStyle: 'dashed',
+    borderWidth: 1.5,
+    borderColor: Colors.accent,
+    marginBottom: 18,
+  },
+  liveTrackFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    backgroundColor: Colors.surface,
+  },
+  liveTrackFooterTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  liveTrackFooterSub: {
+    fontSize: 11,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
 });

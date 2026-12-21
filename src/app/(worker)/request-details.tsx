@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -29,6 +29,7 @@ import {
   ConfirmBottomSheet,
   LoadingIndicator,
   ErrorMessage,
+  TinagoMapView,
   ToastBanner,
 } from '@/components';
 import {
@@ -38,6 +39,12 @@ import {
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { isRequestChatVisible } from '@/services/messages';
+import {
+  Coordinates,
+  requestCurrentCoordinates,
+  resolveFallbackTinagoCoords,
+  updateWorkerLiveLocation,
+} from '@/services/location';
 import { resolveDiagnosticImageUri } from '@/utils';
 import { ServiceRequest, ServiceRequestStatus } from '@/types';
 
@@ -137,6 +144,7 @@ export default function WorkerRequestDetailsScreen() {
   const [updating, setUpdating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [workerLiveCoords, setWorkerLiveCoords] = useState<Coordinates | null>(null);
   const [isDiagnosticSheetVisible, setIsDiagnosticSheetVisible] = useState(false);
   const [isPhotoModalVisible, setIsPhotoModalVisible] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
@@ -193,6 +201,26 @@ export default function WorkerRequestDetailsScreen() {
       };
     }, [fetchDetails])
   );
+
+  // Share live GPS pin automatically every 6 seconds while worker is 'on_the_way'
+  useEffect(() => {
+    if (!request || request.status !== 'on_the_way') return;
+
+    const pushLocation = async () => {
+      const { coords } = await requestCurrentCoordinates();
+      if (coords) {
+        setWorkerLiveCoords(coords);
+        void updateWorkerLiveLocation(request.id, coords);
+      }
+    };
+
+    void pushLocation();
+    const interval = setInterval(() => {
+      void pushLocation();
+    }, 6000);
+
+    return () => clearInterval(interval);
+  }, [request]);
 
   const applyTransition = async (nextStatus: ServiceRequestStatus) => {
     if (!request || updating) return;
@@ -353,6 +381,80 @@ export default function WorkerRequestDetailsScreen() {
                 </View>
               )}
             </Card>
+
+            {/* Seeker Pinned Location Map (Always visible on Pending -> In Service; live OSRM route while On the Way) */}
+            {!isTerminated && request.status !== 'completed' ? (() => {
+              const clientPin =
+                request.service_latitude && request.service_longitude
+                  ? {
+                      latitude: request.service_latitude,
+                      longitude: request.service_longitude,
+                    }
+                  : resolveFallbackTinagoCoords(request.service_address);
+              const isEnRoute = request.status === 'on_the_way';
+
+              return (
+                <Card style={styles.sectionCard}>
+                  <View style={styles.mapHeaderRow}>
+                    <View style={styles.sectionHeader}>
+                      <Ionicons
+                        name={isEnRoute ? 'navigate' : 'location'}
+                        size={18}
+                        color={Colors.accent}
+                      />
+                      <Text style={styles.sectionTitle}>
+                        {isEnRoute ? 'Live Route to Client' : 'Client Pinned Location'}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => {
+                        const url = `https://www.google.com/maps/dir/?api=1&destination=${clientPin.latitude},${clientPin.longitude}`;
+                        void Linking.openURL(url).catch(() => {});
+                      }}
+                      style={styles.directionsPill}
+                    >
+                      <Ionicons name="navigate-outline" size={13} color={Colors.accent} />
+                      <Text style={styles.directionsPillText}>Directions</Text>
+                    </Pressable>
+                  </View>
+
+                  {isEnRoute ? (
+                    <TinagoMapView
+                      mode="tracking"
+                      height={210}
+                      selectedCoords={clientPin}
+                      workerCoords={
+                        workerLiveCoords ||
+                        (request.worker_latitude && request.worker_longitude
+                          ? {
+                              latitude: request.worker_latitude,
+                              longitude: request.worker_longitude,
+                            }
+                          : null)
+                      }
+                      workerLabel="You"
+                      destinationLabel={clientName}
+                    />
+                  ) : (
+                    <TinagoMapView
+                      mode="directory"
+                      height={190}
+                      selectedCoords={clientPin}
+                      directoryPins={[
+                        {
+                          id: request.id,
+                          label: clientName,
+                          available: true,
+                          latitude: clientPin.latitude,
+                          longitude: clientPin.longitude,
+                        },
+                      ]}
+                    />
+                  )}
+                </Card>
+              );
+            })() : null}
 
             {/* Unified Client, Issue & Schedule Card (Draft v4) */}
             <View style={styles.unifiedCard}>
@@ -1051,5 +1153,27 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.accent,
     fontWeight: Typography.weights.medium,
+  },
+  mapHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.xs,
+  },
+  directionsPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  directionsPillText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
   },
 });

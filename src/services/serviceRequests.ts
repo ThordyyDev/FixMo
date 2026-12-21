@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import {
+  ServiceMode,
   ServiceRequest,
   ServiceRequestStatus,
   ServiceRequestFilter,
@@ -20,6 +21,12 @@ const SERVICE_REQUEST_SELECT_QUERY = `
   description,
   image_path,
   service_address,
+  service_mode,
+  service_latitude,
+  service_longitude,
+  worker_latitude,
+  worker_longitude,
+  worker_location_updated_at,
   preferred_schedule,
   status,
   created_at,
@@ -67,6 +74,12 @@ interface ServiceRequestRow {
   description: string;
   image_path: string | null;
   service_address: string;
+  service_mode?: string | null;
+  service_latitude?: number | null;
+  service_longitude?: number | null;
+  worker_latitude?: number | null;
+  worker_longitude?: number | null;
+  worker_location_updated_at?: string | null;
   preferred_schedule: string | null;
   status: string;
   created_at: string;
@@ -88,6 +101,14 @@ const mapServiceRequestRow = (row: ServiceRequestRow): ServiceRequest => {
     description: row.description,
     image_path: row.image_path ?? null,
     service_address: row.service_address,
+    service_mode: (row.service_mode === 'visit_technician'
+      ? 'visit_technician'
+      : 'home_service') as ServiceMode,
+    service_latitude: row.service_latitude ?? null,
+    service_longitude: row.service_longitude ?? null,
+    worker_latitude: row.worker_latitude ?? null,
+    worker_longitude: row.worker_longitude ?? null,
+    worker_location_updated_at: row.worker_location_updated_at ?? null,
     preferred_schedule: row.preferred_schedule ?? null,
     status: row.status as ServiceRequestStatus,
     created_at: row.created_at,
@@ -439,6 +460,9 @@ export const createServiceRequest = async (
       category_id: input.categoryId.trim(),
       description: input.description.trim(),
       service_address: input.serviceAddress.trim(),
+      service_mode: input.serviceMode || 'home_service',
+      service_latitude: input.serviceLatitude ?? null,
+      service_longitude: input.serviceLongitude ?? null,
       image_path: input.imagePath && input.imagePath.trim() ? input.imagePath.trim() : null,
       preferred_schedule: input.preferredSchedule && input.preferredSchedule.trim()
         ? input.preferredSchedule.trim()

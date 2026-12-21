@@ -1,0 +1,428 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { BorderRadius, Colors } from '@/constants/theme';
+import { Coordinates, TINAGO_CENTER } from '@/services/location';
+
+export interface RouteMetrics {
+  distanceMeters: number;
+  durationSeconds: number;
+}
+
+export interface DirectoryMapPin {
+  id: string;
+  label: string;
+  available: boolean;
+  latitude: number;
+  longitude: number;
+}
+
+export interface TinagoMapViewProps {
+  mode: 'picker' | 'tracking' | 'directory';
+  height?: number;
+  selectedCoords?: Coordinates | null;
+  workerCoords?: Coordinates | null;
+  workerLabel?: string;
+  destinationLabel?: string;
+  directoryPins?: DirectoryMapPin[];
+  onSelectCoordinates?: (coords: Coordinates) => void;
+  onRouteCalculated?: (metrics: RouteMetrics) => void;
+  onSelectDirectoryPin?: (workerId: string) => void;
+}
+
+/**
+ * 100% Free, Android/iOS Expo Go & Web Reliable Interactive Street Map:
+ * - Leaflet (no WebGL/Worker restrictions in Android WebView!)
+ * - Carto Voyager clean Move It / Grab-style street tiles (free, no API key)
+ * - OSRM road-snapped glowing blue guide trail following real Barangay Tinago streets
+ * - Smooth live worker GPS updates via JS bridge without reloading the map
+ */
+export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
+  mode,
+  height = 240,
+  selectedCoords,
+  workerCoords,
+  workerLabel = 'Worker',
+  destinationLabel = 'Your Home',
+  directoryPins = [],
+  onSelectCoordinates,
+  onRouteCalculated,
+  onSelectDirectoryPin,
+}) => {
+  const webViewRef = useRef<any>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  const [initialCoords] = useState(() => ({
+    destLat: selectedCoords?.latitude ?? TINAGO_CENTER.latitude,
+    destLng: selectedCoords?.longitude ?? TINAGO_CENTER.longitude,
+    workLat: workerCoords?.latitude ?? TINAGO_CENTER.latitude + 0.0014,
+    workLng: workerCoords?.longitude ?? TINAGO_CENTER.longitude - 0.0014,
+  }));
+
+  const pinsSignature = useMemo(
+    () =>
+      JSON.stringify(
+        directoryPins.map((p) => ({
+          id: p.id,
+          label: p.label.replace(/['"<>]/g, ''),
+          available: p.available,
+          latitude: p.latitude,
+          longitude: p.longitude,
+        }))
+      ),
+    [directoryPins]
+  );
+
+  const html = useMemo(() => {
+    const { destLat, destLng, workLat, workLng } = initialCoords;
+    const safeWorkerLabel = workerLabel.replace(/['"<>]/g, '');
+    const safeDestLabel = destinationLabel.replace(/['"<>]/g, '');
+
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EBF2FE; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    .leaflet-control-attribution { font-size: 9px !important; opacity: 0.72; }
+    @keyframes pulse {
+      0% { transform: scale(0.8); opacity: 0.8; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .worker-pin-wrap { position: relative; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+    .worker-pulse {
+      position: absolute; width: 28px; height: 28px; border-radius: 50%;
+      background: rgba(37, 99, 235, 0.45); animation: pulse 1.8s ease-out infinite;
+    }
+    .worker-core {
+      position: relative; width: 18px; height: 18px; border-radius: 50%;
+      background: #2563EB; border: 3px solid #ffffff;
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.55);
+    }
+    .home-core {
+      width: 18px; height: 18px; border-radius: 50%;
+      background: #12B76A; border: 3px solid #ffffff;
+      box-shadow: 0 2px 10px rgba(18, 183, 106, 0.5);
+    }
+    .picker-core {
+      width: 22px; height: 22px; border-radius: 50%;
+      background: #2563EB; border: 3px solid #ffffff;
+      box-shadow: 0 3px 12px rgba(11, 21, 40, 0.4);
+    }
+    .dir-pin {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: #2563EB; color: #FFFFFF; font-size: 11px; font-weight: 700;
+      padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+      border: 2px solid #FFFFFF; box-shadow: 0 3px 10px rgba(11, 21, 40, 0.28);
+    }
+    .dir-pin-muted { background: #667085; }
+    .pin-tooltip {
+      background: #0B1528 !important; color: #FFFFFF !important;
+      border: none !important; border-radius: 999px !important;
+      padding: 2px 8px !important; font-size: 10px !important; font-weight: 700 !important;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.22) !important;
+    }
+    .pin-tooltip::before { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script>
+    const mode = '${mode}';
+    const directoryPins = ${pinsSignature};
+
+    function postToApp(obj) {
+      const msg = JSON.stringify(obj);
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(msg);
+      } else if (window.parent) {
+        window.parent.postMessage(msg, '*');
+      }
+    }
+
+    const map = L.map('map', { zoomControl: true }).setView([${destLat}, ${destLng}], mode === 'directory' ? 16 : 17);
+
+    // 100% Free OpenStreetMap street tiles (no API key, no billing)
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap contributors'
+    }).addTo(map);
+
+    if (mode === 'picker') {
+      const pickerIcon = L.divIcon({
+        className: '',
+        html: '<div class="picker-core"></div>',
+        iconSize: [22, 22],
+        iconAnchor: [11, 11]
+      });
+      const marker = L.marker([${destLat}, ${destLng}], { icon: pickerIcon, draggable: true }).addTo(map);
+
+      map.on('click', function(e) {
+        marker.setLatLng(e.latlng);
+        postToApp({ type: 'pin', latitude: e.latlng.lat, longitude: e.latlng.lng });
+      });
+
+      marker.on('dragend', function(e) {
+        const ll = e.target.getLatLng();
+        postToApp({ type: 'pin', latitude: ll.lat, longitude: ll.lng });
+      });
+
+      window.movePickerPin = function(lat, lng) {
+        marker.setLatLng([lat, lng]);
+        map.flyTo([lat, lng], 17, { duration: 0.6 });
+      };
+    } else if (mode === 'directory') {
+      const group = [];
+      directoryPins.forEach(function(p) {
+        const icon = L.divIcon({
+          className: '',
+          html: '<div class="dir-pin ' + (p.available ? '' : 'dir-pin-muted') + '">● ' + p.label + '</div>',
+          iconSize: [120, 28],
+          iconAnchor: [60, 14]
+        });
+        const m = L.marker([p.latitude, p.longitude], { icon: icon }).addTo(map);
+        m.on('click', function() {
+          postToApp({ type: 'directoryPin', workerId: p.id });
+        });
+        group.push(m);
+      });
+      if (group.length > 1) {
+        map.fitBounds(L.featureGroup(group).getBounds().pad(0.35), { maxZoom: 17 });
+      } else if (group.length === 1) {
+        map.setView([directoryPins[0].latitude, directoryPins[0].longitude], 16);
+      }
+    } else {
+      let curDest = [${destLat}, ${destLng}];
+      let curWork = [${workLat}, ${workLng}];
+      let routeGlow = null;
+      let routeLine = null;
+      let hasFitInitial = false;
+
+      const homeIcon = L.divIcon({
+        className: '',
+        html: '<div class="home-core"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9]
+      });
+      const workerIcon = L.divIcon({
+        className: '',
+        html: '<div class="worker-pin-wrap"><div class="worker-pulse"></div><div class="worker-core"></div></div>',
+        iconSize: [28, 28],
+        iconAnchor: [14, 14]
+      });
+
+      const homeMarker = L.marker(curDest, { icon: homeIcon })
+        .addTo(map)
+        .bindTooltip('${safeDestLabel}', { permanent: true, direction: 'top', offset: [0, -10], className: 'pin-tooltip' });
+
+      const workerMarker = L.marker(curWork, { icon: workerIcon })
+        .addTo(map)
+        .bindTooltip('${safeWorkerLabel}', { permanent: true, direction: 'top', offset: [0, -14], className: 'pin-tooltip' });
+
+      function drawGuideTrail(latLngs) {
+        if (routeGlow) map.removeLayer(routeGlow);
+        if (routeLine) map.removeLayer(routeLine);
+        routeGlow = L.polyline(latLngs, {
+          color: '#93C5FD',
+          weight: 9,
+          opacity: 0.6,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+        routeLine = L.polyline(latLngs, {
+          color: '#2563EB',
+          weight: 4.5,
+          opacity: 0.96,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(map);
+      }
+
+      async function fetchOSRMRoute(from, to) {
+        try {
+          const url = 'https://router.project-osrm.org/route/v1/driving/' +
+            from[1] + ',' + from[0] + ';' + to[1] + ',' + to[0] +
+            '?overview=full&geometries=geojson';
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('OSRM error');
+          const json = await res.json();
+          const route = json.routes && json.routes[0];
+          if (route && route.geometry && route.geometry.coordinates) {
+            const coords = route.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
+            drawGuideTrail(coords);
+            postToApp({
+              type: 'route',
+              distanceMeters: Math.round(route.distance || 0),
+              durationSeconds: Math.round(route.duration || 0)
+            });
+            if (!hasFitInitial) {
+              hasFitInitial = true;
+              map.fitBounds(routeLine.getBounds().pad(0.28), { maxZoom: 17 });
+            }
+            return;
+          }
+        } catch (err) {}
+
+        drawGuideTrail([from, to]);
+        if (!hasFitInitial) {
+          hasFitInitial = true;
+          map.fitBounds(L.featureGroup([homeMarker, workerMarker]).getBounds().pad(0.35), { maxZoom: 17 });
+        }
+      }
+
+      fetchOSRMRoute(curWork, curDest);
+
+      window.updateWorkerPosition = function(lat, lng) {
+        curWork = [lat, lng];
+        workerMarker.setLatLng(curWork);
+        fetchOSRMRoute(curWork, curDest);
+      };
+    }
+
+    window.addEventListener('message', function(evt) {
+      try {
+        const cmd = typeof evt.data === 'string' ? JSON.parse(evt.data) : evt.data;
+        if (cmd && cmd.type === 'movePickerPin' && window.movePickerPin) {
+          window.movePickerPin(cmd.latitude, cmd.longitude);
+        } else if (cmd && cmd.type === 'updateWorkerPosition' && window.updateWorkerPosition) {
+          window.updateWorkerPosition(cmd.latitude, cmd.longitude);
+        }
+      } catch (e) {}
+    });
+  </script>
+</body>
+</html>`;
+  }, [mode, workerLabel, destinationLabel, initialCoords, pinsSignature]);
+
+  useEffect(() => {
+    if (mode !== 'picker' || !selectedCoords) return;
+    if (Platform.OS === 'web') {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'movePickerPin', latitude: selectedCoords.latitude, longitude: selectedCoords.longitude },
+        '*'
+      );
+    } else {
+      webViewRef.current?.injectJavaScript(
+        `window.movePickerPin && window.movePickerPin(${selectedCoords.latitude}, ${selectedCoords.longitude}); true;`
+      );
+    }
+  }, [mode, selectedCoords]);
+
+  useEffect(() => {
+    if (mode !== 'tracking' || !workerCoords) return;
+    if (Platform.OS === 'web') {
+      iframeRef.current?.contentWindow?.postMessage(
+        { type: 'updateWorkerPosition', latitude: workerCoords.latitude, longitude: workerCoords.longitude },
+        '*'
+      );
+    } else {
+      webViewRef.current?.injectJavaScript(
+        `window.updateWorkerPosition && window.updateWorkerPosition(${workerCoords.latitude}, ${workerCoords.longitude}); true;`
+      );
+    }
+  }, [mode, workerCoords]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const handler = (event: MessageEvent) => {
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (data?.type === 'pin' && onSelectCoordinates) {
+          onSelectCoordinates({ latitude: data.latitude, longitude: data.longitude });
+        } else if (data?.type === 'route' && onRouteCalculated) {
+          onRouteCalculated({
+            distanceMeters: data.distanceMeters,
+            durationSeconds: data.durationSeconds,
+          });
+        } else if (data?.type === 'directoryPin' && data.workerId && onSelectDirectoryPin) {
+          onSelectDirectoryPin(data.workerId);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('message', handler);
+    return () => window.removeEventListener('message', handler);
+  }, [onSelectCoordinates, onRouteCalculated, onSelectDirectoryPin]);
+
+  const handleMessage = (event: WebViewMessageEvent) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data) as {
+        type?: string;
+        latitude?: number;
+        longitude?: number;
+        distanceMeters?: number;
+        durationSeconds?: number;
+        workerId?: string;
+      };
+      if (
+        data.type === 'pin' &&
+        typeof data.latitude === 'number' &&
+        typeof data.longitude === 'number'
+      ) {
+        onSelectCoordinates?.({ latitude: data.latitude, longitude: data.longitude });
+      } else if (
+        data.type === 'route' &&
+        typeof data.distanceMeters === 'number' &&
+        typeof data.durationSeconds === 'number'
+      ) {
+        onRouteCalculated?.({
+          distanceMeters: data.distanceMeters,
+          durationSeconds: data.durationSeconds,
+        });
+      } else if (data.type === 'directoryPin' && data.workerId) {
+        onSelectDirectoryPin?.(data.workerId);
+      }
+    } catch {
+      // ignore malformed messages
+    }
+  };
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={[styles.container, { height }]}>
+        <iframe
+          ref={iframeRef}
+          title="Barangay Tinago Street Map"
+          srcDoc={html}
+          style={{ width: '100%', height: '100%', border: 0 }}
+        />
+      </View>
+    );
+  }
+
+  return (
+    <View style={[styles.container, { height }]}>
+      <WebView
+        ref={webViewRef}
+        originWhitelist={['*']}
+        source={{ html, baseUrl: 'https://fixmo.local' }}
+        style={styles.webview}
+        onMessage={handleMessage}
+        javaScriptEnabled
+        domStorageEnabled
+        mixedContentMode="always"
+        scrollEnabled={false}
+        nestedScrollEnabled
+      />
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    width: '100%',
+    borderRadius: BorderRadius.lg,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Colors.border,
+    backgroundColor: '#EBF2FE',
+  },
+  webview: {
+    flex: 1,
+    backgroundColor: 'transparent',
+  },
+});

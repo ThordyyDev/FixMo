@@ -110,6 +110,7 @@ export default function WorkerLayout() {
   return (
     <View style={styles.layoutRoot}>
       <Tabs
+        backBehavior="history"
         tabBar={(props) => (
           <FloatingWorkerTabBar {...props} unreadMessagesCount={unreadCount} />
         )}

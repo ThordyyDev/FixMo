@@ -12,4 +12,8 @@ export * from './workerServices';
 export * from './workerDiscovery';
 export * from './serviceRequests';
 export * from './messages';
+export * from './reviews';
+export * from './location';
+export * from './notifications';
+export * from './aiScan';
 export * from './admin';

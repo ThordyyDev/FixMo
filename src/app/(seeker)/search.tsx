@@ -16,25 +16,36 @@ import {
   Card,
   ConfirmBottomSheet,
   TextInput,
+  TinagoMapView,
   Button,
   EmptyState,
   ErrorMessage,
   SkeletonCard,
 } from '@/components';
 import {
+  calculateDistanceKm,
+  formatDistanceLabel,
   getVerifiedWorkers,
   getServiceCategories,
   getCategoryIconName,
   filterVerifiedWorkers,
+  getWorkerRatingSummariesMap,
+  resolveFallbackTinagoCoords,
+  TINAGO_CENTER,
 } from '@/services';
 import {
   WorkerDiscoveryProfile,
+  WorkerRatingSummary,
   ServiceCategory,
 } from '@/types';
 
 export default function SeekerSearchScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ categoryId?: string }>();
+  const params = useLocalSearchParams<{
+    categoryId?: string;
+    imagePath?: string;
+    aiSummary?: string;
+  }>();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(params.categoryId || 'All');
@@ -53,6 +64,7 @@ export default function SeekerSearchScreen() {
 
   // Supabase Data State
   const [workers, setWorkers] = useState<WorkerDiscoveryProfile[]>([]);
+  const [ratingsMap, setRatingsMap] = useState<Record<string, WorkerRatingSummary>>({});
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +84,11 @@ export default function SeekerSearchScreen() {
         setError(workersRes.error.message);
       } else {
         setWorkers(workersRes.data);
+        const ids = workersRes.data.map((w) => w.worker_id);
+        if (ids.length > 0) {
+          const rMap = await getWorkerRatingSummariesMap(ids);
+          setRatingsMap(rMap);
+        }
       }
 
       if (categoriesRes.data) {
@@ -295,56 +312,46 @@ export default function SeekerSearchScreen() {
           </View>
         )}
 
-        {/* Verified Workers List or Barangay Tinago Map Preview */}
+        {/* Verified Workers List or Real MapLibre Vector Directory Map */}
         {!loading && !error && filteredWorkers.length > 0 && viewMode === 'map' && (
           <View style={styles.mapPreviewCard}>
             <View style={styles.mapCanvas}>
               <View style={styles.mapZoneBadge}>
                 <View style={styles.mapLiveDot} />
-                <Text style={styles.mapZoneBadgeText}>Barangay Tinago, Cebu City • Purok 1–4</Text>
+                <Text style={styles.mapZoneBadgeText}>
+                  Barangay Tinago, Cebu City • {filteredWorkers.length} Verified
+                </Text>
               </View>
-              <View style={styles.mapPinsWrap}>
-                {filteredWorkers.map((worker) => {
-                  const name = worker.full_name || worker.username;
-                  const avail = worker.availability_status === 'available';
-                  return (
-                    <Pressable
-                      key={worker.worker_id}
-                      onPress={() =>
-                        router.push({
-                          pathname: '/(seeker)/worker-profile',
-                          params: {
-                            workerId: worker.worker_id,
-                            categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
-                          },
-                        })
-                      }
-                      style={({ pressed }) => [
-                        styles.mapWorkerPin,
-                        !avail && styles.mapWorkerPinMuted,
-                        pressed && { opacity: 0.85 },
-                      ]}
-                    >
-                      <Ionicons
-                        name="location"
-                        size={14}
-                        color={avail ? Colors.textInverse : Colors.textSecondary}
-                      />
-                      <Text
-                        style={[
-                          styles.mapWorkerPinText,
-                          !avail && styles.mapWorkerPinTextMuted,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {name}
-                      </Text>
-                    </Pressable>
-                  );
+              <TinagoMapView
+                mode="directory"
+                height={340}
+                directoryPins={filteredWorkers.map((worker, idx) => {
+                  const base = resolveFallbackTinagoCoords(worker.service_area);
+                  // Slight deterministic offset if multiple workers share the same barangay text
+                  const offset = (idx % 5) * 0.00035;
+                  return {
+                    id: worker.worker_id,
+                    label: worker.full_name || worker.username,
+                    available: worker.availability_status === 'available',
+                    latitude: base.latitude + offset,
+                    longitude: base.longitude + (idx % 2 === 0 ? offset : -offset),
+                  };
                 })}
-              </View>
+                onSelectDirectoryPin={(workerId) =>
+                  router.push({
+                    pathname: '/(seeker)/worker-profile',
+                    params: {
+                      workerId,
+                      categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                      imagePath: params.imagePath || undefined,
+                      aiSummary: params.aiSummary || undefined,
+                    },
+                  })
+                }
+              />
               <Text style={styles.mapHelperText}>
-                Tap any verified technician pin to view their profile, services, and request directly.
+                Tap any blue technician pin on the Barangay Tinago street map to view their full
+                profile and request service.
               </Text>
             </View>
           </View>
@@ -399,11 +406,31 @@ export default function SeekerSearchScreen() {
                         />
                       </View>
 
-                      {/* Verification Status Badge */}
+                      {/* Verification Status + Live Rating + Distance Badge */}
                       <View style={styles.verificationBadgeRow}>
                         <View style={styles.barangayVerifiedPill}>
                           <Ionicons name="shield-checkmark" size={12} color={Colors.successDark} />
                           <Text style={styles.barangayVerifiedText}>Barangay Verified</Text>
+                        </View>
+                        {ratingsMap[worker.worker_id]?.averageRating ? (
+                          <View style={styles.ratingMiniPill}>
+                            <Ionicons name="star" size={11} color={Colors.warning} />
+                            <Text style={styles.ratingMiniText}>
+                              {ratingsMap[worker.worker_id].averageRating?.toFixed(1)} (
+                              {ratingsMap[worker.worker_id].reviewCount})
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View style={styles.distanceMiniPill}>
+                          <Ionicons name="navigate-outline" size={11} color={Colors.accent} />
+                          <Text style={styles.distanceMiniText}>
+                            {formatDistanceLabel(
+                              calculateDistanceKm(
+                                TINAGO_CENTER,
+                                resolveFallbackTinagoCoords(worker.service_area)
+                              )
+                            )}
+                          </Text>
                         </View>
                       </View>
                     </View>
@@ -466,6 +493,8 @@ export default function SeekerSearchScreen() {
                           params: {
                             workerId: worker.worker_id,
                             categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                            imagePath: params.imagePath || undefined,
+                            aiSummary: params.aiSummary || undefined,
                           },
                         })
                       }
@@ -493,6 +522,8 @@ export default function SeekerSearchScreen() {
                               worker.services?.some((s) => s.category_id === selectedCategoryId)
                                 ? selectedCategoryId
                                 : undefined,
+                            imagePath: params.imagePath || undefined,
+                            aiSummary: params.aiSummary || undefined,
                           },
                         });
                       }}
@@ -788,6 +819,37 @@ const styles = StyleSheet.create({
   verificationBadgeRow: {
     marginTop: 6,
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  ratingMiniPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.warningLight,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  ratingMiniText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warningDark,
+  },
+  distanceMiniPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: Colors.accentLight,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  distanceMiniText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
   },
   barangayVerifiedPill: {
     flexDirection: 'row',

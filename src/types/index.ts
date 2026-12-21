@@ -152,6 +152,8 @@ export interface WorkerProfile {
   nbi_clearance_path?: string | null;
   residency_certificate_path?: string | null;
   valid_id_path?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -229,6 +231,8 @@ export type ServiceRequestStatus =
   | 'in_service'
   | 'completed';
 
+export type ServiceMode = 'home_service' | 'visit_technician';
+
 /**
  * FixMo Service Request model mapped to public.service_requests table in Supabase.
  */
@@ -240,6 +244,12 @@ export interface ServiceRequest {
   description: string;
   image_path: string | null;
   service_address: string;
+  service_mode?: ServiceMode;
+  service_latitude?: number | null;
+  service_longitude?: number | null;
+  worker_latitude?: number | null;
+  worker_longitude?: number | null;
+  worker_location_updated_at?: string | null;
   preferred_schedule: string | null;
   status: ServiceRequestStatus;
   created_at: string;
@@ -259,6 +269,9 @@ export interface CreateServiceRequestInput {
   categoryId: string;
   description: string;
   serviceAddress: string;
+  serviceMode?: ServiceMode;
+  serviceLatitude?: number | null;
+  serviceLongitude?: number | null;
   imagePath?: string | null;
   preferredSchedule?: string | null;
 }
@@ -300,5 +313,40 @@ export interface ConversationSummary {
   lastMessage: ChatMessage | null;
   unreadCount: number;
   updatedAt: string;
+}
+
+export interface WorkerReview {
+  id: string;
+  request_id: string;
+  seeker_id: string;
+  worker_id: string;
+  rating: number;
+  tags: string[];
+  comment: string | null;
+  created_at: string;
+  reviewer_name?: string;
+}
+
+export interface WorkerRatingSummary {
+  averageRating: number | null;
+  reviewCount: number;
+}
+
+export type AppNotificationType =
+  | 'request_created'
+  | 'request_status'
+  | 'review_received'
+  | 'verification_update'
+  | 'system';
+
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  type: AppNotificationType;
+  title: string;
+  body: string;
+  request_id: string | null;
+  read_at: string | null;
+  created_at: string;
 }
 
