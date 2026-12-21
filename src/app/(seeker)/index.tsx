@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -7,6 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -195,47 +197,42 @@ export default function SeekerHomeScreen() {
         {/* Headline */}
         <Text style={styles.headline}>Need a repair in Tinago?</Text>
 
-        {/* Search Pill Bar + AI Scan Shortcut */}
-        <View style={styles.searchBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Search verified skilled workers"
-            onPress={() => router.push('/(seeker)/search')}
-            style={styles.searchPressable}
-          >
-            <Ionicons name="search" size={18} color={Colors.accent} />
-            <Text style={styles.searchPlaceholder}>Find a skilled worker...</Text>
-          </Pressable>
+        {/* Search Pill Bar */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Search verified skilled workers"
+          onPress={() => router.push('/(seeker)/search')}
+          style={({ pressed }) => [styles.searchBar, pressed && styles.pillPressed]}
+        >
+          <Ionicons name="search" size={18} color={Colors.accent} />
+          <Text style={styles.searchPlaceholder}>Search plumbers, electricians, carpenters...</Text>
+        </Pressable>
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open AI Damage Scan"
-            onPress={() => router.push('/(seeker)/scan')}
-            style={({ pressed }) => [styles.scanChipBtn, pressed && styles.pillPressed]}
-          >
-            <Ionicons name="scan-outline" size={14} color={Colors.accent} />
-            <Text style={styles.scanChipText}>AI Scan</Text>
-          </Pressable>
-        </View>
-
-        {/* Cobalt AI Scan Hero Card (Draft v4) */}
+        {/* Cobalt AI Scan Hero Card */}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Scan damage with AI"
-          onPress={() => router.push('/(seeker)/scan')}
+          onPress={() => {
+            if (Platform.OS !== 'web') {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            }
+            router.push('/(seeker)/scan');
+          }}
           style={({ pressed }) => [styles.aiHeroCard, pressed && styles.heroPressed]}
         >
-          <Text style={styles.heroSparkle} accessible={false}>
-            ✦
-          </Text>
-          <View style={styles.aiHeroIconBox}>
-            <Ionicons name="camera-outline" size={22} color={Colors.textInverse} />
+          <View style={styles.aiHeroTopRow}>
+            <View style={styles.aiHeroIconBox}>
+              <Ionicons name="camera-outline" size={22} color={Colors.textInverse} />
+            </View>
+            <View style={styles.aiHeroBadge}>
+              <Ionicons name="scan-outline" size={12} color={Colors.textInverse} />
+              <Text style={styles.aiHeroBadgeText}>Gemini Vision AI</Text>
+            </View>
           </View>
           <Text style={styles.aiHeroTitle}>Scan Damage with AI</Text>
-          <Text style={styles.aiHeroSubtitle}>Snap a photo for instant diagnosis</Text>
+          <Text style={styles.aiHeroSubtitle}>Snap a photo for instant diagnosis & worker match</Text>
           <View style={styles.aiHeroCtaPill}>
             <Text style={styles.aiHeroCtaText}>Scan Now</Text>
-            <Ionicons name="arrow-forward" size={13} color={Colors.accent} />
           </View>
         </Pressable>
 
@@ -379,7 +376,6 @@ export default function SeekerHomeScreen() {
             </View>
             <View style={styles.quickTrackCta}>
               <Text style={styles.quickTrackCtaText}>Track</Text>
-              <Ionicons name="arrow-forward" size={13} color={Colors.textInverse} />
             </View>
           </Pressable>
         ) : null}
@@ -498,7 +494,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.xxl,
+    paddingBottom: Spacing.xxxl + Spacing.md,
     gap: Spacing.lg,
   },
   topPillsRow: {
@@ -707,40 +703,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
-    paddingLeft: Spacing.md,
-    paddingRight: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md - 2,
     gap: Spacing.sm,
     ...Shadows.subtle,
   },
-  searchPressable: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    paddingVertical: 4,
-  },
   searchPlaceholder: {
+    flex: 1,
     fontSize: Typography.sizes.sm,
     color: Colors.textTertiary,
-  },
-  scanChipBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.accentLight,
-    borderRadius: BorderRadius.md + 2,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-  },
-  scanChipText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
   },
   aiHeroCard: {
     backgroundColor: Colors.accent,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg + 2,
     overflow: 'hidden',
     position: 'relative',
@@ -748,23 +725,36 @@ const styles = StyleSheet.create({
   },
   heroPressed: {
     opacity: 0.94,
-    transform: [{ scale: 0.99 }],
+    transform: [{ scale: 0.985 }],
   },
-  heroSparkle: {
-    position: 'absolute',
-    right: Spacing.lg,
-    top: Spacing.md,
-    fontSize: 28,
-    color: 'rgba(255, 255, 255, 0.25)',
+  aiHeroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.md,
   },
   aiHeroIconBox: {
     width: 40,
     height: 40,
     borderRadius: BorderRadius.md + 2,
+    borderCurve: 'continuous',
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.md,
+  },
+  aiHeroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+  },
+  aiHeroBadgeText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
   },
   aiHeroTitle: {
     fontSize: Typography.sizes.lg,
@@ -920,15 +910,16 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   standardsScroll: {
-    gap: Spacing.sm,
-    paddingRight: Spacing.sm,
+    gap: Spacing.md,
+    paddingRight: Spacing.lg,
   },
   standardCard: {
-    width: 228,
+    width: 244,
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md + 2,
     gap: Spacing.xs + 2,
     alignItems: 'flex-start',

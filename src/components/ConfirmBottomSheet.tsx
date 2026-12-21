@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import { Button, ButtonVariant } from './Button';
 
@@ -121,6 +122,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
   );
 
   const tone = TONE_COLORS[iconTone];
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal
@@ -151,7 +153,10 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
           <ScrollView
             showsVerticalScrollIndicator={false}
             bounces={false}
-            contentContainerStyle={styles.sheetContent}
+            contentContainerStyle={[
+              styles.sheetContent,
+              { paddingBottom: Math.max(insets.bottom + Spacing.lg, Spacing.xxl) },
+            ]}
           >
             {iconName ? (
               <View style={[styles.iconBadge, { backgroundColor: tone.bg }]}>
@@ -219,6 +224,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
+    borderCurve: 'continuous',
     maxHeight: '86%',
     ...Shadows.elevated,
   },

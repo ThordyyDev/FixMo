@@ -131,7 +131,7 @@ export default function SeekerSearchScreen() {
           </Pressable>
           <View style={styles.headerTextGroup}>
             <Text style={styles.title} numberOfLines={1}>Find a Worker</Text>
-            <Text style={styles.subtitle} numberOfLines={1}>Verified workers in Barangay Tinago</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>Tinago Verified Pros</Text>
           </View>
           <View style={styles.viewToggle}>
             <Pressable
@@ -324,7 +324,7 @@ export default function SeekerSearchScreen() {
               </View>
               <TinagoMapView
                 mode="directory"
-                height={340}
+                height={420}
                 directoryPins={filteredWorkers.map((worker, idx) => {
                   const base = resolveFallbackTinagoCoords(worker.service_area);
                   // Slight deterministic offset if multiple workers share the same barangay text
@@ -756,7 +756,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.huge,
+    paddingBottom: Spacing.xxxl + Spacing.lg,
   },
   stateWrapper: {
     paddingVertical: Spacing.xxl,
@@ -783,6 +783,7 @@ const styles = StyleSheet.create({
   workerCard: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.border,

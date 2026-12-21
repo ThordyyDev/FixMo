@@ -527,7 +527,7 @@ export default function SeekerScanScreen() {
         ) : !isLowConfidence && result ? (
           <View style={styles.sheetBody}>
             <View style={styles.resultHeaderRow}>
-              <Text style={styles.sheetEyebrow}>AI DIAGNOSIS COMPLETE</Text>
+              <Text style={styles.sheetEyebrow}>AI DIAGNOSIS • {result.category.toUpperCase()}</Text>
               <View style={styles.confidenceBadge}>
                 <Text style={styles.confidenceBadgeText}>{result.confidence}% Match</Text>
               </View>
@@ -554,7 +554,7 @@ export default function SeekerScanScreen() {
                 style={styles.flexBtn}
               />
               <Button
-                title={`Find ${result.category} Pros`}
+                title="Find Workers"
                 variant="primary"
                 size="sm"
                 onPress={() => handleMatchWorkers(result.category)}

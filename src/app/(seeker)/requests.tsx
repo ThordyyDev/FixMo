@@ -607,11 +607,12 @@ const styles = StyleSheet.create({
   content: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.huge,
+    paddingBottom: Spacing.xxxl + Spacing.lg,
   },
   card: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.border,

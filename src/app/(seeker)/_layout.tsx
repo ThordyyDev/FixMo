@@ -2,6 +2,7 @@ import React from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import { ChatNotificationBanner } from '@/components';
 import { useChatNotifications } from '@/hooks/useChatNotifications';
@@ -56,6 +57,9 @@ function FloatingSeekerTabBar({
           const isFocused = activeRoute?.key === route.key;
 
           const onPress = () => {
+            if (Platform.OS !== 'web') {
+              void Haptics.selectionAsync().catch(() => {});
+            }
             const event = emitter.emit({
               type: 'tabPress',
               target: route.key,
@@ -202,6 +206,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.sm,
     paddingVertical: 7,
     ...Shadows.card,

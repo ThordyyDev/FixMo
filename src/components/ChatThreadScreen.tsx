@@ -402,10 +402,13 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                   <View style={styles.emptyChatIcon}>
                     <Ionicons name="chatbubbles-outline" size={28} color={Colors.accent} />
                   </View>
-                  <Text style={styles.emptyChatTitle}>Start the Conversation</Text>
+                  <Text style={styles.emptyChatTitle}>
+                    {!canSend ? 'No Messages Sent' : 'Start the Conversation'}
+                  </Text>
                   <Text style={styles.emptyChatSubtitle}>
-                    Private chat between you and {counterpartName}. Coordinate arrival time,
-                    landmarks in Barangay Tinago, and repair details in real time.
+                    {!canSend
+                      ? `No messages were exchanged with ${counterpartName} for this completed job.`
+                      : `Private chat between you and ${counterpartName}. Coordinate arrival time, landmarks in Barangay Tinago, and repair details in real time.`}
                   </Text>
                 </View>
               }

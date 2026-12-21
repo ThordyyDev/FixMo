@@ -209,14 +209,8 @@ export default function SeekerProfileScreen() {
               icon="person-outline"
               title="Personal Information"
               subtitle={profile?.phone ? `${displayName} • ${profile.phone}` : 'Add full name & contact phone'}
-              onPress={handleOpenEditModal}
-            />
-            <MenuItem
-              icon="camera-outline"
-              title="AI Diagnostic Scan"
-              subtitle="Identify repair categories from a photo"
               showDivider={false}
-              onPress={() => router.push('/(seeker)/scan')}
+              onPress={handleOpenEditModal}
             />
           </View>
         </View>

@@ -527,8 +527,8 @@ export default function SeekerRequestDetailsScreen() {
             )}
           </Card>
 
-          {/* Status Banner Card */}
-          <Card style={styles.statusCard}>
+          {/* Unified Request Summary Card (Status + Problem + Address + Schedule) */}
+          <Card style={styles.sectionCard}>
             <View style={styles.statusHeaderRow}>
               <View style={styles.categoryBadge}>
                 <Ionicons name="pricetag-outline" size={11} color={Colors.accent} />
@@ -546,15 +546,36 @@ export default function SeekerRequestDetailsScreen() {
             <Text style={styles.statusDescription}>
               {getStatusDescription(request.status)}
             </Text>
-          </Card>
 
-          {/* Problem Description Card */}
-          <Card style={styles.sectionCard}>
+            <View style={styles.summaryDivider} />
+
             <View style={styles.sectionHeader}>
-              <Ionicons name="document-text-outline" size={18} color={Colors.accent} />
+              <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
               <Text style={styles.sectionTitle}>Problem Description</Text>
             </View>
             <Text style={styles.bodyText}>{request.description}</Text>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.sectionHeader}>
+              <Ionicons name="location-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Service Address</Text>
+            </View>
+            <Text style={styles.bodyText}>{request.service_address}</Text>
+            <View style={styles.locationFooterRow}>
+              <Ionicons name="shield-checkmark-outline" size={13} color={Colors.textSecondary} />
+              <Text style={styles.subText}>Barangay Tinago, Cebu City Coverage Area</Text>
+            </View>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.sectionHeader}>
+              <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
+            </View>
+            <Text style={styles.bodyText}>
+              {formatDateTime(request.preferred_schedule)}
+            </Text>
           </Card>
 
           {/* Attached Damage / Repair Photo */}
@@ -593,30 +614,6 @@ export default function SeekerRequestDetailsScreen() {
               </Text>
             </Card>
           ) : null}
-
-          {/* Service Location Card */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="location-outline" size={18} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Service Address</Text>
-            </View>
-            <Text style={styles.bodyText}>{request.service_address}</Text>
-            <View style={styles.locationFooterRow}>
-              <Ionicons name="shield-checkmark-outline" size={13} color={Colors.textSecondary} />
-              <Text style={styles.subText}>Barangay Tinago, Cebu City Coverage Area</Text>
-            </View>
-          </Card>
-
-          {/* Schedule Card */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="calendar-outline" size={18} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
-            </View>
-            <Text style={styles.bodyText}>
-              {formatDateTime(request.preferred_schedule)}
-            </Text>
-          </Card>
 
           {/* Assigned Worker Card */}
           <Card style={styles.sectionCard}>
@@ -875,7 +872,12 @@ const styles = StyleSheet.create({
   content: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.huge,
+    paddingBottom: Spacing.xxxl + Spacing.md,
+  },
+  summaryDivider: {
+    height: 1,
+    backgroundColor: Colors.divider,
+    marginVertical: Spacing.md,
   },
   statusCard: {
     padding: Spacing.lg,
@@ -1013,7 +1015,7 @@ const styles = StyleSheet.create({
   },
   stepNode: {
     alignItems: 'center',
-    width: 60,
+    width: 68,
   },
   stepCircle: {
     width: 28,
@@ -1035,7 +1037,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.accent,
   },
   stepLabel: {
-    fontSize: Typography.sizes.xxs,
+    fontSize: 10.5,
     fontWeight: Typography.weights.medium,
     color: Colors.textTertiary,
     textAlign: 'center',
@@ -1048,7 +1050,7 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 2,
     backgroundColor: Colors.divider,
-    marginHorizontal: 4,
+    marginHorizontal: 2,
     marginBottom: 18,
   },
   stepLineDone: {

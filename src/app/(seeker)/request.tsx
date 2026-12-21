@@ -90,17 +90,6 @@ const SCHEDULE_PRESETS: SchedulePreset[] = [
       return d.toISOString();
     },
   },
-  {
-    id: 'next_day_am',
-    label: 'In 2 Days',
-    sublabel: '9:00 AM',
-    getISO: () => {
-      const d = new Date();
-      d.setDate(d.getDate() + 2);
-      d.setHours(9, 0, 0, 0);
-      return d.toISOString();
-    },
-  },
 ];
 
 // Demo sample repair images for defense and testing
@@ -868,19 +857,10 @@ export default function SeekerRequestServiceScreen() {
             </View>
           ) : (
             <View style={styles.section}>
-              <View style={styles.addressHeaderRow}>
-                <Text style={styles.sectionTitle}>Service Address / Location</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Open Barangay Tinago interactive map picker"
-                  onPress={() => setIsLocationPickerOpen(true)}
-                  hitSlop={8}
-                >
-                  <Text style={styles.changeMapLink}>Pin on Map ›</Text>
-                </Pressable>
-              </View>
+              <Text style={styles.sectionTitle}>Service Address / Location</Text>
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel="Open Barangay Tinago interactive map picker"
                 onPress={() => setIsLocationPickerOpen(true)}
                 style={styles.mapQuickTrigger}
               >
@@ -1046,7 +1026,7 @@ export default function SeekerRequestServiceScreen() {
         onClose={() => setIsLocationPickerOpen(false)}
         title="Pin Your Location"
         subtitle="Tap anywhere on the real Barangay Tinago street map or use your live GPS."
-        confirmLabel="Confirm Pin Location"
+        confirmLabel="Confirm Pin"
         onConfirm={() => setIsLocationPickerOpen(false)}
         cancelLabel="Close"
       >
@@ -1197,7 +1177,7 @@ const styles = StyleSheet.create({
   },
   formContent: {
     padding: Spacing.lg,
-    paddingBottom: Spacing.huge,
+    paddingBottom: Spacing.xxxl,
     gap: Spacing.lg,
   },
   generalErrorBanner: {
@@ -1297,6 +1277,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.xs,
     ...Shadows.subtle,

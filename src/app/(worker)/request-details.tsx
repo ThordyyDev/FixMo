@@ -911,7 +911,7 @@ const styles = StyleSheet.create({
   },
   stepItem: {
     alignItems: 'center',
-    width: 56,
+    width: 62,
   },
   stepCircle: {
     width: 26,
