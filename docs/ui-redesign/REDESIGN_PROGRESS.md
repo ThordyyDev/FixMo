@@ -38,8 +38,8 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 | Phase | Name | Status | Owner | Notes |
 | :---: | --- | :---: | --- | --- |
 | **Phase 0** | Discovery & Baseline | **Complete** | Main Supervising Agent | Branch `redesign/fixmo-v2` created, baseline `tsc`/`lint` recorded, full inventory locked |
-| **Phase 1** | Research & Visual Exploration | **In Progress** | Subagent 1 (Researcher) + Subagent 2 (Design Architect) | Parallel online research (`UI_DESIGN_RESEARCH.md`) + technical feasibility brief |
-| **Phase 2** | Creative Direction Approval | **Pending** | Main Supervising Agent → User | Present 3 materially distinct visual directions; wait for explicit approval |
+| **Phase 1** | Research & Visual Exploration | **Complete** | Subagent 1 (Researcher) + Subagent 2 (Design Architect) | `UI_DESIGN_RESEARCH.md` (3 visual directions) + Phase 1 Technical Feasibility Brief completed |
+| **Phase 2** | Creative Direction Approval | **In Progress (Awaiting User)** | Main Supervising Agent → User | Presenting 3 materially distinct directions; awaiting user selection before Phase 3 |
 | **Phase 3** | Design System & 6 Representative Previews | **Pending** | Subagent 2 (Design Architect) | Build tokens, shared primitives, 6 benchmark views; wait for user approval |
 | **Phase 4** | Parallel Seeker & Worker Redesign | **Pending** | Subagent 3 (Seeker) + Subagent 4 (Worker) | Non-overlapping screen-wide V2 implementation |
 | **Phase 5** | Upgrade Existing Component Gallery | **Pending** | Subagent 2 (Design Architect) | Upgrade `__DEV__`-gated `src/app/design-system.tsx` |
@@ -125,15 +125,26 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 
 ---
 
-## 7. Commit Log (`redesign/fixmo-v2`)
+## 7. Phase 1 Technical Feasibility Summary (Subagent 2 — Design Architect)
 
-- `54eb22c` *(base from `main`)* — V1 checkpoint + `UI_DESIGN_AUDIT.md`
-- *(Phase 0 commit pending)* — `docs(redesign): initialize FixMo V2 progress log and Phase 0 baseline`
+- **Protected Consumers Verified:** `AuthScreen.tsx`, `auth/role-select.tsx`, `auth/callback.tsx`, `_layout.tsx`, and `(admin)/verifications.tsx` rely on existing `Colors`, `Spacing`, `BorderRadius`, `Typography`, `Shadows`, and default prop behavior of `Button`, `TextInput`, `Card`, `Header`, `Avatar`, `StatusBadge`, `LoadingIndicator`, `EmptyState`, and `ErrorMessage`.
+- **Non-Breaking V2 Contract:** All V2 tokens in `src/constants/theme.ts` will be additive; new visual variants on shared components will be opt-in props so Auth & Admin remain visually and functionally untouched.
+- **New Shared Primitives Planned for Phase 3:** `FormBottomSheet` (keyboard-aware multi-field forms), `ImageLightboxModal` (inset-safe full-screen photo viewer, replacing 4 duplicated image modals), `SectionHeader`, `ListItem`, `Divider`, `SegmentedControl`, `src/constants/motion.ts` (`USE_NATIVE_DRIVER = Platform.OS !== 'web'`), `src/hooks/useFloatingTabClearance.ts`, and `src/hooks/useReducedMotion.ts`.
+- **Legacy `<Modal>` Audit:** All 15 `<Modal>` instances across Seeker & Worker modes mapped for consolidation into `ConfirmBottomSheet`, `FormBottomSheet`, and `ImageLightboxModal`.
+- **Responsive Architecture:** Dynamic floating tab bar clearance via `useSafeAreaInsets()`, responsive map heights via `useWindowDimensions()` (booking ~30% clamped `[210, 320]`, live tracking ~40% clamped `[260, 400]`, directory map `height="100%"` inside `flex: 1`).
 
 ---
 
-## 8. User Approval Checkpoints
+## 8. Commit Log (`redesign/fixmo-v2`)
 
-1. **Checkpoint 1 (Phase 2 — Creative Direction Approval):** Pending completion of Subagent 1 (`UI_DESIGN_RESEARCH.md`) and Subagent 2 feasibility brief.
+- `54eb22c` *(base from `main`)* — V1 checkpoint + `UI_DESIGN_AUDIT.md`
+- `0c6c1f3` — `docs(redesign): initialize FixMo V2 progress log and Phase 0 baseline`
+- *(Phase 1/2 commit)* — `docs(redesign): add UI/UX research with 3 visual directions and Phase 1 feasibility brief`
+
+---
+
+## 9. User Approval Checkpoints
+
+1. **Checkpoint 1 (Phase 2 — Creative Direction Approval):** **ACTIVE — Awaiting user choice** between Direction A, Direction B, or Direction C (or custom blend).
 2. **Checkpoint 2 (Phase 3 — Representative Benchmark Approval):** Pending Phase 3 previews of Seeker Home, Worker Dashboard, Request Details, Confirmation Dialog, Profile Edit Form, and Bottom Navigation Bar.
 3. **Checkpoint 3 (Phase 7 — Final V2 Review & Merge Decision):** Pending Phases 4–7 completion; branch stays unmerged on `redesign/fixmo-v2`.
