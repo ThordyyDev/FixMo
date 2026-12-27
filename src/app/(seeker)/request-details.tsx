@@ -6,7 +6,6 @@ import {
   ScrollView,
   Pressable,
   Image,
-  Modal,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,19 +19,24 @@ import {
   Shadows,
 } from '@/constants/theme';
 import {
-  Header,
-  StatusBadge,
-  BadgeStatus,
   Avatar,
+  BadgeStatus,
   Button,
   Card,
-  LoadingIndicator,
+  ConfirmBottomSheet,
+  Divider,
   ErrorMessage,
+  Header,
+  ImageLightboxModal,
+  LoadingIndicator,
   RatingPromptCard,
   RouteMetrics,
+  StatusBadge,
   TinagoMapView,
   ToastBanner,
 } from '@/components';
+import { useResponsiveMapHeight } from '@/hooks';
+import { hapticSelection } from '@/utils/haptics';
 import {
   getServiceRequestById,
   cancelSeekerServiceRequest,
@@ -56,9 +60,6 @@ import {
   WorkerReview,
 } from '@/types';
 
-/**
- * Maps database service request status to StatusBadge variant.
- */
 const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   switch (status) {
     case 'completed':
@@ -79,25 +80,22 @@ const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   }
 };
 
-/**
- * Returns a human-friendly narrative for each status.
- */
 const getStatusDescription = (status: ServiceRequestStatus): string => {
   switch (status) {
     case 'pending':
-      return 'Your request has been submitted and is awaiting confirmation from the worker.';
+      return 'Your request has been sent and is waiting for the worker to confirm.';
     case 'accepted':
-      return 'The worker has accepted your request and is preparing for the appointment.';
+      return 'The worker accepted your request and is preparing for the appointment.';
     case 'on_the_way':
-      return 'The technician is traveling to your service address in Barangay Tinago.';
+      return 'The technician is on the way to your address in Barangay Tinago.';
     case 'arrived':
       return 'The worker has arrived at your location.';
     case 'in_service':
-      return 'Repair or installation work is currently in progress.';
+      return 'Repair or installation work is currently underway.';
     case 'completed':
-      return 'The service has been completed and verified.';
+      return 'This service has been completed.';
     case 'rejected':
-      return 'The worker was unable to accept this request at this time.';
+      return 'The worker was unable to take this request.';
     case 'cancelled':
       return 'This request was cancelled.';
     default:
@@ -105,9 +103,6 @@ const getStatusDescription = (status: ServiceRequestStatus): string => {
   }
 };
 
-/**
- * Formats ISO timestamp strings into readable dates.
- */
 const formatDateTime = (isoString?: string | null): string => {
   if (!isoString) return 'Flexible / ASAP';
   try {
@@ -162,6 +157,7 @@ const getStepIndex = (status: ServiceRequestStatus): number => {
 export default function SeekerRequestDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const trackingMapHeight = useResponsiveMapHeight('tracking');
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
@@ -169,10 +165,10 @@ export default function SeekerRequestDetailsScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPreviewImageVisible, setIsPreviewImageVisible] = useState(false);
-  const [isCancelModalVisible, setIsCancelModalVisible] = useState(false);
+  const [isCancelSheetVisible, setIsCancelSheetVisible] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
-  const [isMessageModalVisible, setIsMessageModalVisible] = useState(false);
+  const [isMessageSheetVisible, setIsMessageSheetVisible] = useState(false);
   const [existingReview, setExistingReview] = useState<WorkerReview | null>(null);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -204,7 +200,6 @@ export default function SeekerRequestDetailsScreen() {
 
       setRequest(data);
 
-      // Attempt to load rich worker discovery profile for name & avatar
       if (data.worker_id) {
         const { data: workerData } = await getVerifiedWorkerById(data.worker_id);
         if (workerData) {
@@ -234,7 +229,6 @@ export default function SeekerRequestDetailsScreen() {
     };
   }, [fetchDetails]);
 
-  // Subscribe to live worker GPS & status updates for this request
   useEffect(() => {
     if (!requestId || typeof requestId !== 'string') return;
     return subscribeToRequestUpdates(requestId, (partial) => {
@@ -269,18 +263,20 @@ export default function SeekerRequestDetailsScreen() {
       const { data: updated, error: cancelErr } = await cancelSeekerServiceRequest(request.id);
       if (cancelErr || !updated) {
         setCancelError(cancelErr?.message || 'Unable to cancel this request.');
-        setIsCancelModalVisible(false);
+        setIsCancelSheetVisible(false);
         return;
       }
 
       setRequest(updated);
-      setIsCancelModalVisible(false);
+      setIsCancelSheetVisible(false);
+      setToastMessage('Service request cancelled');
     } finally {
       setCancelling(false);
     }
   };
 
   const handleMessagePress = () => {
+    hapticSelection();
     if (request && isRequestChatVisible(request.status)) {
       router.push({
         pathname: '/(seeker)/chat',
@@ -288,7 +284,7 @@ export default function SeekerRequestDetailsScreen() {
       });
       return;
     }
-    setIsMessageModalVisible(true);
+    setIsMessageSheetVisible(true);
   };
 
   const diagnosticImageUri = resolveDiagnosticImageUri(request?.image_path);
@@ -330,7 +326,7 @@ export default function SeekerRequestDetailsScreen() {
 
   const arrivalHeadline =
     request?.status === 'on_the_way'
-      ? `${workerDisplayName} is arriving in ~${etaMins} min`
+      ? `${workerDisplayName} arrives in ~${etaMins} min`
       : request?.status === 'arrived'
       ? `${workerDisplayName} has arrived`
       : request?.status === 'in_service'
@@ -339,20 +335,101 @@ export default function SeekerRequestDetailsScreen() {
       ? `${workerDisplayName} accepted your request`
       : `Waiting for ${workerDisplayName}`;
 
-  if (!loading && !error && request && showLiveMapLayout && destCoords && workerCoords) {
-    const mapHeroHeight = 290 + insets.top;
+  const renderStepper = () => (
+    <View style={styles.stepperRow}>
+      {PROGRESS_STEPS.map((step, idx) => {
+        const isDone = idx < activeStepIdx;
+        const isCurrent = idx === activeStepIdx;
+        return (
+          <React.Fragment key={step.id}>
+            <View style={styles.stepNode}>
+              <View
+                style={[
+                  styles.stepCircle,
+                  isDone && styles.stepCircleDone,
+                  isCurrent && styles.stepCircleCurrent,
+                ]}
+              >
+                <Ionicons
+                  name={isDone ? 'checkmark' : step.icon}
+                  size={14}
+                  color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
+                />
+              </View>
+              <Text
+                style={[
+                  styles.stepLabel,
+                  (isDone || isCurrent) && styles.stepLabelActive,
+                ]}
+                numberOfLines={1}
+              >
+                {step.label}
+              </Text>
+            </View>
+            {idx < PROGRESS_STEPS.length - 1 ? (
+              <View style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]} />
+            ) : null}
+          </React.Fragment>
+        );
+      })}
+    </View>
+  );
 
+  const sharedOverlays = (
+    <>
+      <ImageLightboxModal
+        visible={isPreviewImageVisible}
+        uri={diagnosticImageUri}
+        title="Diagnostic Photo"
+        onClose={() => setIsPreviewImageVisible(false)}
+      />
+
+      <ConfirmBottomSheet
+        visible={isMessageSheetVisible}
+        onClose={() => setIsMessageSheetVisible(false)}
+        title="Chat Not Yet Active"
+        subtitle={`Real-time messaging with ${workerDisplayName} unlocks automatically once they accept your service request.`}
+        iconName="chatbubble-ellipses-outline"
+        iconTone="accent"
+        cancelLabel="Got It"
+      />
+
+      <ConfirmBottomSheet
+        visible={isCancelSheetVisible}
+        onClose={() => {
+          if (!cancelling) setIsCancelSheetVisible(false);
+        }}
+        title="Cancel Service Request?"
+        subtitle="Are you sure you want to cancel this pending request? This action cannot be undone."
+        iconName="close-circle-outline"
+        iconTone="error"
+        cancelLabel="Keep Request"
+        confirmLabel="Cancel Request"
+        confirmVariant="danger"
+        confirmLoading={cancelling}
+        onConfirm={() => void handleConfirmCancel()}
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
+    </>
+  );
+
+  // Active Live Map + Continuous-Curve Arrival Sheet
+  if (!loading && !error && request && showLiveMapLayout && destCoords && workerCoords) {
     return (
       <View style={styles.liveScreenRoot}>
         <StatusBar style="dark" />
 
-        {/* Full-Bleed Live Route / Pin Map (inDrive Style) */}
-        <View style={[styles.liveMapHero, { height: mapHeroHeight }]}>
+        <View style={[styles.liveMapHero, { height: trackingMapHeight }]}>
           {isEnRoute ? (
             <TinagoMapView
               mode="tracking"
               fullBleed
-              height={mapHeroHeight}
+              height={trackingMapHeight}
               selectedCoords={destCoords}
               workerCoords={workerCoords}
               workerLabel={workerDisplayName}
@@ -365,7 +442,7 @@ export default function SeekerRequestDetailsScreen() {
             <TinagoMapView
               mode="directory"
               fullBleed
-              height={mapHeroHeight}
+              height={trackingMapHeight}
               selectedCoords={destCoords}
               directoryPins={[
                 {
@@ -379,7 +456,6 @@ export default function SeekerRequestDetailsScreen() {
             />
           )}
 
-          {/* Floating Back Button */}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
@@ -390,11 +466,10 @@ export default function SeekerRequestDetailsScreen() {
             <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
           </Pressable>
 
-          {/* Floating Top Status / ETA Pill */}
           <View style={[styles.floatingEtaPill, { top: insets.top + 12 }]}>
             <View
               style={[
-                styles.liveTrackGreenDot,
+                styles.liveTrackDot,
                 { backgroundColor: isEnRoute ? Colors.success : Colors.accent },
               ]}
             />
@@ -406,7 +481,6 @@ export default function SeekerRequestDetailsScreen() {
           </View>
         </View>
 
-        {/* Floating White Arrival & Details Sheet */}
         <View style={styles.liveSheetOuter}>
           <View style={styles.liveDragHandleWrap}>
             <View style={styles.liveDragHandle} />
@@ -419,9 +493,8 @@ export default function SeekerRequestDetailsScreen() {
               { paddingBottom: Math.max(insets.bottom + Spacing.xl, Spacing.xxl) },
             ]}
           >
-            {/* Bold Arrival Headline */}
             <View style={styles.arrivalHeaderRow}>
-              <View style={{ flex: 1 }}>
+              <View style={styles.flexOne}>
                 <Text style={styles.arrivalTitle}>{arrivalHeadline}</Text>
                 <Text style={styles.arrivalSubtitle}>
                   {request.category?.name || 'Service'} •{' '}
@@ -438,11 +511,11 @@ export default function SeekerRequestDetailsScreen() {
               />
             </View>
 
-            {/* Worker & Circular Quick Actions Row (inDrive Style) */}
+            {/* Flat Inline Worker Row + 46x46 Circular Quick Actions */}
             <View style={styles.quickActionRow}>
               <View style={styles.quickWorkerLeft}>
                 <Avatar name={workerDisplayName} size="lg" isVerified={isVerifiedWorker} />
-                <View style={{ flex: 1 }}>
+                <View style={styles.flexOne}>
                   <Text style={styles.workerName} numberOfLines={1}>
                     {workerDisplayName}
                   </Text>
@@ -459,7 +532,7 @@ export default function SeekerRequestDetailsScreen() {
                   accessibilityRole="button"
                   accessibilityLabel="Message worker"
                   onPress={handleMessagePress}
-                  style={styles.circleActionItem}
+                  style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
                 >
                   <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
                     <Ionicons name="chatbubble-ellipses" size={20} color={Colors.textInverse} />
@@ -467,32 +540,38 @@ export default function SeekerRequestDetailsScreen() {
                   <Text style={styles.circleActionLabel}>Message</Text>
                 </Pressable>
 
-                {request.status === 'pending' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Cancel request"
-                    onPress={() => {
-                      setCancelError(null);
-                      setIsCancelModalVisible(true);
-                    }}
-                    style={styles.circleActionItem}
-                  >
-                    <View style={[styles.circleActionBtn, styles.circleActionBtnDanger]}>
-                      <Ionicons name="close" size={20} color={Colors.error} />
-                    </View>
-                    <Text style={styles.circleActionLabel}>Cancel</Text>
-                  </Pressable>
-                ) : diagnosticImageUri ? (
+                {diagnosticImageUri ? (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="View attached photo"
-                    onPress={() => setIsPreviewImageVisible(true)}
-                    style={styles.circleActionItem}
+                    onPress={() => {
+                      hapticSelection();
+                      setIsPreviewImageVisible(true);
+                    }}
+                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
                   >
                     <View style={styles.circleActionBtn}>
                       <Ionicons name="image-outline" size={20} color={Colors.textPrimary} />
                     </View>
                     <Text style={styles.circleActionLabel}>Photo</Text>
+                  </Pressable>
+                ) : null}
+
+                {request.status === 'pending' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel request"
+                    onPress={() => {
+                      hapticSelection();
+                      setCancelError(null);
+                      setIsCancelSheetVisible(true);
+                    }}
+                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
+                  >
+                    <View style={[styles.circleActionBtn, styles.circleActionBtnDanger]}>
+                      <Ionicons name="close" size={20} color={Colors.error} />
+                    </View>
+                    <Text style={styles.circleActionLabel}>Cancel</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -505,85 +584,52 @@ export default function SeekerRequestDetailsScreen() {
               </View>
             ) : null}
 
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
-            {/* 4-Step Progress Stepper */}
             <Text style={styles.stepperSectionTitle}>Service Progress</Text>
-            <View style={styles.stepperRow}>
-              {PROGRESS_STEPS.map((step, idx) => {
-                const isDone = idx < activeStepIdx;
-                const isCurrent = idx === activeStepIdx;
-                return (
-                  <React.Fragment key={step.id}>
-                    <View style={styles.stepNode}>
-                      <View
-                        style={[
-                          styles.stepCircle,
-                          isDone && styles.stepCircleDone,
-                          isCurrent && styles.stepCircleCurrent,
-                        ]}
-                      >
-                        <Ionicons
-                          name={isDone ? 'checkmark' : step.icon}
-                          size={14}
-                          color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
-                        />
-                      </View>
-                      <Text
-                        style={[
-                          styles.stepLabel,
-                          (isDone || isCurrent) && styles.stepLabelActive,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {step.label}
-                      </Text>
-                    </View>
-                    {idx < PROGRESS_STEPS.length - 1 && (
-                      <View
-                        style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]}
-                      />
-                    )}
-                  </React.Fragment>
-                );
-              })}
+            {renderStepper()}
+
+            <Divider spacing={Spacing.md} />
+
+            {/* Flat Summary Rows */}
+            <View style={styles.summaryRow}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Problem Description</Text>
+              </View>
+              <Text style={styles.bodyText}>{request.description}</Text>
             </View>
 
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
-            {/* Flat Details Rows (Zero Card Soup) */}
-            <View style={styles.sectionHeader}>
-              <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Problem Description</Text>
+            <View style={styles.summaryRow}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="location-outline" size={16} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Service Address</Text>
+              </View>
+              <Text style={styles.bodyText}>{request.service_address}</Text>
             </View>
-            <Text style={styles.bodyText}>{request.description}</Text>
 
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
-            <View style={styles.sectionHeader}>
-              <Ionicons name="location-outline" size={16} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Service Address</Text>
+            <View style={styles.summaryRow}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Preferred Schedule</Text>
+              </View>
+              <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
             </View>
-            <Text style={styles.bodyText}>{request.service_address}</Text>
-
-            <View style={styles.summaryDivider} />
-
-            <View style={styles.sectionHeader}>
-              <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
-            </View>
-            <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
 
             {diagnosticImageUri ? (
               <>
-                <View style={styles.summaryDivider} />
+                <Divider spacing={Spacing.md} />
                 <View style={styles.sectionHeader}>
                   <Ionicons name="image-outline" size={16} color={Colors.accent} />
                   <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
                 </View>
                 <Pressable
                   onPress={() => setIsPreviewImageVisible(true)}
-                  style={styles.photoPreviewWrapper}
+                  style={({ pressed }) => [styles.photoPreviewWrapper, pressed && styles.pressedFade]}
                 >
                   <Image
                     source={{ uri: diagnosticImageUri }}
@@ -591,7 +637,7 @@ export default function SeekerRequestDetailsScreen() {
                     resizeMode="cover"
                   />
                   <View style={styles.photoOverlayBadge}>
-                    <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
+                    <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
                     <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
                   </View>
                 </Pressable>
@@ -599,116 +645,23 @@ export default function SeekerRequestDetailsScreen() {
             ) : null}
 
             <View style={styles.metaSection}>
-              <Text style={styles.metaLine}>Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}</Text>
+              <Text style={styles.metaLine}>
+                Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
+              </Text>
               <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
             </View>
           </ScrollView>
         </View>
 
-        {/* Modals & Toast */}
-        {diagnosticImageUri && (
-          <Modal
-            visible={isPreviewImageVisible}
-            transparent
-            statusBarTranslucent
-            animationType="fade"
-            onRequestClose={() => setIsPreviewImageVisible(false)}
-          >
-            <View style={styles.imageModalBackdrop}>
-              <View style={styles.imageModalContainer}>
-                <View style={styles.imageModalHeader}>
-                  <Text style={styles.imageModalTitle}>Diagnostic Photo</Text>
-                  <Pressable
-                    onPress={() => setIsPreviewImageVisible(false)}
-                    style={styles.imageModalCloseBtn}
-                  >
-                    <Ionicons name="close" size={20} color="#FFFFFF" />
-                  </Pressable>
-                </View>
-                <Image
-                  source={{ uri: diagnosticImageUri }}
-                  style={styles.fullPreviewImage}
-                  resizeMode="contain"
-                />
-              </View>
-            </View>
-          </Modal>
-        )}
-
-        <Modal
-          visible={isMessageModalVisible}
-          transparent
-          statusBarTranslucent
-          animationType="fade"
-          onRequestClose={() => setIsMessageModalVisible(false)}
-        >
-          <View style={styles.cancelModalBackdrop}>
-            <View style={styles.cancelModalCard}>
-              <Text style={styles.cancelModalTitle}>Chat Not Yet Active</Text>
-              <Text style={styles.cancelModalBody}>
-                Real-time messaging with {workerDisplayName} unlocks automatically once they accept
-                your service request.
-              </Text>
-              <Button
-                title="Got It"
-                variant="primary"
-                size="sm"
-                fullWidth
-                onPress={() => setIsMessageModalVisible(false)}
-              />
-            </View>
-          </View>
-        </Modal>
-
-        <Modal
-          visible={isCancelModalVisible}
-          transparent
-          statusBarTranslucent
-          animationType="fade"
-          onRequestClose={() => {
-            if (!cancelling) setIsCancelModalVisible(false);
-          }}
-        >
-          <View style={styles.cancelModalBackdrop}>
-            <View style={styles.cancelModalCard}>
-              <Text style={styles.cancelModalTitle}>Cancel Service Request?</Text>
-              <Text style={styles.cancelModalBody}>
-                Are you sure you want to cancel this pending request? This action cannot be undone.
-              </Text>
-              <View style={styles.cancelModalActions}>
-                <Button
-                  title="Keep Request"
-                  variant="outline"
-                  size="sm"
-                  disabled={cancelling}
-                  onPress={() => setIsCancelModalVisible(false)}
-                  style={styles.cancelModalBtn}
-                />
-                <Button
-                  title="Confirm Cancel"
-                  variant="danger"
-                  size="sm"
-                  loading={cancelling}
-                  disabled={cancelling}
-                  onPress={handleConfirmCancel}
-                  style={styles.cancelModalBtn}
-                />
-              </View>
-            </View>
-          </View>
-        </Modal>
-
-        <ToastBanner
-          message={toastMessage}
-          tone="success"
-          onHide={() => setToastMessage(null)}
-        />
+        {sharedOverlays}
       </View>
     );
   }
 
+  // Completed / Terminated / Loading / Error View
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+      <StatusBar style="dark" />
       <Header
         title="Request Details"
         subtitle={requestId ? `#REQ-${requestId.slice(0, 8).toUpperCase()}` : undefined}
@@ -741,121 +694,11 @@ export default function SeekerRequestDetailsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: Math.max(insets.bottom + Spacing.xxl, Spacing.huge) },
+          ]}
         >
-          {/* Live GPS Tracking Map (On the Way) OR Pinned Service Location Map (Pending -> In Service) */}
-          {!isTerminated && request.status !== 'completed' ? (() => {
-            const destCoords =
-              request.service_latitude && request.service_longitude
-                ? { latitude: request.service_latitude, longitude: request.service_longitude }
-                : resolveFallbackTinagoCoords(request.service_address);
-            const isEnRoute = request.status === 'on_the_way';
-
-            if (!isEnRoute) {
-              return (
-                <View style={styles.liveTrackCard}>
-                  <View style={styles.liveTrackMapHeader}>
-                    <View style={styles.liveTrackTopRow}>
-                      <View style={styles.liveTrackBadge}>
-                        <Ionicons name="location" size={12} color={Colors.accent} />
-                        <Text style={styles.liveTrackBadgeText}>
-                          {request.service_mode === 'visit_technician'
-                            ? 'TECHNICIAN WORKSHOP LOCATION'
-                            : 'PINNED SERVICE LOCATION'}
-                        </Text>
-                      </View>
-                      <StatusBadge
-                        label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-                        status={getBadgeVariant(request.status)}
-                        size="sm"
-                      />
-                    </View>
-
-                    <TinagoMapView
-                      mode="directory"
-                      height={190}
-                      selectedCoords={destCoords}
-                      directoryPins={[
-                        {
-                          id: request.id,
-                          label:
-                            request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Pin',
-                          available: true,
-                          latitude: destCoords.latitude,
-                          longitude: destCoords.longitude,
-                        },
-                      ]}
-                    />
-                  </View>
-                </View>
-              );
-            }
-
-            const workerCoords =
-              request.worker_latitude && request.worker_longitude
-                ? { latitude: request.worker_latitude, longitude: request.worker_longitude }
-                : resolveFallbackTinagoCoords(workerInfo?.service_area);
-            const distKm = routeMetrics
-              ? routeMetrics.distanceMeters / 1000
-              : calculateDistanceKm(workerCoords, destCoords);
-            const etaMins = routeMetrics
-              ? Math.max(1, Math.round(routeMetrics.durationSeconds / 60))
-              : estimateArrivalMinutes(distKm);
-            const hasLiveGps = Boolean(request.worker_latitude && request.worker_longitude);
-
-            return (
-              <View style={styles.liveTrackCard}>
-                <View style={styles.liveTrackMapHeader}>
-                  <View style={styles.liveTrackTopRow}>
-                    <View style={styles.liveTrackBadge}>
-                      <View style={styles.liveTrackGreenDot} />
-                      <Text style={styles.liveTrackBadgeText}>
-                        {hasLiveGps ? 'LIVE GPS TRACKING' : 'EN ROUTE IN TINAGO'}
-                      </Text>
-                    </View>
-                    <View style={styles.liveTrackEtaPill}>
-                      <Text style={styles.liveTrackEtaText}>
-                        ~{etaMins} min{etaMins === 1 ? '' : 's'} • {formatDistanceLabel(distKm)}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <TinagoMapView
-                    mode="tracking"
-                    height={210}
-                    selectedCoords={destCoords}
-                    workerCoords={workerCoords}
-                    workerLabel={workerDisplayName}
-                    destinationLabel={
-                      request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Home'
-                    }
-                    onRouteCalculated={setRouteMetrics}
-                  />
-                </View>
-
-                <View style={styles.liveTrackFooter}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.liveTrackFooterTitle}>
-                      {workerDisplayName} is on the way
-                    </Text>
-                    <Text style={styles.liveTrackFooterSub}>
-                      {request.service_mode === 'visit_technician'
-                        ? 'Visit Technician mode'
-                        : 'Home Service • Live tracking stops on arrival'}
-                    </Text>
-                  </View>
-                  <Button
-                    title="Message"
-                    variant="primary"
-                    size="sm"
-                    onPress={handleMessagePress}
-                  />
-                </View>
-              </View>
-            );
-          })() : null}
-
-          {/* Post-Job 1-5 Star Rating Prompt once Completed */}
           {request.status === 'completed' ? (
             <RatingPromptCard
               requestId={request.id}
@@ -864,19 +707,35 @@ export default function SeekerRequestDetailsScreen() {
               existingReview={existingReview}
               onSubmitted={(rev) => {
                 setExistingReview(rev);
-                setToastMessage(`Submitted ${rev.rating}★ review for ${workerDisplayName}`);
+                setToastMessage(`Submitted ${rev.rating}-star review for ${workerDisplayName}`);
               }}
             />
           ) : null}
 
-          {/* Status Progression Stepper */}
-          <Card style={styles.stepperCard}>
-            <Text style={styles.stepperSectionTitle}>Service Progress</Text>
+          <Card variant="grouped" padding="lg">
+            <View style={styles.statusHeaderRow}>
+              <StatusBadge
+                label={request.category?.name || 'Service Request'}
+                status="accent"
+                size="sm"
+              />
+              <StatusBadge
+                label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+                status={getBadgeVariant(request.status)}
+                size="sm"
+                showDot
+              />
+            </View>
+
+            <Text style={styles.statusDescription}>{getStatusDescription(request.status)}</Text>
+
+            <Divider spacing={Spacing.md} />
+
             {isTerminated ? (
               <View style={styles.terminatedBanner}>
                 <Ionicons
                   name={request.status === 'rejected' ? 'close-circle' : 'remove-circle'}
-                  size={20}
+                  size={18}
                   color={Colors.error}
                 />
                 <Text style={styles.terminatedBannerText}>
@@ -884,74 +743,13 @@ export default function SeekerRequestDetailsScreen() {
                 </Text>
               </View>
             ) : (
-              <View style={styles.stepperRow}>
-                {PROGRESS_STEPS.map((step, idx) => {
-                  const isDone = idx < activeStepIdx;
-                  const isCurrent = idx === activeStepIdx;
-                  return (
-                    <React.Fragment key={step.id}>
-                      <View style={styles.stepNode}>
-                        <View
-                          style={[
-                            styles.stepCircle,
-                            isDone && styles.stepCircleDone,
-                            isCurrent && styles.stepCircleCurrent,
-                          ]}
-                        >
-                          <Ionicons
-                            name={isDone ? 'checkmark' : step.icon}
-                            size={14}
-                            color={
-                              isDone || isCurrent ? Colors.surface : Colors.textTertiary
-                            }
-                          />
-                        </View>
-                        <Text
-                          style={[
-                            styles.stepLabel,
-                            (isDone || isCurrent) && styles.stepLabelActive,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {step.label}
-                        </Text>
-                      </View>
-                      {idx < PROGRESS_STEPS.length - 1 && (
-                        <View
-                          style={[
-                            styles.stepLine,
-                            idx < activeStepIdx && styles.stepLineDone,
-                          ]}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </View>
+              <>
+                <Text style={styles.stepperSectionTitle}>Service Progress</Text>
+                {renderStepper()}
+              </>
             )}
-          </Card>
 
-          {/* Unified Request Summary Card (Status + Problem + Address + Schedule) */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.statusHeaderRow}>
-              <View style={styles.categoryBadge}>
-                <Ionicons name="pricetag-outline" size={11} color={Colors.accent} />
-                <Text style={styles.categoryBadgeText}>
-                  {request.category?.name || 'Service Request'}
-                </Text>
-              </View>
-              <StatusBadge
-                label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-                status={getBadgeVariant(request.status)}
-                size="md"
-                showDot
-              />
-            </View>
-            <Text style={styles.statusDescription}>
-              {getStatusDescription(request.status)}
-            </Text>
-
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
             <View style={styles.sectionHeader}>
               <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
@@ -959,257 +757,93 @@ export default function SeekerRequestDetailsScreen() {
             </View>
             <Text style={styles.bodyText}>{request.description}</Text>
 
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
             <View style={styles.sectionHeader}>
               <Ionicons name="location-outline" size={16} color={Colors.accent} />
               <Text style={styles.sectionTitle}>Service Address</Text>
             </View>
             <Text style={styles.bodyText}>{request.service_address}</Text>
-            <View style={styles.locationFooterRow}>
-              <Ionicons name="shield-checkmark-outline" size={13} color={Colors.textSecondary} />
-              <Text style={styles.subText}>Barangay Tinago, Cebu City Coverage Area</Text>
-            </View>
 
-            <View style={styles.summaryDivider} />
+            <Divider spacing={Spacing.md} />
 
             <View style={styles.sectionHeader}>
               <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
               <Text style={styles.sectionTitle}>Preferred Schedule</Text>
             </View>
-            <Text style={styles.bodyText}>
-              {formatDateTime(request.preferred_schedule)}
-            </Text>
-          </Card>
+            <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
 
-          {/* Attached Damage / Repair Photo */}
-          {diagnosticImageUri ? (
-            <Card style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="image-outline" size={18} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
-              </View>
-              <Pressable
-                onPress={() => setIsPreviewImageVisible(true)}
-                style={({ pressed }) => [
-                  styles.photoPreviewWrapper,
-                  pressed && { opacity: 0.9 },
-                ]}
-              >
-                <Image
-                  source={{ uri: diagnosticImageUri }}
-                  style={styles.attachedImage}
-                  resizeMode="cover"
-                />
-                <View style={styles.photoOverlayBadge}>
-                  <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
-                  <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
+            {diagnosticImageUri ? (
+              <>
+                <Divider spacing={Spacing.md} />
+                <View style={styles.sectionHeader}>
+                  <Ionicons name="image-outline" size={16} color={Colors.accent} />
+                  <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
                 </View>
-              </Pressable>
-            </Card>
-          ) : request.image_path ? (
-            <Card style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="image-outline" size={18} color={Colors.textSecondary} />
-                <Text style={styles.sectionTitle}>Diagnostic Attachment</Text>
-              </View>
-              <Text style={styles.subText}>
-                Photo reference attached ({request.image_path}), preview unavailable on this device.
-              </Text>
-            </Card>
-          ) : null}
+                <Pressable
+                  onPress={() => setIsPreviewImageVisible(true)}
+                  style={({ pressed }) => [styles.photoPreviewWrapper, pressed && styles.pressedFade]}
+                >
+                  <Image
+                    source={{ uri: diagnosticImageUri }}
+                    style={styles.attachedImage}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.photoOverlayBadge}>
+                    <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
+                    <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
 
-          {/* Assigned Worker Card */}
-          <Card style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="person-outline" size={18} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Assigned Worker</Text>
-            </View>
+            <Divider spacing={Spacing.md} />
 
+            {/* Flat Inline Assigned Worker Row */}
             <View style={styles.workerRow}>
-              <Avatar
-                name={workerDisplayName}
-                size="lg"
-                isVerified={isVerifiedWorker}
-              />
-              <View style={styles.workerInfo}>
-                <View style={styles.workerNameRow}>
-                  <Text style={styles.workerName}>{workerDisplayName}</Text>
-                  {isVerifiedWorker && (
-                    <Ionicons
-                      name="checkmark-circle"
-                      size={16}
-                      color={Colors.accent}
-                      style={styles.verifiedIcon}
-                    />
-                  )}
-                </View>
+              <Avatar name={workerDisplayName} size="lg" isVerified={isVerifiedWorker} />
+              <View style={styles.flexOne}>
+                <Text style={styles.workerName}>{workerDisplayName}</Text>
                 <Text style={styles.workerSub}>
                   {request.category?.name
                     ? `${request.category.name} Specialist`
                     : 'Skilled Technician'}
                 </Text>
-                {workerInfo?.service_area && (
-                  <Text style={styles.workerMeta}>
-                    Area: {workerInfo.service_area}
-                  </Text>
-                )}
-                {workerInfo?.experience_years !== null &&
-                  workerInfo?.experience_years !== undefined && (
-                    <Text style={styles.workerMeta}>
-                      {workerInfo.experience_years} years experience
-                    </Text>
-                  )}
+                {workerInfo?.service_area ? (
+                  <Text style={styles.workerMeta}>{workerInfo.service_area}</Text>
+                ) : null}
               </View>
-            </View>
-
-            <View style={styles.workerActions}>
               <Button
-                title="Message Worker"
+                title="Chat"
                 variant="outline"
                 size="sm"
                 onPress={handleMessagePress}
-                style={styles.fullWidth}
               />
-              {request.status === 'pending' ? (
-                <Button
-                  title="Cancel Request"
-                  variant="danger"
-                  size="sm"
-                  onPress={() => {
-                    setCancelError(null);
-                    setIsCancelModalVisible(true);
-                  }}
-                  style={styles.fullWidth}
-                />
-              ) : null}
             </View>
-
-            {cancelError ? (
-              <View style={styles.cancelErrorBanner}>
-                <Ionicons name="alert-circle" size={16} color={Colors.error} />
-                <Text style={styles.cancelErrorText}>{cancelError}</Text>
-              </View>
-            ) : null}
           </Card>
 
-          {/* Timestamps & Technical Reference */}
           <View style={styles.metaSection}>
             <Text style={styles.metaLine}>
-              Request ID: {request.id}
+              Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
             </Text>
-            <Text style={styles.metaLine}>
-              Submitted: {formatDateTime(request.created_at)}
-            </Text>
-            <Text style={styles.metaLine}>
-              Last Updated: {formatDateTime(request.updated_at)}
-            </Text>
+            <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
+            <Text style={styles.metaLine}>Last Updated: {formatDateTime(request.updated_at)}</Text>
           </View>
         </ScrollView>
       )}
 
-      {/* Modal for full photo preview */}
-      {diagnosticImageUri && (
-        <Modal
-          visible={isPreviewImageVisible}
-          transparent
-          statusBarTranslucent
-          animationType="fade"
-          onRequestClose={() => setIsPreviewImageVisible(false)}
-        >
-          <View style={styles.imageModalBackdrop}>
-            <View style={styles.imageModalContainer}>
-              <View style={styles.imageModalHeader}>
-                <Text style={styles.imageModalTitle}>Diagnostic Photo</Text>
-                <Pressable
-                  onPress={() => setIsPreviewImageVisible(false)}
-                  style={styles.imageModalCloseBtn}
-                >
-                  <Ionicons name="close" size={20} color="#FFFFFF" />
-                </Pressable>
-              </View>
-              <Image
-                source={{ uri: diagnosticImageUri }}
-                style={styles.fullPreviewImage}
-                resizeMode="contain"
-              />
-            </View>
-          </View>
-        </Modal>
-      )}
-
-      {/* Modal for messaging info */}
-      <Modal
-        visible={isMessageModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setIsMessageModalVisible(false)}
-      >
-        <View style={styles.cancelModalBackdrop}>
-          <View style={styles.cancelModalCard}>
-            <Text style={styles.cancelModalTitle}>Chat Not Yet Active</Text>
-            <Text style={styles.cancelModalBody}>
-              Real-time messaging with {workerDisplayName} unlocks automatically once they accept your service request.
-            </Text>
-            <Button
-              title="Got It"
-              variant="primary"
-              size="sm"
-              fullWidth
-              onPress={() => setIsMessageModalVisible(false)}
-            />
-          </View>
-        </View>
-      </Modal>
-      {/* Modal for cancel request confirmation */}
-      <Modal
-        visible={isCancelModalVisible}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!cancelling) setIsCancelModalVisible(false);
-        }}
-      >
-        <View style={styles.cancelModalBackdrop}>
-          <View style={styles.cancelModalCard}>
-            <Text style={styles.cancelModalTitle}>Cancel Service Request?</Text>
-            <Text style={styles.cancelModalBody}>
-              Are you sure you want to cancel this pending request? This action cannot be undone.
-            </Text>
-            <View style={styles.cancelModalActions}>
-              <Button
-                title="Keep Request"
-                variant="outline"
-                size="sm"
-                disabled={cancelling}
-                onPress={() => setIsCancelModalVisible(false)}
-                style={styles.cancelModalBtn}
-              />
-              <Button
-                title="Confirm Cancel"
-                variant="danger"
-                size="sm"
-                loading={cancelling}
-                disabled={cancelling}
-                onPress={handleConfirmCancel}
-                style={styles.cancelModalBtn}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-      <ToastBanner
-        message={toastMessage}
-        tone="success"
-        onHide={() => setToastMessage(null)}
-      />
+      {sharedOverlays}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flexOne: {
+    flex: 1,
+  },
+  pressedFade: {
+    opacity: 0.85,
+  },
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
@@ -1221,14 +855,16 @@ const styles = StyleSheet.create({
   liveMapHero: {
     width: '100%',
     position: 'relative',
-    backgroundColor: '#EEF2F6',
+    backgroundColor: Colors.surfaceMuted,
   },
   floatingBackBtn: {
     position: 'absolute',
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.card,
@@ -1240,52 +876,60 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     ...Shadows.card,
   },
+  liveTrackDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
   floatingEtaPillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   liveSheetOuter: {
     flex: 1,
     marginTop: -22,
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: BorderRadius.sheet,
+    borderTopRightRadius: BorderRadius.sheet,
     borderCurve: 'continuous',
-    ...Shadows.elevated,
+    ...Shadows.sheet,
   },
   liveDragHandleWrap: {
     alignItems: 'center',
     paddingTop: 10,
-    paddingBottom: 4,
+    paddingBottom: 6,
   },
   liveDragHandle: {
-    width: 38,
+    width: 40,
     height: 4,
     borderRadius: 2,
     backgroundColor: Colors.borderStrong,
   },
   liveSheetScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xs,
   },
   arrivalHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
-    gap: Spacing.sm,
+    gap: Spacing.md,
     marginBottom: Spacing.md,
   },
   arrivalTitle: {
     fontSize: Typography.sizes.xl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    lineHeight: 26,
+    lineHeight: Typography.lineHeights.xl,
   },
   arrivalSubtitle: {
     fontSize: Typography.sizes.xs,
@@ -1297,17 +941,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
+    paddingVertical: Spacing.xs,
   },
   quickWorkerLeft: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm + 2,
+    gap: Spacing.md,
   },
   circleActionsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
   },
   circleActionItem: {
     alignItems: 'center',
@@ -1317,71 +962,24 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
   circleActionBtnPrimary: {
     backgroundColor: Colors.accent,
-    ...Shadows.subtle,
+    borderColor: Colors.accent,
   },
   circleActionBtnDanger: {
     backgroundColor: Colors.errorLight,
+    borderColor: Colors.errorBorder,
   },
   circleActionLabel: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
     color: Colors.textSecondary,
-  },
-  cancelErrorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-    padding: Spacing.sm,
-    backgroundColor: Colors.errorLight,
-    borderWidth: 1,
-    borderColor: Colors.errorBorder,
-    borderRadius: BorderRadius.md,
-  },
-  cancelErrorText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.errorDark,
-  },
-  cancelModalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  cancelModalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  cancelModalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  cancelModalBody: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.lg,
-  },
-  cancelModalActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  cancelModalBtn: {
-    flex: 1,
   },
   centerContainer: {
     flex: 1,
@@ -1395,97 +993,148 @@ const styles = StyleSheet.create({
   content: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.xxxl + Spacing.md,
-  },
-  summaryDivider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: Spacing.md,
-  },
-  statusCard: {
-    padding: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.subtle,
   },
   statusHeaderRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  categoryBadge: {
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.xs,
-  },
-  categoryBadgeText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
   statusDescription: {
     fontSize: Typography.sizes.sm,
     color: Colors.textSecondary,
-    lineHeight: 20,
-    marginTop: Spacing.xs,
+    lineHeight: Typography.lineHeights.sm,
+    marginTop: Spacing.sm,
   },
-  sectionCard: {
-    padding: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
+  terminatedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.errorLight,
     borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+  },
+  terminatedBannerText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.errorDark,
+  },
+  stepperSectionTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: Spacing.sm,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  stepNode: {
+    alignItems: 'center',
+    width: 64,
+    gap: 5,
+  },
+  stepCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceSecondary,
+    borderWidth: 1.5,
     borderColor: Colors.border,
-    ...Shadows.subtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepCircleDone: {
+    backgroundColor: Colors.success,
+    borderColor: Colors.success,
+  },
+  stepCircleCurrent: {
+    backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
+  },
+  stepLabel: {
+    fontSize: 10,
+    fontWeight: Typography.weights.medium,
+    color: Colors.textTertiary,
+    textAlign: 'center',
+  },
+  stepLabelActive: {
+    color: Colors.textPrimary,
+    fontWeight: Typography.weights.semibold,
+  },
+  stepLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: Colors.border,
+    marginBottom: 16,
+  },
+  stepLineDone: {
+    backgroundColor: Colors.success,
+  },
+  summaryRow: {
+    gap: 4,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.xs,
-    marginBottom: Spacing.sm,
+    gap: Spacing.xs + 2,
+    marginBottom: 4,
   },
   sectionTitle: {
-    fontSize: Typography.sizes.sm,
+    fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
   bodyText: {
-    fontSize: Typography.sizes.md,
+    fontSize: Typography.sizes.sm,
     color: Colors.textPrimary,
-    lineHeight: 22,
+    lineHeight: Typography.lineHeights.sm,
   },
-  subText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginTop: 4,
+  photoPreviewWrapper: {
+    position: 'relative',
+    marginTop: Spacing.xs,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: Colors.surfaceMuted,
+  },
+  attachedImage: {
+    width: '100%',
+    height: 180,
+  },
+  photoOverlayBadge: {
+    position: 'absolute',
+    right: Spacing.sm,
+    bottom: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.scrimHeavy,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+  },
+  photoOverlayText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
   },
   workerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceSecondary,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.lg,
     gap: Spacing.md,
-  },
-  workerInfo: {
-    flex: 1,
-  },
-  workerNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
   },
   workerName: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-  },
-  verifiedIcon: {
-    marginLeft: 2,
   },
   workerSub: {
     fontSize: Typography.sizes.xs,
@@ -1497,288 +1146,30 @@ const styles = StyleSheet.create({
     color: Colors.textTertiary,
     marginTop: 2,
   },
-  workerActions: {
+  cancelErrorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    backgroundColor: Colors.errorLight,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm,
     marginTop: Spacing.sm,
-    gap: Spacing.sm,
   },
-  fullWidth: {
-    width: '100%',
+  cancelErrorText: {
+    flex: 1,
+    fontSize: Typography.sizes.xs,
+    color: Colors.errorDark,
   },
   metaSection: {
-    paddingVertical: Spacing.md,
+    marginTop: Spacing.lg,
+    gap: 3,
     alignItems: 'center',
-    gap: 4,
   },
   metaLine: {
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
-    textAlign: 'center',
-  },
-  stepperCard: {
-    padding: Spacing.lg,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    ...Shadows.subtle,
-  },
-  stepperSectionTitle: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: Spacing.md,
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.xs,
-  },
-  stepNode: {
-    alignItems: 'center',
-    width: 68,
-  },
-  stepCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: Colors.surfaceSecondary,
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 6,
-  },
-  stepCircleDone: {
-    backgroundColor: Colors.success,
-    borderColor: Colors.success,
-  },
-  stepCircleCurrent: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
-  },
-  stepLabel: {
-    fontSize: 10.5,
-    fontWeight: Typography.weights.medium,
-    color: Colors.textTertiary,
-    textAlign: 'center',
-  },
-  stepLabelActive: {
-    color: Colors.textPrimary,
-    fontWeight: Typography.weights.bold,
-  },
-  stepLine: {
-    flex: 1,
-    height: 2,
-    backgroundColor: Colors.divider,
-    marginHorizontal: 2,
-    marginBottom: 18,
-  },
-  stepLineDone: {
-    backgroundColor: Colors.success,
-  },
-  terminatedBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: Colors.errorLight,
-    padding: Spacing.md,
-    borderRadius: BorderRadius.md,
-  },
-  terminatedBannerText: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.errorDark,
-  },
-  locationFooterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 4,
-  },
-  photoPreviewWrapper: {
-    borderRadius: BorderRadius.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    position: 'relative',
-    marginTop: Spacing.xs,
-  },
-  attachedImage: {
-    width: '100%',
-    height: 180,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  photoOverlayBadge: {
-    position: 'absolute',
-    bottom: Spacing.sm,
-    right: Spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-    borderRadius: BorderRadius.full,
-  },
-  photoOverlayText: {
-    fontSize: Typography.sizes.xxs,
-    color: '#FFFFFF',
-    fontWeight: Typography.weights.semibold,
-  },
-  imageModalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: Spacing.lg,
-  },
-  imageModalContainer: {
-    width: '100%',
-    maxHeight: '80%',
-    backgroundColor: '#0F172A',
-    borderRadius: BorderRadius.xl,
-    overflow: 'hidden',
-  },
-  imageModalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: 'rgba(255, 255, 255, 0.1)',
-  },
-  imageModalTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: '#FFFFFF',
-  },
-  imageModalCloseBtn: {
-    padding: 4,
-  },
-  fullPreviewImage: {
-    width: '100%',
-    height: 320,
-    backgroundColor: '#000000',
-  },
-  liveTrackCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-    borderRadius: BorderRadius.xl,
-    overflow: 'hidden',
-    ...Shadows.card,
-  },
-  liveTrackMapHeader: {
-    backgroundColor: '#EBF2FE',
-    padding: Spacing.md,
-    gap: Spacing.md,
-  },
-  liveTrackTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.xs,
-  },
-  liveTrackBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  liveTrackGreenDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.success,
-  },
-  liveTrackBadgeText: {
-    fontSize: 10,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    letterSpacing: 0.3,
-  },
-  liveTrackEtaPill: {
-    backgroundColor: Colors.heroDark,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  liveTrackEtaText: {
-    fontSize: 11,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textInverse,
-  },
-  liveTrackRouteVisual: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.sm,
-  },
-  livePinGroup: {
-    alignItems: 'center',
-    gap: 4,
-    maxWidth: 100,
-  },
-  liveWorkerPin: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.surface,
-    ...Shadows.subtle,
-  },
-  liveHomePin: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: Colors.success,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Colors.surface,
-    ...Shadows.subtle,
-  },
-  livePinLabel: {
-    fontSize: 11,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  liveRouteDashedLine: {
-    flex: 1,
-    height: 2,
-    borderStyle: 'dashed',
-    borderWidth: 1.5,
-    borderColor: Colors.accent,
-    marginBottom: 18,
-  },
-  liveTrackFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    padding: Spacing.md,
-    backgroundColor: Colors.surface,
-  },
-  liveTrackFooterTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  liveTrackFooterSub: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
 });

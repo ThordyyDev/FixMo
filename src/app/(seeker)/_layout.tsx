@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { BorderRadius, Colors, Layout, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ChatNotificationBanner } from '@/components';
-import { useChatNotifications } from '@/hooks/useChatNotifications';
+import { useChatNotifications, useReducedMotion } from '@/hooks';
+import { hapticLight, hapticSelection } from '@/utils/haptics';
 
 const HIDDEN_TAB_BAR_ROUTES = new Set(['request', 'request-details', 'scan', 'chat', 'worker-profile']);
 const VISIBLE_TABS = new Set(['index', 'requests', 'scan', 'messages', 'profile']);
@@ -39,6 +40,8 @@ function FloatingSeekerTabBar({
   insets,
   unreadMessagesCount,
 }: TabBarProps & { unreadMessagesCount: number }) {
+  const reducedMotion = useReducedMotion();
+  const [fabScale] = useState(() => new Animated.Value(1));
   const activeRoute = state.routes[state.index];
 
   if (activeRoute && HIDDEN_TAB_BAR_ROUTES.has(activeRoute.name)) {
@@ -47,6 +50,24 @@ function FloatingSeekerTabBar({
 
   const bottomMargin = insets.bottom > 0 ? insets.bottom + 4 : Platform.OS === 'web' ? 12 : 14;
   const visibleRoutes = state.routes.filter((r) => VISIBLE_TABS.has(r.name));
+
+  const handleFabPressIn = () => {
+    if (reducedMotion) return;
+    Animated.spring(fabScale, {
+      toValue: 0.93,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
+    }).start();
+  };
+
+  const handleFabPressOut = () => {
+    if (reducedMotion) return;
+    Animated.spring(fabScale, {
+      toValue: 1,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
+    }).start();
+  };
 
   return (
     <View style={[styles.outerWrap, { paddingBottom: bottomMargin }]}>
@@ -57,8 +78,10 @@ function FloatingSeekerTabBar({
           const isFocused = activeRoute?.key === route.key;
 
           const onPress = () => {
-            if (Platform.OS !== 'web') {
-              void Haptics.selectionAsync().catch(() => {});
+            if (meta.isCenter) {
+              hapticLight();
+            } else {
+              hapticSelection();
             }
             const event = emitter.emit({
               type: 'tabPress',
@@ -72,20 +95,21 @@ function FloatingSeekerTabBar({
 
           if (meta.isCenter) {
             return (
-              <Pressable
+              <Animated.View
                 key={route.key}
-                accessibilityRole="button"
-                accessibilityLabel="Open AI Damage Scan"
-                onPress={onPress}
-                style={({ pressed }) => [
-                  styles.centerSlot,
-                  pressed && styles.centerSlotPressed,
-                ]}
+                style={[styles.centerSlot, !reducedMotion && { transform: [{ scale: fabScale }] }]}
               >
-                <View style={[styles.centerFab, isFocused && styles.centerFabActive]}>
-                  <Ionicons name="camera" size={22} color={Colors.textInverse} />
-                </View>
-              </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Open AI Damage Scan"
+                  onPress={onPress}
+                  onPressIn={handleFabPressIn}
+                  onPressOut={handleFabPressOut}
+                  style={[styles.centerFab, isFocused && styles.centerFabActive]}
+                >
+                  <Ionicons name="camera" size={23} color={Colors.textInverse} />
+                </Pressable>
+              </Animated.View>
             );
           }
 
@@ -97,7 +121,7 @@ function FloatingSeekerTabBar({
               onPress={onPress}
               style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
             >
-              <View style={styles.iconBadgeWrap}>
+              <View style={[styles.iconPill, isFocused && styles.iconPillActive]}>
                 <Ionicons
                   name={isFocused ? meta.iconFocused : meta.icon}
                   size={20}
@@ -169,15 +193,49 @@ const styles = StyleSheet.create({
   layoutRoot: {
     flex: 1,
   },
-  iconBadgeWrap: {
+  outerWrap: {
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+  },
+  pillBar: {
+    height: Layout.floatingTabBarHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.tabPill,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.sm,
+    ...Shadows.floating,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingVertical: 4,
+  },
+  tabItemPressed: {
+    opacity: 0.78,
+  },
+  iconPill: {
     position: 'relative',
+    width: 44,
+    height: 28,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconPillActive: {
+    backgroundColor: Colors.accentLight,
+  },
   tabBadge: {
     position: 'absolute',
-    top: -5,
-    right: -10,
+    top: -3,
+    right: 2,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
@@ -192,35 +250,8 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
-  },
-  outerWrap: {
-    backgroundColor: Colors.background,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.xs,
-  },
-  pillBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.full,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 7,
-    ...Shadows.card,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 2,
-  },
-  tabItemPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
   tabLabel: {
     fontSize: Typography.sizes.xxs,
@@ -229,7 +260,7 @@ const styles = StyleSheet.create({
   },
   tabLabelActive: {
     color: Colors.accent,
-    fontWeight: Typography.weights.semibold,
+    fontWeight: Typography.weights.bold,
   },
   tabLabelInactive: {
     color: Colors.textSecondary,
@@ -237,22 +268,19 @@ const styles = StyleSheet.create({
   centerSlot: {
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: -24,
+    marginTop: -Layout.floatingTabFabOverhang,
     paddingHorizontal: Spacing.xs,
   },
-  centerSlotPressed: {
-    transform: [{ scale: 0.94 }],
-  },
   centerFab: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     backgroundColor: Colors.accent,
     borderWidth: 4,
     borderColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadows.elevated,
+    ...Shadows.floating,
   },
   centerFabActive: {
     backgroundColor: Colors.accentHover,

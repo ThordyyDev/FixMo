@@ -6,7 +6,6 @@ import {
   View,
   ScrollView,
   Pressable,
-  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,88 +13,51 @@ import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/
 import {
   Avatar,
   Button,
-  TextInput,
+  Card,
+  ConfirmBottomSheet,
+  FormBottomSheet,
+  ListItem,
+  SectionHeader,
   SupabaseConnectionCard,
+  TextInput,
+  ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFloatingTabClearance } from '@/hooks';
+import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { updateProfile, validateAge, validatePhoneNumber } from '@/services/profile';
-
-interface MenuItemProps {
-  icon: keyof typeof Ionicons.glyphMap;
-  title: string;
-  subtitle?: string;
-  badge?: string;
-  onPress: () => void;
-  showDivider?: boolean;
-}
-
-const MenuItem: React.FC<MenuItemProps> = ({
-  icon,
-  title,
-  subtitle,
-  badge,
-  onPress,
-  showDivider = true,
-}) => (
-  <>
-    <Pressable
-      style={({ pressed }) => [
-        styles.menuItem,
-        pressed && styles.menuItemPressed,
-      ]}
-      onPress={onPress}
-    >
-      <View style={styles.menuLeft}>
-        <Ionicons name={icon} size={20} color={Colors.textSecondary} />
-        <View style={styles.menuTextGroup}>
-          <Text style={styles.menuTitle}>{title}</Text>
-          {subtitle ? <Text style={styles.menuSubtitle}>{subtitle}</Text> : null}
-        </View>
-      </View>
-      <View style={styles.menuRight}>
-        {badge ? (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{badge}</Text>
-          </View>
-        ) : null}
-        <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
-      </View>
-    </Pressable>
-    {showDivider && <View style={styles.menuDivider} />}
-  </>
-);
 
 export default function SeekerProfileScreen() {
   const router = useRouter();
+  const bottomClearance = useFloatingTabClearance({ hasFabOverhang: true });
   const { user, profile, signOut, refreshProfile } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
-  // Edit Personal Info modal state
-  const [showEditModal, setShowEditModal] = useState(false);
+  // Edit Personal Info sheet state
+  const [showEditSheet, setShowEditSheet] = useState(false);
   const [fullNameInput, setFullNameInput] = useState('');
   const [ageInput, setAgeInput] = useState('');
   const [phoneInput, setPhoneInput] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileFormError, setProfileFormError] = useState<string | null>(null);
-  const [profileSaveSuccess, setProfileSaveSuccess] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Info modal state (Helpdesk / About)
-  const [infoModal, setInfoModal] = useState<'helpdesk' | 'about' | null>(null);
+  // Info sheet state (Helpdesk / About)
+  const [infoSheet, setInfoSheet] = useState<'helpdesk' | 'about' | null>(null);
   const [showDevTools, setShowDevTools] = useState(false);
 
-  const handleOpenEditModal = () => {
+  const handleOpenEditSheet = () => {
+    hapticSelection();
     setFullNameInput(profile?.full_name || '');
     setAgeInput(profile?.age !== null && profile?.age !== undefined ? String(profile.age) : '');
     setPhoneInput(profile?.phone || '');
     setProfileFormError(null);
-    setProfileSaveSuccess(null);
-    setShowEditModal(true);
+    setShowEditSheet(true);
   };
 
   const handleSavePersonalInfo = async () => {
     if (!user?.id || savingProfile) return;
     setProfileFormError(null);
-    setProfileSaveSuccess(null);
 
     const payload: { full_name?: string | null; age?: number | null; phone?: string | null } = {
       full_name: fullNameInput.trim() || null,
@@ -131,7 +93,9 @@ export default function SeekerProfileScreen() {
       }
 
       await refreshProfile();
-      setProfileSaveSuccess('Personal information saved.');
+      hapticSuccess();
+      setShowEditSheet(false);
+      setToastMessage('Personal information updated');
     } finally {
       setSavingProfile(false);
     }
@@ -169,78 +133,102 @@ export default function SeekerProfileScreen() {
       : profile.role
     : 'Service Seeker';
 
+  const contactSummary = [profile?.phone, displayEmail].filter(Boolean).join(' • ');
+
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
       >
-        {/* Profile Header */}
-        <View style={styles.profileSection}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Edit personal information"
-            onPress={handleOpenEditModal}
-            style={styles.avatarWrapper}
-          >
-            <Avatar name={displayName} size="xl" isVerified={profile?.role === 'admin'} />
-            <View style={styles.editPencilBadge}>
-              <Ionicons name="pencil" size={12} color={Colors.textPrimary} />
-            </View>
-          </Pressable>
+        {/* Clean 3-Line Profile Header Card */}
+        <Card variant="grouped" padding="lg" style={styles.profileCard}>
+          <View style={styles.profileRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Edit personal information"
+              onPress={handleOpenEditSheet}
+              style={styles.avatarWrapper}
+            >
+              <Avatar name={displayName} size="lg" isVerified={profile?.role === 'admin'} />
+              <View style={styles.editPencilBadge}>
+                <Ionicons name="pencil" size={11} color={Colors.textPrimary} />
+              </View>
+            </Pressable>
 
-          <View style={styles.profileInfo}>
-            <Text style={styles.userName}>{displayName}</Text>
-            <Text style={styles.userHandle}>{usernameHandle}</Text>
-            <Text style={styles.userRole}>
-              {displayRole} • Barangay Tinago
-              {profile?.age ? ` • Age ${profile.age}` : ''}
-            </Text>
-            {displayEmail ? <Text style={styles.userEmail}>{displayEmail}</Text> : null}
-            {profile?.phone ? <Text style={styles.userEmail}>{profile.phone}</Text> : null}
+            <View style={styles.profileInfo}>
+              <Text style={styles.userName} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={styles.userSubtitle} numberOfLines={1}>
+                {usernameHandle} · {displayRole}
+              </Text>
+              {contactSummary ? (
+                <Text style={styles.userMeta} numberOfLines={1}>
+                  {contactSummary}
+                </Text>
+              ) : null}
+            </View>
           </View>
-        </View>
+        </Card>
 
         {/* Section: Account */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>Account</Text>
-          <View style={styles.menuGroup}>
-            <MenuItem
-              icon="person-outline"
+          <SectionHeader title="Account" />
+          <Card variant="grouped" padding="none">
+            <ListItem
+              leftIcon="person-outline"
+              tone="accent"
               title="Personal Information"
-              subtitle={profile?.phone ? `${displayName} • ${profile.phone}` : 'Add full name & contact phone'}
-              showDivider={false}
-              onPress={handleOpenEditModal}
+              subtitle={
+                profile?.phone
+                  ? `${displayName} • ${profile.phone}`
+                  : 'Add full name, age, and mobile number'
+              }
+              showChevron
+              isLast
+              onPress={handleOpenEditSheet}
             />
-          </View>
+          </Card>
         </View>
 
         {/* Section: Support & Info */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>Support & Info</Text>
-          <View style={styles.menuGroup}>
-            <MenuItem
-              icon="help-circle-outline"
+          <SectionHeader title="Support & Info" />
+          <Card variant="grouped" padding="none">
+            <ListItem
+              leftIcon="help-circle-outline"
+              tone="success"
               title="Tinago Community Helpdesk"
-              onPress={() => setInfoModal('helpdesk')}
+              subtitle="Barangay Tinago Hall assistance & verification"
+              showChevron
+              onPress={() => {
+                hapticSelection();
+                setInfoSheet('helpdesk');
+              }}
             />
-            <MenuItem
-              icon="information-circle-outline"
+            <ListItem
+              leftIcon="information-circle-outline"
               title="About FixMo"
-              showDivider={false}
-              onPress={() => setInfoModal('about')}
+              subtitle="Barangay Tinago Skilled Trades Platform"
+              showChevron
+              isLast
+              onPress={() => {
+                hapticSelection();
+                setInfoSheet('about');
+              }}
             />
-          </View>
+          </Card>
         </View>
 
-        {/* Sign Out Button */}
+        {/* Sign Out Action */}
         <View style={styles.signOutContainer}>
           <Button
             title={signingOut ? 'Signing Out...' : 'Sign Out'}
             variant="outline"
             size="md"
             loading={signingOut}
-            onPress={handleSignOut}
+            onPress={() => void handleSignOut()}
             fullWidth
             leftIcon={<Ionicons name="log-out-outline" size={18} color={Colors.error} />}
             textStyle={{ color: Colors.error }}
@@ -282,127 +270,81 @@ export default function SeekerProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* Edit Personal Information Modal */}
-      <Modal
-        visible={showEditModal}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
-          if (!savingProfile) setShowEditModal(false);
+      {/* Keyboard-Aware Personal Information Form Bottom Sheet */}
+      <FormBottomSheet
+        visible={showEditSheet}
+        onClose={() => {
+          if (!savingProfile) setShowEditSheet(false);
+        }}
+        title="Personal Information"
+        subtitle="Keep your name and phone number up to date so assigned workers can reach you."
+        primaryLabel="Save Changes"
+        onPrimaryPress={() => void handleSavePersonalInfo()}
+        primaryLoading={savingProfile}
+        secondaryLabel="Cancel"
+        onSecondaryPress={() => {
+          if (!savingProfile) setShowEditSheet(false);
         }}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Personal Information</Text>
-              <Pressable
-                onPress={() => {
-                  if (!savingProfile) setShowEditModal(false);
-                }}
-                hitSlop={8}
-              >
-                <Ionicons name="close" size={22} color={Colors.textSecondary} />
-              </Pressable>
-            </View>
-
-            <Text style={styles.modalDesc}>
-              Update your name and phone number so assigned skilled workers can reach you.
-            </Text>
-
-            {profileFormError ? (
-              <View style={styles.errorBanner}>
-                <Ionicons name="alert-circle" size={16} color={Colors.error} />
-                <Text style={styles.errorBannerText}>{profileFormError}</Text>
-              </View>
-            ) : null}
-
-            {profileSaveSuccess ? (
-              <View style={styles.successBanner}>
-                <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                <Text style={styles.successBannerText}>{profileSaveSuccess}</Text>
-              </View>
-            ) : null}
-
-            <TextInput
-              label="Full Name"
-              placeholder="e.g. Juan Dela Cruz"
-              value={fullNameInput}
-              onChangeText={setFullNameInput}
-              autoCapitalize="words"
-              containerStyle={styles.inputSpacing}
-            />
-
-            <TextInput
-              label="Age"
-              placeholder="e.g. 26"
-              value={ageInput}
-              onChangeText={(text) => setAgeInput(text.replace(/[^0-9]/g, ''))}
-              keyboardType="numeric"
-              maxLength={3}
-              containerStyle={styles.inputSpacing}
-            />
-
-            <TextInput
-              label="Contact Phone Number"
-              placeholder="e.g. 0917 123 4567"
-              value={phoneInput}
-              onChangeText={setPhoneInput}
-              keyboardType="phone-pad"
-              containerStyle={styles.inputSpacing}
-            />
-
-            <View style={styles.modalActions}>
-              <Button
-                title="Close"
-                variant="outline"
-                size="sm"
-                disabled={savingProfile}
-                onPress={() => setShowEditModal(false)}
-                style={styles.modalBtn}
-              />
-              <Button
-                title="Save Changes"
-                variant="primary"
-                size="sm"
-                loading={savingProfile}
-                disabled={savingProfile}
-                onPress={handleSavePersonalInfo}
-                style={styles.modalBtn}
-              />
-            </View>
+        {profileFormError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={16} color={Colors.error} />
+            <Text style={styles.errorBannerText}>{profileFormError}</Text>
           </View>
-        </View>
-      </Modal>
+        ) : null}
 
-      {/* Helpdesk / About Info Modal */}
-      <Modal
-        visible={infoModal !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setInfoModal(null)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>
-              {infoModal === 'helpdesk' ? 'Tinago Community Helpdesk' : 'About FixMo'}
-            </Text>
-            <Text style={styles.modalDesc}>
-              {infoModal === 'helpdesk'
-                ? 'Barangay Tinago Hall Assistance Desk, Cebu City.\n\nHours: Monday–Saturday, 8:00 AM – 5:00 PM.\nFor urgent worker verification or service request concerns, coordinate directly with the Barangay Tinago LGU Helpdesk.'
-                : 'FixMo is a mobile-based, camera-driven AI image classification and service-matching platform developed for Barangay Tinago, Cebu City (BSIT Capstone Project, Cebu Eastern College).'}
-            </Text>
-            <Button
-              title="Close"
-              variant="primary"
-              size="sm"
-              fullWidth
-              onPress={() => setInfoModal(null)}
-            />
-          </View>
-        </View>
-      </Modal>
+        <TextInput
+          label="Full Name"
+          surface="subtle"
+          placeholder="e.g. Juan Dela Cruz"
+          value={fullNameInput}
+          onChangeText={setFullNameInput}
+          autoCapitalize="words"
+          containerStyle={styles.inputSpacing}
+        />
+
+        <TextInput
+          label="Age"
+          surface="subtle"
+          placeholder="e.g. 26"
+          value={ageInput}
+          onChangeText={(text) => setAgeInput(text.replace(/[^0-9]/g, ''))}
+          keyboardType="numeric"
+          maxLength={3}
+          containerStyle={styles.inputSpacing}
+        />
+
+        <TextInput
+          label="Contact Phone Number"
+          surface="subtle"
+          placeholder="e.g. 0917 123 4567"
+          value={phoneInput}
+          onChangeText={setPhoneInput}
+          keyboardType="phone-pad"
+          containerStyle={styles.lastInputSpacing}
+        />
+      </FormBottomSheet>
+
+      {/* Helpdesk / About Info Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={infoSheet !== null}
+        onClose={() => setInfoSheet(null)}
+        title={infoSheet === 'helpdesk' ? 'Tinago Community Helpdesk' : 'About FixMo'}
+        subtitle={
+          infoSheet === 'helpdesk'
+            ? 'Barangay Tinago Hall Assistance Desk, Cebu City.\n\nHours: Monday–Saturday, 8:00 AM – 5:00 PM.\nFor urgent worker verification or service request concerns, coordinate directly with the Barangay Tinago LGU Helpdesk.'
+            : 'FixMo is a mobile-based, camera-driven AI image classification and service-matching platform developed for Barangay Tinago, Cebu City (BSIT Capstone Project, Cebu Eastern College).'
+        }
+        iconName={infoSheet === 'helpdesk' ? 'shield-checkmark' : 'information-circle'}
+        iconTone={infoSheet === 'helpdesk' ? 'success' : 'accent'}
+        cancelLabel="Got It"
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -410,23 +352,23 @@ export default function SeekerProfileScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingBottom: Spacing.huge,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.md,
+    gap: Spacing.lg,
   },
-  profileSection: {
+  profileCard: {
+    ...Shadows.subtle,
+  },
+  profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.xl,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.divider,
+    gap: Spacing.md,
   },
   avatarWrapper: {
     position: 'relative',
-    marginRight: Spacing.lg,
   },
   editPencilBadge: {
     position: 'absolute',
@@ -444,97 +386,32 @@ const styles = StyleSheet.create({
   },
   profileInfo: {
     flex: 1,
+    gap: 2,
   },
   userName: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  userHandle: {
+  userSubtitle: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
-    marginTop: 1,
   },
-  userRole: {
+  userMeta: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  userEmail: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
-    marginTop: 2,
+    marginTop: 1,
   },
   sectionContainer: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-  },
-  sectionHeading: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  menuGroup: {
-    backgroundColor: Colors.surface,
-  },
-  menuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: Spacing.md,
-  },
-  menuItemPressed: {
-    backgroundColor: Colors.surfaceHover,
-  },
-  menuLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    flex: 1,
-  },
-  menuTextGroup: {
-    flex: 1,
-  },
-  menuTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.medium,
-    color: Colors.textPrimary,
-  },
-  menuSubtitle: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  menuRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: Spacing.xs,
   },
-  badge: {
-    backgroundColor: Colors.accentLight,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
-    borderRadius: BorderRadius.full,
-  },
-  badgeText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
-  },
-  menuDivider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-  },
   signOutContainer: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xl,
+    paddingTop: Spacing.xs,
   },
   footer: {
     alignItems: 'center',
-    paddingTop: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
   },
   footerText: {
     fontSize: Typography.sizes.xs,
@@ -564,41 +441,11 @@ const styles = StyleSheet.create({
     width: '100%',
     marginTop: Spacing.sm,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 380,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.xs,
-  },
-  modalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  modalDesc: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.md,
-  },
   inputSpacing: {
     marginBottom: Spacing.md,
+  },
+  lastInputSpacing: {
+    marginBottom: 0,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -608,6 +455,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.errorBorder,
     borderRadius: BorderRadius.md,
+    borderCurve: 'continuous',
     padding: Spacing.sm,
     marginBottom: Spacing.md,
   },
@@ -615,29 +463,5 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.errorDark,
-  },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Colors.successLight,
-    borderWidth: 1,
-    borderColor: Colors.successBorder,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  successBannerText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.successDark,
-  },
-  modalActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  modalBtn: {
-    flex: 1,
   },
 });

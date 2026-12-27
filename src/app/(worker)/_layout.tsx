@@ -2,10 +2,10 @@ import React from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Layout, Shadows, Spacing, Typography } from '@/constants/theme';
 import { ChatNotificationBanner } from '@/components';
 import { useChatNotifications } from '@/hooks/useChatNotifications';
+import { hapticSelection } from '@/utils/haptics';
 
 const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details', 'documents', 'chat']);
 const VISIBLE_TABS = new Set(['index', 'requests', 'messages', 'profile']);
@@ -55,9 +55,7 @@ function FloatingWorkerTabBar({
           const isFocused = activeRoute?.key === route.key;
 
           const onPress = () => {
-            if (Platform.OS !== 'web') {
-              void Haptics.selectionAsync().catch(() => {});
-            }
+            hapticSelection();
             const event = emitter.emit({
               type: 'tabPress',
               target: route.key,
@@ -76,7 +74,7 @@ function FloatingWorkerTabBar({
               onPress={onPress}
               style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
             >
-              <View style={styles.iconBadgeWrap}>
+              <View style={[styles.iconPill, isFocused && styles.iconPillActive]}>
                 <Ionicons
                   name={isFocused ? meta.iconFocused : meta.icon}
                   size={20}
@@ -145,15 +143,49 @@ const styles = StyleSheet.create({
   layoutRoot: {
     flex: 1,
   },
-  iconBadgeWrap: {
+  outerWrap: {
+    backgroundColor: Colors.background,
+    paddingHorizontal: Spacing.md,
+    paddingTop: Spacing.xs,
+  },
+  pillBar: {
+    height: Layout.floatingTabBarHeight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.tabPill,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    ...Shadows.floating,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    paddingVertical: 4,
+  },
+  tabItemPressed: {
+    opacity: 0.78,
+  },
+  iconPill: {
     position: 'relative',
+    width: 44,
+    height: 28,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  iconPillActive: {
+    backgroundColor: Colors.accentLight,
+  },
   tabBadge: {
     position: 'absolute',
-    top: -5,
-    right: -10,
+    top: -3,
+    right: 2,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
@@ -168,35 +200,8 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
-  },
-  outerWrap: {
-    backgroundColor: Colors.background,
-    paddingHorizontal: Spacing.md,
-    paddingTop: Spacing.xs,
-  },
-  pillBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.full,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    ...Shadows.card,
-  },
-  tabItem: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingVertical: 2,
-  },
-  tabItemPressed: {
-    opacity: 0.75,
-    transform: [{ scale: 0.96 }],
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
   tabLabel: {
     fontSize: Typography.sizes.xxs,
@@ -205,7 +210,7 @@ const styles = StyleSheet.create({
   },
   tabLabelActive: {
     color: Colors.accent,
-    fontWeight: Typography.weights.semibold,
+    fontWeight: Typography.weights.bold,
   },
   tabLabelInactive: {
     color: Colors.textSecondary,
