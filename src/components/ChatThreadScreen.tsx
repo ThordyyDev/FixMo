@@ -16,8 +16,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ErrorMessage, Header, LoadingIndicator, StatusBadge } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { hapticSelection } from '@/utils/haptics';
 import {
   ChatThreadSubscription,
   getMessagesForRequest,
@@ -49,11 +52,19 @@ const SEEKER_QUICK_REPLIES = [
  * Animated three-dot typing bubble shown when the connected counterpart is typing.
  */
 const TypingIndicatorBubble: React.FC<{ name: string }> = ({ name }) => {
-  const [dot1] = useState(() => new Animated.Value(0.3));
-  const [dot2] = useState(() => new Animated.Value(0.3));
-  const [dot3] = useState(() => new Animated.Value(0.3));
+  const reducedMotion = useReducedMotion();
+  const [dot1] = useState(() => new Animated.Value(reducedMotion ? 0.75 : 0.3));
+  const [dot2] = useState(() => new Animated.Value(reducedMotion ? 0.75 : 0.3));
+  const [dot3] = useState(() => new Animated.Value(reducedMotion ? 0.75 : 0.3));
 
   useEffect(() => {
+    if (reducedMotion) {
+      dot1.setValue(0.75);
+      dot2.setValue(0.75);
+      dot3.setValue(0.75);
+      return;
+    }
+
     const pulse = (val: Animated.Value, delay: number) =>
       Animated.loop(
         Animated.sequence([
@@ -61,12 +72,12 @@ const TypingIndicatorBubble: React.FC<{ name: string }> = ({ name }) => {
           Animated.timing(val, {
             toValue: 1,
             duration: 320,
-            useNativeDriver: true,
+            useNativeDriver: USE_NATIVE_DRIVER,
           }),
           Animated.timing(val, {
             toValue: 0.3,
             duration: 320,
-            useNativeDriver: true,
+            useNativeDriver: USE_NATIVE_DRIVER,
           }),
           Animated.delay(240),
         ])
@@ -84,7 +95,7 @@ const TypingIndicatorBubble: React.FC<{ name: string }> = ({ name }) => {
       a2.stop();
       a3.stop();
     };
-  }, [dot1, dot2, dot3]);
+  }, [dot1, dot2, dot3, reducedMotion]);
 
   return (
     <View style={[styles.bubbleRow, styles.bubbleRowTheirs, styles.typingRowWrap]}>
@@ -379,7 +390,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {loading ? (
           <View style={styles.centerBox}>
@@ -503,7 +514,10 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                   {quickReplies.map((reply) => (
                     <Pressable
                       key={reply}
-                      onPress={() => void handleSend(reply)}
+                      onPress={() => {
+                        hapticSelection();
+                        void handleSend(reply);
+                      }}
                       disabled={sending}
                       style={({ pressed }) => [
                         styles.quickReplyChip,
@@ -643,6 +657,7 @@ const styles = StyleSheet.create({
   bubble: {
     maxWidth: '80%',
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 2,
   },
@@ -776,6 +791,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
     fontSize: Typography.sizes.sm,

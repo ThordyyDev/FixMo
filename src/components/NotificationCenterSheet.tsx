@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Animated,
   FlatList,
   Modal,
-  Platform,
+  PanResponder,
   Pressable,
   StyleSheet,
   Text,
@@ -10,8 +11,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import * as Haptics from 'expo-haptics';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { hapticSelection } from '@/utils/haptics';
 import { AppNotification } from '@/types';
 
 export interface NotificationCenterSheetProps {
@@ -77,7 +80,87 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
   onMarkAllRead,
 }) => {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [translateY] = useState(() => new Animated.Value(420));
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!visible) return;
+
+    if (reducedMotion) {
+      translateY.setValue(0);
+      backdropOpacity.setValue(0);
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+      return;
+    }
+
+    translateY.setValue(420);
+    backdropOpacity.setValue(0);
+
+    Animated.parallel([
+      Animated.spring(translateY, {
+        toValue: 0,
+        useNativeDriver: USE_NATIVE_DRIVER,
+        ...MotionSpring.sheet,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: MotionDuration.normal,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start();
+  }, [visible, reducedMotion, translateY, backdropOpacity]);
+
+  const handleAnimatedClose = useCallback(() => {
+    if (reducedMotion) {
+      onClose();
+      return;
+    }
+    Animated.parallel([
+      Animated.timing(translateY, {
+        toValue: 440,
+        duration: MotionDuration.fast,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: MotionDuration.fast,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }),
+    ]).start(() => {
+      onClose();
+    });
+  }, [reducedMotion, translateY, backdropOpacity, onClose]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_evt, gesture) =>
+          gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+        onPanResponderMove: (_evt, gesture) => {
+          if (gesture.dy > 0) {
+            translateY.setValue(gesture.dy);
+          }
+        },
+        onPanResponderRelease: (_evt, gesture) => {
+          if (gesture.dy > 96 || gesture.vy > 0.65) {
+            handleAnimatedClose();
+            return;
+          }
+          Animated.spring(translateY, {
+            toValue: 0,
+            useNativeDriver: USE_NATIVE_DRIVER,
+            ...MotionSpring.sheet,
+          }).start();
+        },
+      }),
+    [translateY, handleAnimatedClose]
+  );
 
   const unreadCount = notifications.filter((n) => !n.read_at).length;
   const visibleItems =
@@ -88,20 +171,22 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
       visible={visible}
       transparent
       statusBarTranslucent
-      animationType="slide"
-      onRequestClose={onClose}
+      animationType="none"
+      onRequestClose={handleAnimatedClose}
     >
       <View style={styles.root}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close notifications"
-          style={styles.backdrop}
-          onPress={onClose}
-        />
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close notifications"
+            style={StyleSheet.absoluteFill}
+            onPress={handleAnimatedClose}
+          />
+        </Animated.View>
 
-        <View style={styles.sheet}>
-          {/* Drag Handle */}
-          <View style={styles.handleWrap}>
+        <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
+          {/* 48dp Swipeable Drag Handle Zone */}
+          <View {...panResponder.panHandlers} style={styles.handleWrap}>
             <View style={styles.dragHandle} />
           </View>
 
@@ -119,7 +204,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close notifications"
-              onPress={onClose}
+              onPress={handleAnimatedClose}
               style={styles.closeBtn}
               hitSlop={8}
             >
@@ -132,7 +217,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             <View style={styles.filterRow}>
               <Pressable
                 onPress={() => {
-                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  hapticSelection();
                   setFilter('all');
                 }}
                 style={[styles.filterPill, filter === 'all' && styles.filterPillActive]}
@@ -143,7 +228,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               </Pressable>
               <Pressable
                 onPress={() => {
-                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  hapticSelection();
                   setFilter('unread');
                 }}
                 style={[styles.filterPill, filter === 'unread' && styles.filterPillActive]}
@@ -157,7 +242,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             {unreadCount > 0 ? (
               <Pressable
                 onPress={() => {
-                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  hapticSelection();
                   onMarkAllRead();
                 }}
                 hitSlop={8}
@@ -232,7 +317,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               }}
             />
           )}
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
@@ -249,24 +334,24 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(11, 21, 40, 0.45)',
+    backgroundColor: Colors.scrim,
   },
   sheet: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: BorderRadius.sheet,
+    borderTopRightRadius: BorderRadius.sheet,
     borderCurve: 'continuous',
     maxHeight: '84%',
     minHeight: '45%',
-    ...Shadows.elevated,
+    ...Shadows.sheet,
   },
   handleWrap: {
+    height: 44,
     alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
+    justifyContent: 'center',
   },
   dragHandle: {
-    width: 38,
+    width: 40,
     height: 4,
     borderRadius: 2,
     backgroundColor: Colors.borderStrong,
@@ -276,7 +361,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xs,
     paddingBottom: Spacing.sm,
   },
   headerLeft: {
@@ -299,12 +383,13 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
+    fontVariant: ['tabular-nums'],
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: Colors.surfaceSecondary,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -394,6 +479,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: Colors.textTertiary,
     fontWeight: Typography.weights.medium,
+    fontVariant: ['tabular-nums'],
   },
   rowBody: {
     fontSize: Typography.sizes.xs,

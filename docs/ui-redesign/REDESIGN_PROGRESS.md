@@ -40,9 +40,9 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 | **Phase 0** | Discovery & Baseline | **Complete** | Main Supervising Agent | Branch `redesign/fixmo-v2` created, baseline `tsc`/`lint` recorded, full inventory locked |
 | **Phase 1** | Research & Visual Exploration | **Complete** | Subagent 1 (Researcher) + Subagent 2 (Design Architect) | `UI_DESIGN_RESEARCH.md` (3 visual directions) + Phase 1 Technical Feasibility Brief completed |
 | **Phase 2** | Creative Direction Approval | **Complete** | Main Supervising Agent → User | User approved **Direction A — Premium Modern Utility ("Civic Precision")** |
-| **Phase 3** | Design System & 6 Representative Previews | **Complete (Awaiting User)** | Subagent 2 (Design Architect) | `DESIGN_SYSTEM.md`, tokens, hooks, 6 new primitives, and 6 benchmarks implemented & verified (`tsc=0`, `eslint=0`, Expo Web `390×844` smoke check passed) |
-| **Phase 4** | Parallel Seeker & Worker Redesign | **Pending** | Subagent 3 (Seeker) + Subagent 4 (Worker) | Non-overlapping screen-wide V2 implementation |
-| **Phase 5** | Upgrade Existing Component Gallery | **Pending** | Subagent 2 (Design Architect) | Upgrade `__DEV__`-gated `src/app/design-system.tsx` |
+| **Phase 3** | Design System & 6 Representative Previews | **Complete (Approved)** | Subagent 2 (Design Architect) | User approved Checkpoint 2 benchmarks (`a77907a`, `bf15779`) |
+| **Phase 4** | Parallel Seeker & Worker Redesign | **In Progress** | Subagent 3 (Seeker) + Subagent 4 (Worker) | Non-overlapping screen-wide V2 implementation |
+| **Phase 5** | Upgrade Existing Component Gallery | **In Progress** | Subagent 2 (Design Architect) | Upgrading `__DEV__`-gated `src/app/design-system.tsx` + `ChatThreadScreen` & `NotificationCenterSheet` |
 | **Phase 6** | Independent Visual QA & Critique | **Pending** | Subagent 5 (Visual QA Critic) | Weighted scoring, `390×844` / `360×640` / `412×915` Expo Web inspection, fix loops |
 | **Phase 7** | Final Integration & Verification | **Pending** | Main Supervising Agent | Cross-check Auth/Admin stability, `tsc`, `lint`, smoke tests; leave on `redesign/fixmo-v2` |
 
@@ -148,5 +148,5 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 ## 9. User Approval Checkpoints
 
 1. **Checkpoint 1 (Phase 2 — Creative Direction Approval):** **APPROVED** — User selected **Direction A — Premium Modern Utility ("Civic Precision")**.
-2. **Checkpoint 2 (Phase 3 — Representative Benchmark Approval):** **ACTIVE — Awaiting user visual review** of the 6 benchmarks (Seeker Home, Worker Dashboard, Request Details, Confirmation Dialog, Profile Edit Form, Bottom Navigation Bars).
+2. **Checkpoint 2 (Phase 3 — Representative Benchmark Approval):** **APPROVED** — User approved Phase 3 benchmarks; Phases 4 & 5 now running in parallel.
 3. **Checkpoint 3 (Phase 7 — Final V2 Review & Merge Decision):** Pending Phases 4–7 completion; branch stays unmerged on `redesign/fixmo-v2`.
