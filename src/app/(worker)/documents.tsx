@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -16,7 +15,15 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
-import { Button, ErrorMessage, Header, LoadingIndicator, StatusBadge } from '@/components';
+import {
+  Button,
+  ErrorMessage,
+  Header,
+  ImageLightboxModal,
+  LoadingIndicator,
+  StatusBadge,
+  ToastBanner,
+} from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   countUploadedWorkerDocuments,
@@ -26,6 +33,7 @@ import {
   uploadWorkerVerificationDocument,
   WORKER_DOCUMENT_DEFINITIONS,
 } from '@/services';
+import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import { WorkerDocumentKey, WorkerProfile } from '@/types';
 
 export default function WorkerDocumentsScreen() {
@@ -39,7 +47,7 @@ export default function WorkerDocumentsScreen() {
   const [uploadingKey, setUploadingKey] = useState<WorkerDocumentKey | null>(null);
   const [resubmitting, setResubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
 
   const loadSignedPreviews = useCallback(async (wp: WorkerProfile) => {
@@ -100,8 +108,8 @@ export default function WorkerDocumentsScreen() {
     source: 'camera' | 'gallery'
   ) => {
     if (!user?.id || uploadingKey) return;
+    hapticLight();
     setErrorMessage(null);
-    setSuccessMessage(null);
 
     try {
       if (source === 'camera') {
@@ -161,7 +169,8 @@ export default function WorkerDocumentsScreen() {
       }
 
       const meta = WORKER_DOCUMENT_DEFINITIONS.find((d) => d.key === docKey);
-      setSuccessMessage(`${meta?.title || 'Document'} uploaded securely.`);
+      hapticSuccess();
+      setToastMessage(`${meta?.title || 'Document'} uploaded securely.`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unable to upload document photo.';
       setErrorMessage(msg);
@@ -172,8 +181,8 @@ export default function WorkerDocumentsScreen() {
 
   const handleResubmit = async () => {
     if (resubmitting) return;
+    hapticLight();
     setErrorMessage(null);
-    setSuccessMessage(null);
     setResubmitting(true);
 
     try {
@@ -183,9 +192,8 @@ export default function WorkerDocumentsScreen() {
         return;
       }
 
-      setSuccessMessage(
-        'Your 4 verification documents have been resubmitted for Barangay Tinago Admin review.'
-      );
+      hapticSuccess();
+      setToastMessage('Documents resubmitted for Barangay Tinago Admin review.');
       await loadData(true);
     } finally {
       setResubmitting(false);
@@ -196,7 +204,7 @@ export default function WorkerDocumentsScreen() {
   const status = workerProfile?.verification_status || 'pending';
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.screen}>
       <Header
         title="Verification Documents"
         subtitle="Barangay Tinago Worker Clearances"
@@ -297,14 +305,8 @@ export default function WorkerDocumentsScreen() {
             </View>
           ) : null}
 
-          {/* Feedback Banners */}
+          {/* Error Feedback */}
           {errorMessage ? <ErrorMessage message={errorMessage} /> : null}
-          {successMessage ? (
-            <View style={styles.successBanner}>
-              <Ionicons name="checkmark-circle" size={18} color={Colors.successDark} />
-              <Text style={styles.successText}>{successMessage}</Text>
-            </View>
-          ) : null}
 
           {/* 4 Required Document Upload Cards */}
           {WORKER_DOCUMENT_DEFINITIONS.map((doc, idx) => {
@@ -344,7 +346,7 @@ export default function WorkerDocumentsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel={`Preview ${doc.title}`}
                     onPress={() => setPreviewDoc({ title: doc.title, url: previewUrl })}
-                    style={styles.previewWrap}
+                    style={({ pressed }) => [styles.previewWrap, pressed && styles.pressed]}
                   >
                     <Image
                       source={{ uri: previewUrl }}
@@ -363,7 +365,7 @@ export default function WorkerDocumentsScreen() {
                     <Pressable
                       accessibilityRole="button"
                       disabled={Boolean(uploadingKey)}
-                      onPress={() => handlePickAndUpload(doc.key, 'camera')}
+                      onPress={() => void handlePickAndUpload(doc.key, 'camera')}
                       style={({ pressed }) => [
                         styles.uploadBtn,
                         styles.uploadBtnPrimary,
@@ -385,7 +387,7 @@ export default function WorkerDocumentsScreen() {
                   <Pressable
                     accessibilityRole="button"
                     disabled={Boolean(uploadingKey)}
-                    onPress={() => handlePickAndUpload(doc.key, 'gallery')}
+                    onPress={() => void handlePickAndUpload(doc.key, 'gallery')}
                     style={({ pressed }) => [
                       styles.uploadBtn,
                       styles.uploadBtnOutline,
@@ -432,30 +434,18 @@ export default function WorkerDocumentsScreen() {
         </ScrollView>
       )}
 
-      {/* Full-Size Image Lightbox Modal */}
-      <Modal
+      <ImageLightboxModal
         visible={previewDoc !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => setPreviewDoc(null)}
-      >
-        <View style={styles.lightboxBackdrop}>
-          <View style={styles.lightboxHeader}>
-            <Text style={styles.lightboxTitle}>{previewDoc?.title}</Text>
-            <Pressable onPress={() => setPreviewDoc(null)} style={styles.lightboxCloseBtn}>
-              <Ionicons name="close" size={24} color={Colors.textInverse} />
-            </Pressable>
-          </View>
-          {previewDoc?.url ? (
-            <Image
-              source={{ uri: previewDoc.url }}
-              style={styles.lightboxImage}
-              resizeMode="contain"
-            />
-          ) : null}
-        </View>
-      </Modal>
+        uri={previewDoc?.url}
+        title={previewDoc?.title}
+        onClose={() => setPreviewDoc(null)}
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -492,6 +482,7 @@ const styles = StyleSheet.create({
   summaryCard: {
     backgroundColor: Colors.heroDark,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     gap: Spacing.md,
     ...Shadows.card,
@@ -509,6 +500,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
+    fontVariant: ['tabular-nums'],
   },
   summarySubtitle: {
     fontSize: Typography.sizes.xs,
@@ -535,6 +527,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.errorBorder,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.xs,
   },
@@ -557,27 +550,12 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.errorDark,
   },
-  successBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: Colors.successLight,
-    borderWidth: 1,
-    borderColor: Colors.successBorder,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.md,
-  },
-  successText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.successDark,
-    fontWeight: Typography.weights.medium,
-  },
   docCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.md,
     ...Shadows.subtle,
@@ -604,6 +582,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
+    fontVariant: ['tabular-nums'],
   },
   docHeaderText: {
     flex: 1,
@@ -621,6 +600,7 @@ const styles = StyleSheet.create({
   previewWrap: {
     position: 'relative',
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: Colors.border,
@@ -658,8 +638,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
+    minHeight: 44,
     paddingVertical: 10,
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
   },
   uploadBtnPrimary: {
     backgroundColor: Colors.accent,
@@ -696,35 +678,5 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
     flex: 1,
-  },
-  lightboxBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(11, 21, 40, 0.94)',
-    paddingTop: Spacing.huge,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xxl,
-  },
-  lightboxHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.md,
-  },
-  lightboxTitle: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textInverse,
-  },
-  lightboxCloseBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lightboxImage: {
-    flex: 1,
-    width: '100%',
   },
 });

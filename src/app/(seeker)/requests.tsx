@@ -1,5 +1,6 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -20,6 +21,8 @@ import {
 import {
   Avatar,
   ConfirmBottomSheet,
+  Divider,
+  SegmentedControl,
   StatusBadge,
   BadgeStatus,
   Button,
@@ -28,6 +31,8 @@ import {
   SkeletonCard,
   ToastBanner,
 } from '@/components';
+import { useFloatingTabClearance } from '@/hooks';
+import { hapticSuccess } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getSeekerServiceRequests,
@@ -89,6 +94,7 @@ const formatRequestDate = (isoString: string): string => {
 
 export default function SeekerRequestsScreen() {
   const router = useRouter();
+  const tabClearance = useFloatingTabClearance({ hasFabOverhang: true });
   const { user } = useAuth();
 
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
@@ -106,52 +112,55 @@ export default function SeekerRequestsScreen() {
 
   const isMountedRef = useRef(true);
 
-  const fetchRequests = useCallback(async (isPullToRefresh = false) => {
-    if (!isPullToRefresh) {
-      setLoading(true);
-    }
-    setError(null);
-
-    try {
-      const { data, error: reqError } = await getSeekerServiceRequests();
-
-      if (!isMountedRef.current) return;
-
-      if (reqError) {
-        setError(reqError.message);
-        setRequests([]);
-        return;
+  const fetchRequests = useCallback(
+    async (isPullToRefresh = false) => {
+      if (!isPullToRefresh) {
+        setLoading(true);
       }
+      setError(null);
 
-      setRequests(data);
+      try {
+        const { data, error: reqError } = await getSeekerServiceRequests();
 
-      if (user?.id) {
-        const revMap = await getReviewedRequestIdsForSeeker(user.id);
+        if (!isMountedRef.current) return;
+
+        if (reqError) {
+          setError(reqError.message);
+          setRequests([]);
+          return;
+        }
+
+        setRequests(data);
+
+        if (user?.id) {
+          const revMap = await getReviewedRequestIdsForSeeker(user.id);
+          if (isMountedRef.current) {
+            setReviewedMap(revMap);
+          }
+        }
+
+        // Collect unique worker IDs to batch fetch public profiles
+        const workerIds = Array.from(new Set(data.map((r) => r.worker_id).filter(Boolean)));
+        if (workerIds.length > 0) {
+          const profileMap = await getWorkersByIds(workerIds);
+          if (isMountedRef.current) {
+            setWorkersMap(profileMap);
+          }
+        }
+      } catch (err: unknown) {
+        if (!isMountedRef.current) return;
+        const message =
+          err instanceof Error ? err.message : 'Unable to load service requests.';
+        setError(message);
+      } finally {
         if (isMountedRef.current) {
-          setReviewedMap(revMap);
+          setLoading(false);
+          setRefreshing(false);
         }
       }
-
-      // Collect unique worker IDs to batch fetch public profiles
-      const workerIds = Array.from(new Set(data.map((r) => r.worker_id).filter(Boolean)));
-      if (workerIds.length > 0) {
-        const profileMap = await getWorkersByIds(workerIds);
-        if (isMountedRef.current) {
-          setWorkersMap(profileMap);
-        }
-      }
-    } catch (err: unknown) {
-      if (!isMountedRef.current) return;
-      const message =
-        err instanceof Error ? err.message : 'Unable to load service requests.';
-      setError(message);
-    } finally {
-      if (isMountedRef.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, [user]);
+    },
+    [user]
+  );
 
   // Reload data whenever screen comes into focus
   useFocusEffect(
@@ -193,6 +202,7 @@ export default function SeekerRequestsScreen() {
         setCancelTarget(null);
         return;
       }
+      hapticSuccess();
       setRequests((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
       setCancelTarget(null);
       setToastMessage('Service request cancelled');
@@ -210,13 +220,31 @@ export default function SeekerRequestsScreen() {
     });
   };
 
-  // Tab counts
-  const activeRequests = requests.filter(
-    (req) => req.status !== 'completed' && req.status !== 'rejected' && req.status !== 'cancelled'
+  // Tab buckets
+  const activeRequests = useMemo(
+    () =>
+      requests.filter(
+        (req) =>
+          req.status !== 'completed' && req.status !== 'rejected' && req.status !== 'cancelled'
+      ),
+    [requests]
   );
-  const completedRequests = requests.filter((req) => req.status === 'completed');
-  const closedRequests = requests.filter(
-    (req) => req.status === 'cancelled' || req.status === 'rejected'
+  const completedRequests = useMemo(
+    () => requests.filter((req) => req.status === 'completed'),
+    [requests]
+  );
+  const closedRequests = useMemo(
+    () => requests.filter((req) => req.status === 'cancelled' || req.status === 'rejected'),
+    [requests]
+  );
+
+  const tabOptions = useMemo(
+    () => [
+      { key: 'active' as const, label: 'Active', count: activeRequests.length },
+      { key: 'completed' as const, label: 'Completed', count: completedRequests.length },
+      { key: 'closed' as const, label: 'Closed', count: closedRequests.length },
+    ],
+    [activeRequests.length, completedRequests.length, closedRequests.length]
   );
 
   const displayedRequests =
@@ -232,50 +260,11 @@ export default function SeekerRequestsScreen() {
         <Text style={styles.title}>Service Requests</Text>
         <Text style={styles.subtitle}>Track repair appointments in Barangay Tinago</Text>
 
-        {/* 3-Way Tab Switcher */}
-        <View style={styles.tabSwitcher}>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === 'active' }}
-            onPress={() => setFilter('active')}
-            style={[styles.tabButton, filter === 'active' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, filter === 'active' && styles.tabTextActive]}>
-              Active{activeRequests.length > 0 ? ` (${activeRequests.length})` : ''}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === 'completed' }}
-            onPress={() => setFilter('completed')}
-            style={[styles.tabButton, filter === 'completed' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, filter === 'completed' && styles.tabTextActive]}>
-              Completed{completedRequests.length > 0 ? ` (${completedRequests.length})` : ''}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: filter === 'closed' }}
-            onPress={() => setFilter('closed')}
-            style={[styles.tabButton, filter === 'closed' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, filter === 'closed' && styles.tabTextActive]}>
-              Closed{closedRequests.length > 0 ? ` (${closedRequests.length})` : ''}
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Tab Context Subtitle */}
-        <Text style={styles.tabHint}>
-          {filter === 'active'
-            ? 'Pending, accepted, and in-progress service requests.'
-            : filter === 'completed'
-            ? 'Finished service jobs and repairs.'
-            : 'Requests that were cancelled or declined.'}
-        </Text>
+        <SegmentedControl
+          options={tabOptions}
+          value={filter}
+          onChange={setFilter}
+        />
       </View>
 
       {loading && !refreshing ? (
@@ -295,7 +284,7 @@ export default function SeekerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -363,43 +352,54 @@ export default function SeekerRequestsScreen() {
                   ) : null}
 
                   {/* Location & Submission Date */}
-                  <Text style={styles.metaLocation}>
-                    <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />{' '}
-                    {req.service_address}, Barangay Tinago • {formattedDate}
-                  </Text>
+                  <View style={styles.metaLine}>
+                    <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />
+                    <Text style={styles.metaLocation} numberOfLines={2}>
+                      {req.service_address}, Barangay Tinago · {formattedDate}
+                    </Text>
+                  </View>
 
                   {/* Preferred Schedule if specified */}
-                  {req.preferred_schedule && (
-                    <Text style={styles.metaSchedule}>
-                      <Ionicons name="calendar-outline" size={13} color={Colors.accent} />{' '}
-                      Preferred: {formatRequestDate(req.preferred_schedule)}
-                    </Text>
-                  )}
-
-                  {/* Assigned Worker Row (if available) */}
-                  {workerName && (
-                    <View style={styles.workerRow}>
-                      <Avatar
-                        name={workerName}
-                        size="md"
-                        isVerified={isWorkerVerified}
-                      />
-                      <View style={styles.workerInfo}>
-                        <Text style={styles.workerName}>{workerName}</Text>
-                        <Text style={styles.workerTrade}>{workerTrade}</Text>
-                      </View>
-                      <Button
-                        title="Message"
-                        variant="outline"
-                        size="sm"
-                        onPress={() => handleMessagePress(req, workerName)}
-                      />
+                  {req.preferred_schedule ? (
+                    <View style={styles.metaLine}>
+                      <Ionicons name="calendar-outline" size={13} color={Colors.accent} />
+                      <Text style={styles.metaSchedule}>
+                        Preferred: {formatRequestDate(req.preferred_schedule)}
+                      </Text>
                     </View>
-                  )}
+                  ) : null}
 
-                  <View style={styles.cardDivider} />
+                  {/* Flat Inline Assigned Worker Row (No nested gray box) */}
+                  {workerName ? (
+                    <>
+                      <Divider spacing={Spacing.sm} />
+                      <View style={styles.workerRowFlat}>
+                        <Avatar
+                          name={workerName}
+                          size="md"
+                          isVerified={isWorkerVerified}
+                        />
+                        <View style={styles.workerInfo}>
+                          <Text style={styles.workerName} numberOfLines={1}>
+                            {workerName}
+                          </Text>
+                          <Text style={styles.workerTrade} numberOfLines={1}>
+                            {workerTrade}
+                          </Text>
+                        </View>
+                        <Button
+                          title="Message"
+                          variant="outline"
+                          size="sm"
+                          onPress={() => handleMessagePress(req, workerName)}
+                        />
+                      </View>
+                    </>
+                  ) : null}
 
-                  {/* Card Actions (No Duplicate Buttons) */}
+                  <Divider spacing={Spacing.sm} />
+
+                  {/* Card Actions */}
                   <View style={styles.cardActions}>
                     {req.status === 'pending' ? (
                       <>
@@ -429,7 +429,9 @@ export default function SeekerRequestsScreen() {
                         variant="primary"
                         size="sm"
                         onPress={() => handleDetailsPress(req.id)}
-                        leftIcon={<Ionicons name="locate-outline" size={14} color={Colors.textInverse} />}
+                        leftIcon={
+                          <Ionicons name="locate-outline" size={14} color={Colors.textInverse} />
+                        }
                         style={styles.fullAction}
                       />
                     ) : req.status === 'completed' ? (
@@ -437,7 +439,9 @@ export default function SeekerRequestsScreen() {
                         <>
                           <View style={styles.ratedPill}>
                             <Ionicons name="star" size={13} color={Colors.warning} />
-                            <Text style={styles.ratedPillText}>Rated {reviewedMap[req.id]}★</Text>
+                            <Text style={styles.ratedPillText}>
+                              Rated {reviewedMap[req.id]}/5
+                            </Text>
                           </View>
                           <Button
                             title="View Details"
@@ -449,10 +453,13 @@ export default function SeekerRequestsScreen() {
                         </>
                       ) : (
                         <Button
-                          title="Rate Service ★"
+                          title="Rate Service"
                           variant="primary"
                           size="sm"
                           onPress={() => handleDetailsPress(req.id)}
+                          leftIcon={
+                            <Ionicons name="star" size={14} color={Colors.textInverse} />
+                          }
                           style={styles.fullAction}
                         />
                       )
@@ -494,14 +501,13 @@ export default function SeekerRequestsScreen() {
               }
               actionText={filter === 'active' ? 'Find a Worker' : undefined}
               onActionPress={
-                filter === 'active'
-                  ? () => router.push('/(seeker)/search')
-                  : undefined
+                filter === 'active' ? () => router.push('/(seeker)/search') : undefined
               }
             />
           )}
         </ScrollView>
       )}
+
       {/* Cancel Confirmation Spring Bottom Sheet */}
       <ConfirmBottomSheet
         visible={cancelTarget !== null}
@@ -547,13 +553,13 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
-    paddingBottom: Spacing.sm,
+    paddingBottom: Spacing.md,
     backgroundColor: Colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
   },
   title: {
-    fontSize: Typography.sizes.display,
+    fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -563,51 +569,12 @@ const styles = StyleSheet.create({
     marginTop: 2,
     marginBottom: Spacing.md,
   },
-  tabSwitcher: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: BorderRadius.full,
-    padding: 3,
-  },
-  tabButton: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BorderRadius.full,
-  },
-  tabButtonActive: {
-    backgroundColor: Colors.surface,
-    ...Shadows.subtle,
-  },
-  tabText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    fontWeight: Typography.weights.medium,
-  },
-  tabTextActive: {
-    color: Colors.textPrimary,
-    fontWeight: Typography.weights.bold,
-  },
-  tabHint: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
-    textAlign: 'center',
-    marginTop: Spacing.xs,
-  },
-  centerContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.xl,
-  },
   errorWrapper: {
     padding: Spacing.lg,
   },
   content: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.xxxl + Spacing.lg,
   },
   card: {
     backgroundColor: Colors.surface,
@@ -626,32 +593,35 @@ const styles = StyleSheet.create({
   },
   categoryPill: {
     backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.xs,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
   },
   categoryPillText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
     color: Colors.textSecondary,
     textTransform: 'uppercase',
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
   issueTitle: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
     marginTop: Spacing.xs,
-    marginBottom: 4,
-    lineHeight: 20,
+    marginBottom: Spacing.xs,
+    lineHeight: Typography.lineHeights.md,
   },
   photoIndicatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.xs,
+    gap: 5,
+    backgroundColor: Colors.accentLight,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     alignSelf: 'flex-start',
     marginBottom: Spacing.xs,
   },
@@ -660,26 +630,31 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
   },
+  metaLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 5,
+    marginTop: 3,
+  },
   metaLocation: {
+    flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    marginBottom: 4,
+    lineHeight: Typography.lineHeights.xs,
+    fontVariant: ['tabular-nums'],
   },
   metaSchedule: {
+    flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.accent,
-    fontWeight: Typography.weights.medium,
-    marginBottom: Spacing.md,
+    fontWeight: Typography.weights.semibold,
+    fontVariant: ['tabular-nums'],
   },
-  workerRow: {
+  workerRowFlat: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceSecondary,
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.lg,
-    gap: Spacing.sm,
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.sm,
+    gap: Spacing.sm + 2,
+    paddingVertical: 2,
   },
   workerInfo: {
     flex: 1,
@@ -690,18 +665,13 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   workerTrade: {
-    fontSize: Typography.sizes.xxs,
+    fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: Spacing.xs,
+    marginTop: 1,
   },
   cardActions: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    marginTop: Spacing.xs,
   },
   halfAction: {
     flex: 1,
@@ -716,9 +686,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.errorLight,
     borderWidth: 1,
     borderColor: Colors.errorBorder,
-    borderRadius: BorderRadius.md,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     padding: Spacing.md,
-    marginBottom: Spacing.md,
   },
   actionErrorText: {
     flex: 1,
@@ -726,55 +696,24 @@ const styles = StyleSheet.create({
     color: Colors.errorDark,
     lineHeight: Typography.lineHeights.xs,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  modalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  modalBody: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.lg,
-  },
-  modalRowActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  modalRowBtn: {
-    flex: 1,
-  },
   ratedPill: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: Colors.warningLight,
     borderWidth: 1,
     borderColor: Colors.warningBorder,
     borderRadius: BorderRadius.lg,
-    minHeight: 38,
+    borderCurve: 'continuous',
+    minHeight: 36,
   },
   ratedPillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.warningDark,
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
 });

@@ -6,28 +6,33 @@ import {
   ScrollView,
   Pressable,
   RefreshControl,
-  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
-  StatusBadge,
+  Avatar,
   BadgeStatus,
   Button,
-  Avatar,
-  LoadingIndicator,
-  ErrorMessage,
+  ConfirmBottomSheet,
+  Divider,
   EmptyState,
+  ErrorMessage,
+  LoadingIndicator,
+  SegmentedControl,
+  StatusBadge,
+  ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFloatingTabClearance } from '@/hooks';
 import {
   getWorkerServiceRequests,
   getPrimaryNextWorkerTransition,
   updateWorkerServiceRequestStatus,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
+import { hapticSuccess } from '@/utils/haptics';
 import { ServiceRequest, ServiceRequestStatus } from '@/types';
 
 type TabType = 'leads' | 'assigned' | 'completed';
@@ -78,6 +83,7 @@ const formatRequestDate = (isoString?: string | null): string => {
 export default function WorkerRequestsScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
 
   const [activeTab, setActiveTab] = useState<TabType>('leads');
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
@@ -86,6 +92,7 @@ export default function WorkerRequestsScreen() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     job: ServiceRequest;
     nextStatus: ServiceRequestStatus;
@@ -128,7 +135,7 @@ export default function WorkerRequestsScreen() {
         }
       }
     },
-    [user?.id]
+    [user]
   );
 
   // Reload data whenever screen comes into focus
@@ -194,6 +201,10 @@ export default function WorkerRequestsScreen() {
         setRequests((prev) =>
           prev.map((item) => (item.id === updated.id ? updated : item))
         );
+        hapticSuccess();
+        setToastMessage(
+          `Job updated to ${SERVICE_REQUEST_STATUS_LABELS[nextStatus] || nextStatus}`
+        );
       } finally {
         if (isMountedRef.current) {
           setUpdatingId(null);
@@ -254,43 +265,18 @@ export default function WorkerRequestsScreen() {
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <View style={styles.header}>
-        <Text style={styles.title}>Job Orders & Leads</Text>
+        <Text style={styles.title}>Job Orders</Text>
         <Text style={styles.subtitle}>Requests from Barangay Tinago residents</Text>
 
-        <View style={styles.tabSwitcher}>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'leads' }}
-            onPress={() => handleSelectTab('leads')}
-            style={[styles.tabButton, activeTab === 'leads' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, activeTab === 'leads' && styles.tabTextActive]}>
-              New Leads{leads.length > 0 ? ` (${leads.length})` : ''}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'assigned' }}
-            onPress={() => handleSelectTab('assigned')}
-            style={[styles.tabButton, activeTab === 'assigned' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, activeTab === 'assigned' && styles.tabTextActive]}>
-              Assigned{assigned.length > 0 ? ` (${assigned.length})` : ''}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'completed' }}
-            onPress={() => handleSelectTab('completed')}
-            style={[styles.tabButton, activeTab === 'completed' && styles.tabButtonActive]}
-          >
-            <Text style={[styles.tabText, activeTab === 'completed' && styles.tabTextActive]}>
-              History{history.length > 0 ? ` (${history.length})` : ''}
-            </Text>
-          </Pressable>
-        </View>
+        <SegmentedControl<TabType>
+          value={activeTab}
+          onChange={handleSelectTab}
+          options={[
+            { key: 'leads', label: 'New Leads', count: leads.length },
+            { key: 'assigned', label: 'Assigned', count: assigned.length },
+            { key: 'completed', label: 'History', count: history.length },
+          ]}
+        />
       </View>
 
       {loading && !refreshing ? (
@@ -309,7 +295,7 @@ export default function WorkerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -336,6 +322,7 @@ export default function WorkerRequestsScreen() {
               const categoryName = job.category?.name || 'General Service';
               const formattedDate = formatRequestDate(job.created_at);
               const formattedSchedule = formatRequestDate(job.preferred_schedule);
+              const nextStep = getPrimaryNextWorkerTransition(job.status);
 
               return (
                 <View key={job.id} style={styles.card}>
@@ -343,11 +330,10 @@ export default function WorkerRequestsScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="View job order details"
                     onPress={() => handleViewDetails(job)}
+                    style={({ pressed }) => [pressed && styles.cardPressablePressed]}
                   >
                     <View style={styles.cardHeader}>
-                      <View style={styles.categoryBadge}>
-                        <Text style={styles.categoryBadgeText}>{categoryName}</Text>
-                      </View>
+                      <StatusBadge label={categoryName} status="neutral" size="sm" />
                       <StatusBadge
                         label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
                         status={getBadgeVariant(job.status)}
@@ -356,32 +342,38 @@ export default function WorkerRequestsScreen() {
                       />
                     </View>
 
-                    <Text style={styles.issueText}>{job.description}</Text>
+                    <Text style={styles.issueText} numberOfLines={2}>
+                      {job.description}
+                    </Text>
 
-                    {job.image_path ? (
-                      <View style={styles.photoIndicatorRow}>
-                        <Ionicons name="image-outline" size={13} color={Colors.accent} />
-                        <Text style={styles.photoIndicatorText}>Diagnostic Photo Attached</Text>
+                    {job.image_path || formattedSchedule ? (
+                      <View style={styles.metaPillsRow}>
+                        {job.image_path ? (
+                          <View style={styles.photoIndicatorRow}>
+                            <Ionicons name="image-outline" size={13} color={Colors.accent} />
+                            <Text style={styles.photoIndicatorText}>Photo Attached</Text>
+                          </View>
+                        ) : null}
+                        {formattedSchedule ? (
+                          <View style={styles.schedulePill}>
+                            <Ionicons name="calendar-outline" size={12} color={Colors.textSecondary} />
+                            <Text style={styles.scheduleText} numberOfLines={1}>
+                              {formattedSchedule}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                     ) : null}
 
-                    {formattedSchedule ? (
-                      <Text style={styles.scheduleText}>
-                        <Ionicons name="calendar-outline" size={12} color={Colors.accent} />{' '}
-                        Preferred Schedule: {formattedSchedule}
-                      </Text>
-                    ) : null}
+                    <Divider spacing={Spacing.sm} />
 
                     <View style={styles.clientRow}>
                       <Avatar name={clientName} size="sm" />
                       <View style={styles.clientInfo}>
-                        <Text style={styles.clientName}>{clientName}</Text>
-                        <Text style={styles.clientMeta}>
-                          <Ionicons
-                            name="location-outline"
-                            size={12}
-                            color={Colors.textSecondary}
-                          />{' '}
+                        <Text style={styles.clientName} numberOfLines={1}>
+                          {clientName}
+                        </Text>
+                        <Text style={styles.clientMeta} numberOfLines={1}>
                           {job.service_address}, Tinago • {formattedDate}
                         </Text>
                       </View>
@@ -393,7 +385,7 @@ export default function WorkerRequestsScreen() {
                     </View>
                   </Pressable>
 
-                  <View style={styles.cardDivider} />
+                  <Divider spacing={Spacing.sm} />
 
                   <View style={styles.actionsRow}>
                     {activeTab === 'leads' ? (
@@ -426,9 +418,9 @@ export default function WorkerRequestsScreen() {
                           onPress={() => handleViewDetails(job)}
                           style={styles.actionBtn}
                         />
-                        {getPrimaryNextWorkerTransition(job.status) ? (
+                        {nextStep ? (
                           <Button
-                            title={getPrimaryNextWorkerTransition(job.status)!.buttonLabel}
+                            title={nextStep.buttonLabel}
                             variant="primary"
                             size="sm"
                             loading={updatingId === job.id}
@@ -482,47 +474,33 @@ export default function WorkerRequestsScreen() {
           )}
         </ScrollView>
       )}
-      {/* Confirmation Modal for Decline / Complete Job (cross-platform) */}
-      <Modal
+
+      <ConfirmBottomSheet
         visible={confirmModal !== null}
-        transparent
-        statusBarTranslucent
-        animationType="fade"
-        onRequestClose={() => {
+        onClose={() => {
           if (!updatingId) setConfirmModal(null);
         }}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{confirmModal?.title}</Text>
-            <Text style={styles.modalBody}>{confirmModal?.body}</Text>
-            <View style={styles.modalRowActions}>
-              <Button
-                title="Cancel"
-                variant="outline"
-                size="sm"
-                disabled={Boolean(updatingId)}
-                onPress={() => setConfirmModal(null)}
-                style={styles.modalRowBtn}
-              />
-              <Button
-                title={confirmModal?.confirmLabel || 'Confirm'}
-                variant={confirmModal?.variant || 'primary'}
-                size="sm"
-                loading={Boolean(confirmModal && updatingId === confirmModal.job.id)}
-                disabled={Boolean(updatingId)}
-                onPress={() => {
-                  if (!confirmModal) return;
-                  const { job, nextStatus } = confirmModal;
-                  setConfirmModal(null);
-                  void applyStatusUpdate(job, nextStatus);
-                }}
-                style={styles.modalRowBtn}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
+        title={confirmModal?.title || 'Confirm Action'}
+        subtitle={confirmModal?.body}
+        iconName={confirmModal?.variant === 'danger' ? 'close-circle-outline' : 'checkmark-circle-outline'}
+        iconTone={confirmModal?.variant === 'danger' ? 'error' : 'accent'}
+        cancelLabel="Cancel"
+        confirmLabel={confirmModal?.confirmLabel || 'Confirm'}
+        confirmVariant={confirmModal?.variant || 'primary'}
+        confirmLoading={Boolean(confirmModal && updatingId === confirmModal.job.id)}
+        onConfirm={() => {
+          if (!confirmModal) return;
+          const { job, nextStatus } = confirmModal;
+          setConfirmModal(null);
+          void applyStatusUpdate(job, nextStatus);
+        }}
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="success"
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -541,7 +519,7 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.border,
   },
   title: {
-    fontSize: Typography.sizes.display,
+    fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -551,23 +529,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
     marginBottom: Spacing.md,
   },
-  tabSwitcher: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: BorderRadius.full,
-    padding: 3,
-  },
-  tabButton: {
-    flex: 1,
-    paddingVertical: Spacing.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BorderRadius.full,
-  },
-  tabButtonActive: {
-    backgroundColor: Colors.surface,
-    ...Shadows.subtle,
-  },
   actionErrorBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -575,9 +536,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.errorLight,
     borderWidth: 1,
     borderColor: Colors.errorBorder,
-    borderRadius: BorderRadius.md,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     padding: Spacing.md,
-    marginBottom: Spacing.md,
   },
   actionErrorText: {
     flex: 1,
@@ -585,120 +546,9 @@ const styles = StyleSheet.create({
     color: Colors.errorDark,
     lineHeight: Typography.lineHeights.xs,
   },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(16, 24, 40, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.lg,
-  },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  modalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.xs,
-  },
-  modalBody: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.md,
-  },
-  modalRowActions: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  modalRowBtn: {
-    flex: 1,
-  },
-  modalStackActions: {
-    gap: Spacing.sm,
-  },
-  detailModalCard: {
-    width: '100%',
-    maxWidth: 400,
-    maxHeight: '85%',
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-    ...Shadows.elevated,
-  },
-  detailModalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: Spacing.md,
-  },
-  detailModalId: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  detailModalScroll: {
-    marginBottom: Spacing.md,
-  },
-  detailTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.md,
-  },
-  detailSectionLabel: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
-    marginBottom: Spacing.xs,
-    marginTop: Spacing.sm,
-  },
-  detailBox: {
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: BorderRadius.md,
-    padding: Spacing.md,
-    gap: 4,
-  },
-  detailPrimaryText: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.medium,
-    color: Colors.textPrimary,
-    lineHeight: Typography.lineHeights.sm,
-  },
-  detailSecondaryText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.xs,
-  },
-  detailPhoto: {
-    width: '100%',
-    height: 180,
-    borderRadius: BorderRadius.md,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  detailModalFooter: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  tabText: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    fontWeight: Typography.weights.medium,
-  },
-  tabTextActive: {
-    color: Colors.textPrimary,
-    fontWeight: Typography.weights.bold,
-  },
   content: {
     padding: Spacing.lg,
     gap: Spacing.md,
-    paddingBottom: Spacing.huge,
   },
   centerContainer: {
     flex: 1,
@@ -715,84 +565,76 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.border,
     ...Shadows.subtle,
   },
+  cardPressablePressed: {
+    opacity: 0.85,
+  },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: Spacing.xs,
-  },
-  categoryBadge: {
-    backgroundColor: Colors.surfaceSecondary,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-    borderRadius: BorderRadius.xs,
-  },
-  categoryBadgeText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textSecondary,
-    textTransform: 'uppercase',
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
   },
   issueText: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    marginTop: Spacing.xs,
-    marginBottom: Spacing.xs,
+    lineHeight: Typography.lineHeights.md,
+  },
+  metaPillsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: Spacing.sm,
   },
   photoIndicatorRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: Colors.accentLight,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 3,
-    borderRadius: BorderRadius.xs,
-    alignSelf: 'flex-start',
-    marginBottom: Spacing.xs,
+    borderRadius: BorderRadius.full,
   },
   photoIndicatorText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
   },
+  schedulePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   scheduleText: {
     fontSize: Typography.sizes.xs,
-    color: Colors.accent,
+    color: Colors.textSecondary,
     fontWeight: Typography.weights.medium,
-    marginBottom: Spacing.sm,
   },
   clientRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surfaceSecondary,
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.lg,
     gap: Spacing.sm,
-    marginTop: Spacing.xxs,
   },
   clientInfo: {
     flex: 1,
   },
   clientName: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
     color: Colors.textPrimary,
   },
   clientMeta: {
-    fontSize: Typography.sizes.xxs,
+    fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 1,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: Spacing.sm,
   },
   actionsRow: {
     flexDirection: 'row',

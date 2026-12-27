@@ -1,11 +1,22 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
-import { Button, ErrorMessage, LoadingIndicator } from '@/components';
+import {
+  Avatar,
+  Button,
+  Divider,
+  EmptyState,
+  ErrorMessage,
+  LoadingIndicator,
+  SectionHeader,
+  SegmentedControl,
+  StatusBadge,
+} from '@/components';
+import { hapticSelection } from '@/utils/haptics';
 import {
   calculateDistanceKm,
   formatDistanceLabel,
@@ -77,14 +88,8 @@ export default function SeekerPublicWorkerProfileScreen() {
 
   const displayName = worker?.full_name || worker?.username || 'Verified Worker';
   const firstName = displayName.split(' ')[0] || displayName;
-  const initials = displayName
-    .split(' ')
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() || '')
-    .join('') || 'FX';
-
   const isAvailable = worker?.availability_status === 'available';
+
   const primaryServices =
     worker?.services
       ?.map((s) => s.category?.name)
@@ -97,12 +102,29 @@ export default function SeekerPublicWorkerProfileScreen() {
       )
     : null;
 
-  const filteredReviews =
-    reviewFilter === 'highest'
-      ? [...reviews].sort((a, b) => b.rating - a.rating)
-      : reviewFilter === 'written'
-        ? reviews.filter((r) => Boolean(r.comment && r.comment.trim()))
-        : reviews;
+  const writtenCount = useMemo(
+    () => reviews.filter((r) => Boolean(r.comment && r.comment.trim())).length,
+    [reviews]
+  );
+
+  const reviewFilterOptions = useMemo(
+    () => [
+      { key: 'all' as const, label: 'All', count: reviews.length },
+      { key: 'highest' as const, label: 'Highest' },
+      { key: 'written' as const, label: 'Written', count: writtenCount },
+    ],
+    [reviews.length, writtenCount]
+  );
+
+  const filteredReviews = useMemo(() => {
+    if (reviewFilter === 'highest') {
+      return [...reviews].sort((a, b) => b.rating - a.rating);
+    }
+    if (reviewFilter === 'written') {
+      return reviews.filter((r) => Boolean(r.comment && r.comment.trim()));
+    }
+    return reviews;
+  }, [reviews, reviewFilter]);
 
   return (
     <View style={styles.screen}>
@@ -133,17 +155,21 @@ export default function SeekerPublicWorkerProfileScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Cobalt Blue Hero Header */}
+            {/* Civic Cobalt Hero Header */}
             <View style={styles.heroBanner}>
               <SafeAreaView edges={['top', 'left', 'right']}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Go back"
-                  onPress={() => router.back()}
+                  onPress={() => {
+                    hapticSelection();
+                    router.back();
+                  }}
                   style={({ pressed }) => [
                     styles.heroBackBtn,
                     pressed && { opacity: 0.85 },
                   ]}
+                  hitSlop={8}
                 >
                   <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
                 </Pressable>
@@ -152,23 +178,25 @@ export default function SeekerPublicWorkerProfileScreen() {
 
             {/* Profile Body */}
             <View style={styles.bodyContainer}>
-              {/* Overlapping Rounded-Square Avatar */}
-              <View style={styles.avatarOverlapBox}>
-                <Text style={styles.avatarInitials}>{initials}</Text>
+              {/* Overlapping Rounded Hero Avatar */}
+              <View style={styles.avatarOverlapFrame}>
+                <Avatar
+                  name={displayName}
+                  size="xl"
+                  shape="rounded"
+                  isVerified={worker.verification_status === 'verified'}
+                />
               </View>
 
               {/* Name + Verified Badge */}
               <View style={styles.nameRow}>
                 <Text style={styles.workerName}>{displayName}</Text>
-                <View style={styles.verifiedBadge}>
-                  <Ionicons name="checkmark" size={12} color={Colors.successDark} />
-                  <Text style={styles.verifiedBadgeText}>Verified</Text>
-                </View>
+                <StatusBadge label="Verified" status="success" size="sm" showDot />
               </View>
 
               <Text style={styles.workerSubtitle}>
-                {primaryServices} • {worker.service_area || 'Barangay Tinago, Cebu'}
-                {distanceText ? ` • ${distanceText}` : ''}
+                {primaryServices} · {worker.service_area || 'Barangay Tinago, Cebu'}
+                {distanceText ? ` · ${distanceText}` : ''}
               </Text>
 
               {/* 3-Column Stats Card (Rating | Status | Experience) */}
@@ -215,14 +243,17 @@ export default function SeekerPublicWorkerProfileScreen() {
                 </View>
               </View>
 
-              {/* About / Bio + Offered Services */}
+              {/* About / Bio */}
               {worker.bio ? (
-                <View style={styles.infoCard}>
-                  <Text style={styles.infoCardTitle}>About</Text>
-                  <Text style={styles.bioText}>{worker.bio}</Text>
+                <View style={styles.sectionBlock}>
+                  <SectionHeader title="About" />
+                  <View style={styles.infoCard}>
+                    <Text style={styles.bioText}>{worker.bio}</Text>
+                  </View>
                 </View>
               ) : null}
 
+              {/* Offered Services */}
               {worker.services && worker.services.length > 0 ? (
                 <View style={styles.servicesWrap}>
                   {worker.services.map((ws) => (
@@ -240,82 +271,68 @@ export default function SeekerPublicWorkerProfileScreen() {
                 </View>
               ) : null}
 
+              <Divider spacing={Spacing.md} />
+
               {/* Resident Reviews Section */}
               <View style={styles.reviewsSection}>
-                <Text style={styles.sectionTitle}>Resident Reviews</Text>
+                <SectionHeader
+                  title="Resident Reviews"
+                  subtitle={
+                    ratingSummary.reviewCount > 0
+                      ? `${ratingSummary.reviewCount} verified Barangay Tinago ${
+                          ratingSummary.reviewCount === 1 ? 'review' : 'reviews'
+                        }`
+                      : undefined
+                  }
+                />
 
-                <View style={styles.filterPillsRow}>
-                  {(
-                    [
-                      { key: 'all', label: `All (${reviews.length})` },
-                      { key: 'highest', label: 'Highest rating' },
-                      { key: 'written', label: 'Written reviews' },
-                    ] as const
-                  ).map((tab) => {
-                    const active = reviewFilter === tab.key;
-                    return (
-                      <Pressable
-                        key={tab.key}
-                        onPress={() => setReviewFilter(tab.key)}
-                        style={[
-                          styles.filterPill,
-                          active && styles.filterPillActive,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.filterPillText,
-                            active && styles.filterPillTextActive,
-                          ]}
-                        >
-                          {tab.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                <SegmentedControl
+                  options={reviewFilterOptions}
+                  value={reviewFilter}
+                  onChange={setReviewFilter}
+                />
 
                 {filteredReviews.length === 0 ? (
-                  <View style={styles.reviewEmptyCard}>
-                    <View style={styles.reviewEmptyStars}>
-                      {[0, 1, 2, 3, 4].map((idx) => (
-                        <Ionicons key={idx} name="star-outline" size={16} color={Colors.warning} />
-                      ))}
-                    </View>
-                    <Text style={styles.reviewEmptyTitle}>
-                      {reviews.length === 0 ? 'No Resident Reviews Yet' : 'No Matching Reviews'}
-                    </Text>
-                    <Text style={styles.reviewEmptyBody}>
-                      Verified Barangay Tinago ratings and written feedback will appear here once
-                      residents rate completed jobs.
-                    </Text>
-                  </View>
+                  <EmptyState
+                    compact
+                    iconName="star-outline"
+                    title={reviews.length === 0 ? 'No Resident Reviews Yet' : 'No Matching Reviews'}
+                    description="Verified Barangay Tinago ratings and written feedback will appear here once residents rate completed jobs."
+                  />
                 ) : (
                   <View style={styles.reviewsList}>
-                    {filteredReviews.map((rev) => (
-                      <View key={rev.id} style={styles.reviewCard}>
-                        <View style={styles.reviewCardTop}>
-                          <Text style={styles.reviewerName}>
-                            {rev.reviewer_name || 'Barangay Tinago Resident'}
-                          </Text>
-                          <View style={styles.reviewStarsRow}>
-                            {Array.from({ length: rev.rating }).map((_, idx) => (
-                              <Ionicons key={idx} name="star" size={12} color={Colors.warning} />
-                            ))}
+                    {filteredReviews.map((rev, idx) => (
+                      <View key={rev.id}>
+                        <View style={styles.reviewRow}>
+                          <View style={styles.reviewCardTop}>
+                            <Text style={styles.reviewerName}>
+                              {rev.reviewer_name || 'Barangay Tinago Resident'}
+                            </Text>
+                            <View style={styles.reviewStarsRow}>
+                              {Array.from({ length: rev.rating }).map((_, starIdx) => (
+                                <Ionicons
+                                  key={starIdx}
+                                  name="star"
+                                  size={12}
+                                  color={Colors.warning}
+                                />
+                              ))}
+                            </View>
                           </View>
+                          {rev.tags && rev.tags.length > 0 ? (
+                            <View style={styles.reviewTagsRow}>
+                              {rev.tags.map((tag) => (
+                                <View key={tag} style={styles.reviewTagPill}>
+                                  <Text style={styles.reviewTagText}>{tag}</Text>
+                                </View>
+                              ))}
+                            </View>
+                          ) : null}
+                          {rev.comment ? (
+                            <Text style={styles.reviewComment}>&ldquo;{rev.comment}&rdquo;</Text>
+                          ) : null}
                         </View>
-                        {rev.tags && rev.tags.length > 0 ? (
-                          <View style={styles.reviewTagsRow}>
-                            {rev.tags.map((tag) => (
-                              <View key={tag} style={styles.reviewTagPill}>
-                                <Text style={styles.reviewTagText}>{tag}</Text>
-                              </View>
-                            ))}
-                          </View>
-                        ) : null}
-                        {rev.comment ? (
-                          <Text style={styles.reviewComment}>&ldquo;{rev.comment}&rdquo;</Text>
-                        ) : null}
+                        {idx < filteredReviews.length - 1 ? <Divider /> : null}
                       </View>
                     ))}
                   </View>
@@ -337,6 +354,7 @@ export default function SeekerPublicWorkerProfileScreen() {
                 title={isAvailable ? `Request ${firstName}` : 'Unavailable'}
                 variant={isAvailable ? 'primary' : 'outline'}
                 size="md"
+                shape="pill"
                 disabled={!isAvailable}
                 onPress={() =>
                   router.push({
@@ -392,23 +410,15 @@ const styles = StyleSheet.create({
   bodyContainer: {
     paddingHorizontal: Spacing.lg,
   },
-  avatarOverlapBox: {
-    width: 72,
-    height: 72,
-    borderRadius: 20,
-    backgroundColor: Colors.accentLight,
-    borderWidth: 4,
-    borderColor: Colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -36,
+  avatarOverlapFrame: {
+    alignSelf: 'flex-start',
+    padding: 4,
+    borderRadius: BorderRadius.xl + 4,
+    borderCurve: 'continuous',
+    backgroundColor: Colors.surface,
+    marginTop: -40,
     marginBottom: Spacing.md,
     ...Shadows.card,
-  },
-  avatarInitials: {
-    fontSize: Typography.sizes.xl,
-    fontWeight: Typography.weights.bold,
-    color: Colors.accent,
   },
   nameRow: {
     flexDirection: 'row',
@@ -421,25 +431,12 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  verifiedBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: Colors.successLight,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 3,
-  },
-  verifiedBadgeText: {
-    fontSize: 11,
-    fontWeight: Typography.weights.bold,
-    color: Colors.successDark,
-  },
   workerSubtitle: {
     fontSize: Typography.sizes.sm,
     color: Colors.textSecondary,
     marginTop: 4,
     marginBottom: Spacing.lg,
+    fontVariant: ['tabular-nums'],
   },
   statsCard: {
     flexDirection: 'row',
@@ -448,6 +445,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.sm,
     marginBottom: Spacing.lg,
@@ -467,49 +465,49 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
   statLabel: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
   },
   statDivider: {
     width: 1,
     height: 30,
     backgroundColor: Colors.divider,
   },
+  sectionBlock: {
+    marginBottom: Spacing.md,
+  },
   infoCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  infoCardTitle: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textTertiary,
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginBottom: 4,
   },
   bioText: {
     fontSize: Typography.sizes.sm,
     color: Colors.textPrimary,
-    lineHeight: 20,
+    lineHeight: Typography.lineHeights.sm,
   },
   servicesWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.xs,
-    marginBottom: Spacing.lg,
+    marginBottom: Spacing.xs,
   },
   serviceChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
   },
@@ -517,73 +515,20 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
   reviewsSection: {
     gap: Spacing.sm,
   },
-  sectionTitle: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  filterPillsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
-  },
-  filterPill: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-  },
-  filterPillActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
-  },
-  filterPillText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-  },
-  filterPillTextActive: {
-    color: Colors.textInverse,
-  },
-  reviewEmptyCard: {
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.lg,
-    alignItems: 'center',
-    gap: 6,
-  },
-  reviewEmptyStars: {
-    flexDirection: 'row',
-    gap: 4,
-    marginBottom: 2,
-  },
-  reviewEmptyTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  reviewEmptyBody: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
   reviewsList: {
-    gap: Spacing.sm,
-  },
-  reviewCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  reviewRow: {
     padding: Spacing.md,
     gap: 6,
   },
@@ -640,7 +585,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   footerLabel: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     color: Colors.textSecondary,
   },
   footerSubValue: {
@@ -651,6 +596,5 @@ const styles = StyleSheet.create({
   },
   footerCtaBtn: {
     minWidth: 168,
-    borderRadius: BorderRadius.full,
   },
 });

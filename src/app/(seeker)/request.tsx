@@ -2,7 +2,6 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,21 +13,25 @@ import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
   Avatar,
   Button,
   Card,
+  Divider,
   EmptyState,
   ErrorMessage,
+  FormBottomSheet,
   Header,
   LoadingIndicator,
+  SegmentedControl,
   StatusBadge,
   TextInput,
   TinagoMapView,
 } from '@/components';
+import { useResponsiveMapHeight } from '@/hooks';
+import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import {
   createServiceRequest,
   getCategoryIconName,
@@ -53,6 +56,11 @@ interface SchedulePreset {
   sublabel: string;
   getISO: () => string | null;
 }
+
+const SERVICE_MODE_OPTIONS: { key: ServiceMode; label: string }[] = [
+  { key: 'home_service', label: 'Home Service' },
+  { key: 'visit_technician', label: 'Visit Technician' },
+];
 
 const SCHEDULE_PRESETS: SchedulePreset[] = [
   {
@@ -98,6 +106,7 @@ const SCHEDULE_PRESETS: SchedulePreset[] = [
 export default function SeekerRequestScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const mapHeight = useResponsiveMapHeight('booking');
   const { user, profile, refreshProfile } = useAuth();
   const params = useLocalSearchParams<{
     workerId?: string;
@@ -192,19 +201,28 @@ export default function SeekerRequestScreen() {
     return worker.services.find((s) => s.category_id === selectedCategoryId);
   }, [worker, selectedCategoryId]);
 
-  const handleSelectSchedulePreset = (preset: SchedulePreset) => {
-    if (Platform.OS !== 'web') {
-      void Haptics.selectionAsync().catch(() => {});
+  const handleServiceModeChange = (nextMode: ServiceMode) => {
+    setServiceMode(nextMode);
+    if (nextMode === 'home_service') {
+      if (serviceAddress.includes('(Visit Technician)')) {
+        setServiceAddress('');
+      }
+    } else if (!serviceAddress.trim()) {
+      setServiceAddress(
+        `${worker?.service_area || 'Barangay Tinago, Cebu City'} (Visit Technician)`
+      );
     }
+  };
+
+  const handleSelectSchedulePreset = (preset: SchedulePreset) => {
+    hapticSelection();
     setSelectedSchedulePreset(preset.id);
     setPreferredScheduleISO(preset.getISO());
   };
 
   const handleUseCurrentGps = async () => {
     if (locatingGps) return;
-    if (Platform.OS !== 'web') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-    }
+    hapticLight();
     setLocatingGps(true);
     setGpsStatusNote(null);
     try {
@@ -270,6 +288,7 @@ export default function SeekerRequestScreen() {
         return;
       }
 
+      hapticSuccess();
       setAttachedPhotoName(asset.fileName || 'Repair Photo Attached');
       setAttachedPhotoPath(publicUrl);
       setIsPhotoPickerOpen(false);
@@ -279,6 +298,7 @@ export default function SeekerRequestScreen() {
   };
 
   const handleClearPhoto = () => {
+    hapticSelection();
     setAttachedPhotoName(null);
     setAttachedPhotoPath(null);
   };
@@ -393,9 +413,7 @@ export default function SeekerRequestScreen() {
       }
 
       if (data) {
-        if (Platform.OS !== 'web') {
-          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-        }
+        hapticSuccess();
         setIsSuccess(true);
       }
     } catch (err: unknown) {
@@ -495,6 +513,7 @@ export default function SeekerRequestScreen() {
                 title="View My Requests"
                 variant="primary"
                 size="lg"
+                shape="pill"
                 fullWidth
                 onPress={() => router.replace('/(seeker)/requests')}
               />
@@ -502,6 +521,7 @@ export default function SeekerRequestScreen() {
                 title="Back to Worker Directory"
                 variant="outline"
                 size="md"
+                shape="pill"
                 fullWidth
                 onPress={() => router.replace('/(seeker)/search')}
                 style={{ marginTop: Spacing.sm }}
@@ -514,13 +534,12 @@ export default function SeekerRequestScreen() {
   }
 
   const workerDisplayName = worker.full_name || worker.username;
-  const mapHeight = 250 + insets.top;
 
   return (
     <View style={styles.mapScreenRoot}>
       <StatusBar style="dark" />
 
-      {/* Top Edge-to-Edge Interactive Map (inDrive / MoveIT Style) */}
+      {/* Top Edge-to-Edge Interactive Map */}
       <View style={[styles.mapHeroWrap, { height: mapHeight }]}>
         <TinagoMapView
           mode="picker"
@@ -622,7 +641,7 @@ export default function SeekerRequestScreen() {
                 {workerDisplayName}
               </Text>
               <Text style={styles.workerSub} numberOfLines={1}>
-                {worker.experience_years ? `${worker.experience_years} yrs exp • ` : ''}
+                {worker.experience_years ? `${worker.experience_years} yrs exp · ` : ''}
                 Barangay Tinago
               </Text>
             </View>
@@ -634,68 +653,13 @@ export default function SeekerRequestScreen() {
             />
           </View>
 
-          {/* Service Mode Segmented Pill */}
-          <View style={styles.modeSegmented}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setServiceMode('home_service');
-                if (serviceAddress.includes('(Visit Technician)')) {
-                  setServiceAddress('');
-                }
-              }}
-              style={[
-                styles.modeSegBtn,
-                serviceMode === 'home_service' && styles.modeSegBtnActive,
-              ]}
-            >
-              <Ionicons
-                name="home-outline"
-                size={15}
-                color={serviceMode === 'home_service' ? Colors.accent : Colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.modeSegText,
-                  serviceMode === 'home_service' && styles.modeSegTextActive,
-                ]}
-              >
-                Home Service
-              </Text>
-            </Pressable>
+          <SegmentedControl
+            options={SERVICE_MODE_OPTIONS}
+            value={serviceMode}
+            onChange={handleServiceModeChange}
+          />
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                setServiceMode('visit_technician');
-                if (!serviceAddress.trim()) {
-                  setServiceAddress(
-                    `${worker.service_area || 'Barangay Tinago, Cebu City'} (Visit Technician)`
-                  );
-                }
-              }}
-              style={[
-                styles.modeSegBtn,
-                serviceMode === 'visit_technician' && styles.modeSegBtnActive,
-              ]}
-            >
-              <Ionicons
-                name="construct-outline"
-                size={15}
-                color={serviceMode === 'visit_technician' ? Colors.accent : Colors.textSecondary}
-              />
-              <Text
-                style={[
-                  styles.modeSegText,
-                  serviceMode === 'visit_technician' && styles.modeSegTextActive,
-                ]}
-              >
-                Visit Technician
-              </Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.sheetDivider} />
+          <Divider spacing={Spacing.md} />
 
           {/* Row 2: Service Address / Purok Quick Chips */}
           {serviceMode === 'home_service' ? (
@@ -708,6 +672,7 @@ export default function SeekerRequestScreen() {
               </View>
 
               <TextInput
+                surface="subtle"
                 placeholder="House #, street, or landmark in Tinago..."
                 value={serviceAddress}
                 onChangeText={(text) => {
@@ -728,6 +693,7 @@ export default function SeekerRequestScreen() {
                   <Pressable
                     key={item.id}
                     onPress={() => {
+                      hapticSelection();
                       setServiceCoords({ latitude: item.latitude, longitude: item.longitude });
                       setServiceAddress(item.landmark);
                       if (errors.address) setErrors((prev) => ({ ...prev, address: undefined }));
@@ -749,7 +715,7 @@ export default function SeekerRequestScreen() {
             </View>
           )}
 
-          <View style={styles.sheetDivider} />
+          <Divider spacing={Spacing.md} />
 
           {/* Row 3: Service Category + Issue Description + Photo Attachment */}
           <View style={styles.flatSection}>
@@ -776,6 +742,7 @@ export default function SeekerRequestScreen() {
                       key={service.id}
                       accessibilityRole="button"
                       onPress={() => {
+                        hapticSelection();
                         setSelectedCategoryId(service.category_id);
                         if (errors.category) setErrors((prev) => ({ ...prev, category: undefined }));
                       }}
@@ -805,6 +772,7 @@ export default function SeekerRequestScreen() {
             {errors.category ? <Text style={styles.fieldError}>{errors.category}</Text> : null}
 
             <TextInput
+              surface="subtle"
               placeholder="Describe the repair needed (e.g., leaking kitchen sink PVC pipe)..."
               value={description}
               onChangeText={(text) => {
@@ -833,8 +801,11 @@ export default function SeekerRequestScreen() {
             ) : (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setIsPhotoPickerOpen(true)}
-                style={styles.attachPhotoStrip}
+                onPress={() => {
+                  hapticSelection();
+                  setIsPhotoPickerOpen(true);
+                }}
+                style={({ pressed }) => [styles.attachPhotoStrip, pressed && { opacity: 0.78 }]}
               >
                 <Ionicons name="camera-outline" size={16} color={Colors.accent} />
                 <Text style={styles.attachPhotoText}>Attach repair photo (Optional)</Text>
@@ -845,12 +816,13 @@ export default function SeekerRequestScreen() {
 
           {missingProfilePhone ? (
             <>
-              <View style={styles.sheetDivider} />
+              <Divider spacing={Spacing.md} />
               <View style={styles.flatSection}>
                 <Text style={styles.flatLabel}>
                   Contact Mobile Number (+63) <Text style={styles.requiredAsterisk}>*</Text>
                 </Text>
                 <TextInput
+                  surface="subtle"
                   placeholder="e.g. 0917 123 4567"
                   value={contactPhone}
                   onChangeText={(text) => {
@@ -865,7 +837,7 @@ export default function SeekerRequestScreen() {
             </>
           ) : null}
 
-          <View style={styles.sheetDivider} />
+          <Divider spacing={Spacing.md} />
 
           {/* Row 4: Preferred Schedule Horizontal Pills */}
           <View style={styles.flatSection}>
@@ -925,67 +897,46 @@ export default function SeekerRequestScreen() {
             }
             variant="primary"
             size="lg"
+            shape="pill"
             fullWidth
             loading={submitting}
             disabled={submitting || worker.availability_status !== 'available'}
             onPress={handleSubmit}
-            style={styles.confirmPillBtn}
           />
         </View>
       </KeyboardAvoidingView>
 
-      {/* Photo Picker Modal */}
-      <Modal
+      {/* Shared FormBottomSheet Photo Picker (Zero raw Modal) */}
+      <FormBottomSheet
         visible={isPhotoPickerOpen}
-        animationType="slide"
-        transparent
-        statusBarTranslucent
-        onRequestClose={() => setIsPhotoPickerOpen(false)}
+        onClose={() => {
+          if (!uploadingPhoto) setIsPhotoPickerOpen(false);
+        }}
+        title="Attach Repair Photo"
+        subtitle="Take a photo or pick one from your gallery to help the technician prepare tools."
       >
-        <View style={styles.photoModalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setIsPhotoPickerOpen(false)}
+        <View style={styles.photoSheetActions}>
+          <Button
+            title={uploadingPhoto ? 'Uploading Photo...' : 'Take Photo'}
+            variant="primary"
+            size="md"
+            fullWidth
+            loading={uploadingPhoto}
+            disabled={uploadingPhoto}
+            leftIcon={<Ionicons name="camera-outline" size={18} color={Colors.textInverse} />}
+            onPress={() => void handlePickRealPhoto('camera')}
           />
-          <View
-            style={[
-              styles.photoModalSheet,
-              { paddingBottom: Math.max(insets.bottom + 16, 28) },
-            ]}
-          >
-            <View style={styles.photoModalHeader}>
-              <Text style={styles.photoModalTitle}>Attach Repair Photo</Text>
-              <Pressable onPress={() => setIsPhotoPickerOpen(false)} hitSlop={8}>
-                <Ionicons name="close" size={20} color={Colors.textSecondary} />
-              </Pressable>
-            </View>
-            <Text style={styles.photoModalSub}>
-              Take a photo or pick one from your gallery to help the technician prepare tools.
-            </Text>
-            <View style={styles.photoModalActions}>
-              <Button
-                title={uploadingPhoto ? 'Uploading Photo...' : 'Take Photo'}
-                variant="primary"
-                size="md"
-                fullWidth
-                loading={uploadingPhoto}
-                disabled={uploadingPhoto}
-                leftIcon={<Ionicons name="camera-outline" size={18} color={Colors.textInverse} />}
-                onPress={() => void handlePickRealPhoto('camera')}
-              />
-              <Button
-                title="Choose from Gallery"
-                variant="outline"
-                size="md"
-                fullWidth
-                disabled={uploadingPhoto}
-                leftIcon={<Ionicons name="images-outline" size={18} color={Colors.accent} />}
-                onPress={() => void handlePickRealPhoto('gallery')}
-              />
-            </View>
-          </View>
+          <Button
+            title="Choose from Gallery"
+            variant="outline"
+            size="md"
+            fullWidth
+            disabled={uploadingPhoto}
+            leftIcon={<Ionicons name="images-outline" size={18} color={Colors.accent} />}
+            onPress={() => void handlePickRealPhoto('gallery')}
+          />
         </View>
-      </Modal>
+      </FormBottomSheet>
     </View>
   );
 }
@@ -1002,7 +953,7 @@ const styles = StyleSheet.create({
   mapHeroWrap: {
     width: '100%',
     position: 'relative',
-    backgroundColor: '#EEF2F6',
+    backgroundColor: Colors.surfaceMuted,
   },
   floatingCircleBtn: {
     position: 'absolute',
@@ -1010,6 +961,8 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 21,
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.card,
@@ -1021,6 +974,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
@@ -1043,6 +998,8 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.elevated,
@@ -1051,10 +1008,10 @@ const styles = StyleSheet.create({
     flex: 1,
     marginTop: -22,
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 26,
-    borderTopRightRadius: 26,
+    borderTopLeftRadius: BorderRadius.sheet,
+    borderTopRightRadius: BorderRadius.sheet,
     borderCurve: 'continuous',
-    ...Shadows.elevated,
+    ...Shadows.sheet,
   },
   dragHandleWrap: {
     alignItems: 'center',
@@ -1090,42 +1047,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 1,
-  },
-  modeSegmented: {
-    flexDirection: 'row',
-    backgroundColor: Colors.surfaceSecondary,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    padding: 4,
-    gap: 4,
-  },
-  modeSegBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 9,
-    borderRadius: BorderRadius.md,
-    borderCurve: 'continuous',
-  },
-  modeSegBtnActive: {
-    backgroundColor: Colors.surface,
-    ...Shadows.subtle,
-  },
-  modeSegText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-  },
-  modeSegTextActive: {
-    color: Colors.textPrimary,
-    fontWeight: Typography.weights.bold,
-  },
-  sheetDivider: {
-    height: 1,
-    backgroundColor: Colors.divider,
-    marginVertical: Spacing.md,
+    fontVariant: ['tabular-nums'],
   },
   flatSection: {
     gap: Spacing.sm,
@@ -1155,6 +1077,7 @@ const styles = StyleSheet.create({
   purokChip: {
     backgroundColor: Colors.surfaceSecondary,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
   },
@@ -1186,12 +1109,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 7,
   },
   categoryChipActive: {
     backgroundColor: Colors.accent,
+    borderColor: Colors.accent,
   },
   categoryChipText: {
     fontSize: Typography.sizes.xs,
@@ -1202,7 +1129,7 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
   },
   descInput: {
-    minHeight: 74,
+    minHeight: 88,
     paddingTop: Spacing.sm,
   },
   attachPhotoStrip: {
@@ -1210,6 +1137,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
     borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
@@ -1226,6 +1155,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     backgroundColor: Colors.successLight,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
     borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
@@ -1270,6 +1201,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     color: Colors.textSecondary,
     marginTop: 1,
+    fontVariant: ['tabular-nums'],
   },
   scheduleChipSubActive: {
     color: Colors.accent,
@@ -1279,7 +1211,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     padding: Spacing.sm + 2,
     marginBottom: Spacing.md,
   },
@@ -1295,9 +1230,6 @@ const styles = StyleSheet.create({
     borderTopColor: Colors.divider,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm + 2,
-  },
-  confirmPillBtn: {
-    borderRadius: BorderRadius.full,
   },
   centerContainer: {
     flex: 1,
@@ -1333,6 +1265,7 @@ const styles = StyleSheet.create({
     width: '100%',
     padding: Spacing.lg,
     gap: Spacing.sm,
+    borderCurve: 'continuous',
   },
   summaryRow: {
     flexDirection: 'row',
@@ -1343,7 +1276,7 @@ const styles = StyleSheet.create({
   summaryLabel: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    fontWeight: Typography.weights.medium,
+    fontWeight: Typography.weights.semibold,
   },
   summaryValue: {
     flex: 1,
@@ -1351,40 +1284,13 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textPrimary,
     fontWeight: Typography.weights.semibold,
+    fontVariant: ['tabular-nums'],
   },
   successActions: {
     width: '100%',
     marginTop: Spacing.sm,
   },
-  photoModalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(11, 21, 40, 0.48)',
-    justifyContent: 'flex-end',
-  },
-  photoModalSheet: {
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderCurve: 'continuous',
-    padding: Spacing.xl,
-    gap: Spacing.md,
-  },
-  photoModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  photoModalTitle: {
-    fontSize: Typography.sizes.lg,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  photoModalSub: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: 18,
-  },
-  photoModalActions: {
+  photoSheetActions: {
     gap: Spacing.sm,
   },
 });

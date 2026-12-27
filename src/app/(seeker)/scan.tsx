@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Platform,
   Pressable,
@@ -9,7 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -22,7 +23,10 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
+import { MotionDuration, MotionEasing } from '@/constants/motion';
 import { Button, ConfirmBottomSheet } from '@/components';
+import { useReducedMotion } from '@/hooks';
+import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   AI_CONFIDENCE_THRESHOLD,
@@ -54,8 +58,11 @@ interface CapturedPhoto {
 
 export default function SeekerScanScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const { user } = useAuth();
   const cameraRef = useRef<any>(null);
+  const [progressAnim] = useState(() => new Animated.Value(0));
   const [permission, requestPermission] = useCameraPermissions();
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
@@ -76,6 +83,26 @@ export default function SeekerScanScreen() {
     });
   }, []);
 
+  // Smooth animated progress bar respecting useReducedMotion()
+  useEffect(() => {
+    if (reducedMotion) {
+      progressAnim.setValue(progressPct);
+      return;
+    }
+    Animated.timing(progressAnim, {
+      toValue: progressPct,
+      duration: MotionDuration.slow,
+      easing: MotionEasing.decelerate,
+      useNativeDriver: false,
+    }).start();
+  }, [progressPct, reducedMotion, progressAnim]);
+
+  const animatedProgressWidth = progressAnim.interpolate({
+    inputRange: [0, 100],
+    outputRange: ['0%', '100%'],
+    extrapolate: 'clamp',
+  });
+
   const handleCaptureFromCamera = async () => {
     if (capturing) return;
 
@@ -93,6 +120,7 @@ export default function SeekerScanScreen() {
       }
     }
 
+    hapticLight();
     setCapturing(true);
     setAnalysisError(null);
     try {
@@ -150,6 +178,7 @@ export default function SeekerScanScreen() {
 
       if (!pickerRes.canceled && pickerRes.assets?.[0]?.uri) {
         const asset = pickerRes.assets[0];
+        hapticLight();
         setCapturedPhoto({
           uri: asset.uri,
           base64: asset.base64 || undefined,
@@ -169,6 +198,7 @@ export default function SeekerScanScreen() {
     setAnalysisError(null);
     setResult(null);
     setUploadedImageUrl(null);
+    progressAnim.setValue(0);
     setProgressPct(15);
     setProgressLabel('Optimizing photo size...');
 
@@ -247,6 +277,12 @@ export default function SeekerScanScreen() {
         return;
       }
 
+      if (
+        classifyRes.data.isRepairIssue &&
+        classifyRes.data.confidence >= AI_CONFIDENCE_THRESHOLD
+      ) {
+        hapticSuccess();
+      }
       setResult(classifyRes.data);
       setStep('result');
     } catch (err: unknown) {
@@ -260,14 +296,17 @@ export default function SeekerScanScreen() {
   };
 
   const handleReset = () => {
+    hapticSelection();
     setCapturedPhoto(null);
     setUploadedImageUrl(null);
     setResult(null);
     setAnalysisError(null);
+    setProgressPct(0);
     setStep('viewfinder');
   };
 
   const handleMatchWorkers = (categoryName: string) => {
+    hapticSelection();
     const matched = categories.find(
       (c) => c.name.toLowerCase() === categoryName.toLowerCase()
     );
@@ -292,7 +331,7 @@ export default function SeekerScanScreen() {
     Platform.OS !== 'web' && step === 'viewfinder' && Boolean(permission?.granted);
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.screen}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <StatusBar style="light" />
 
       {/* Live Native Camera Backdrop when in Viewfinder step */}
@@ -323,7 +362,7 @@ export default function SeekerScanScreen() {
         ]}
       />
 
-      {/* Grab-style Top Bar */}
+      {/* Top Bar */}
       <View style={styles.topBar}>
         <Pressable
           accessibilityRole="button"
@@ -392,24 +431,25 @@ export default function SeekerScanScreen() {
           </View>
         )}
 
-        <Text style={styles.viewfinderHint}>
-          {step === 'viewfinder'
-            ? 'Good lighting within 1 meter gives the highest accuracy'
-            : step === 'confirm'
-            ? 'Check if the damage is clearly visible before running AI analysis'
-            : step === 'analyzing'
-            ? 'Classifying Plumbing, Electrical, Carpentry, or Appliance Repair...'
-            : result && !isLowConfidence
-            ? `${result.confidence}% confidence • ${result.category}`
-            : 'Choose the best matching category below'}
-        </Text>
+        {step === 'viewfinder' || step === 'result' ? (
+          <Text style={styles.viewfinderHint}>
+            {step === 'viewfinder'
+              ? 'Good lighting within 1 meter gives the highest accuracy'
+              : result && !isLowConfidence
+              ? `${result.confidence}% confidence · ${result.category}`
+              : 'Choose the best matching category below'}
+          </Text>
+        ) : null}
 
         {/* Camera Controls */}
         {step === 'viewfinder' ? (
           <View style={styles.controlsRow}>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setFlashOn((prev) => !prev)}
+              onPress={() => {
+                hapticSelection();
+                setFlashOn((prev) => !prev);
+              }}
               style={styles.sideControlBtn}
             >
               <View
@@ -459,7 +499,12 @@ export default function SeekerScanScreen() {
       </View>
 
       {/* Bottom Slide-Up Sheet */}
-      <View style={styles.bottomSheet}>
+      <View
+        style={[
+          styles.bottomSheet,
+          { paddingBottom: Math.max(insets.bottom + Spacing.md, Spacing.lg) },
+        ]}
+      >
         <View style={styles.dragHandle} />
 
         {step === 'viewfinder' ? (
@@ -517,7 +562,9 @@ export default function SeekerScanScreen() {
             </View>
             <Text style={styles.sheetTitle}>{progressLabel}</Text>
             <View style={styles.progressBarTrack}>
-              <View style={[styles.progressBarFill, { width: `${progressPct}%` }]} />
+              <Animated.View
+                style={[styles.progressBarFill, { width: animatedProgressWidth }]}
+              />
             </View>
             <Text style={styles.sheetDesc}>
               Identifying the issue, matching one of the 4 Barangay Tinago categories, and
@@ -527,7 +574,7 @@ export default function SeekerScanScreen() {
         ) : !isLowConfidence && result ? (
           <View style={styles.sheetBody}>
             <View style={styles.resultHeaderRow}>
-              <Text style={styles.sheetEyebrow}>AI DIAGNOSIS • {result.category.toUpperCase()}</Text>
+              <Text style={styles.sheetEyebrow}>AI DIAGNOSIS · {result.category.toUpperCase()}</Text>
               <View style={styles.confidenceBadge}>
                 <Text style={styles.confidenceBadgeText}>{result.confidence}% Match</Text>
               </View>
@@ -590,7 +637,7 @@ export default function SeekerScanScreen() {
                 <Pressable
                   key={item.name}
                   onPress={() => handleMatchWorkers(item.name)}
-                  style={styles.fallbackBtn}
+                  style={({ pressed }) => [styles.fallbackBtn, pressed && { opacity: 0.78 }]}
                 >
                   <Ionicons name={item.icon} size={15} color={Colors.accent} />
                   <Text style={styles.fallbackBtnText}>{item.name}</Text>
@@ -674,6 +721,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(96, 165, 250, 0.35)',
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     alignItems: 'center',
     gap: Spacing.sm,
@@ -756,23 +804,25 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: '#93C5FD',
+    fontVariant: ['tabular-nums'],
   },
   progressPctBadge: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
+    fontVariant: ['tabular-nums'],
   },
   progressBarTrack: {
     height: 8,
     width: '100%',
-    borderRadius: 4,
+    borderRadius: BorderRadius.full,
     backgroundColor: Colors.surfaceSecondary,
     overflow: 'hidden',
     marginVertical: 4,
   },
   progressBarFill: {
     height: '100%',
-    borderRadius: 4,
+    borderRadius: BorderRadius.full,
     backgroundColor: Colors.accent,
   },
   viewfinderHint: {
@@ -781,6 +831,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: Spacing.md,
     paddingHorizontal: Spacing.md,
+    fontVariant: ['tabular-nums'],
   },
   controlsRow: {
     flexDirection: 'row',
@@ -808,7 +859,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.accent,
   },
   sideControlLabel: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
     color: Colors.textInverse,
   },
@@ -832,18 +883,18 @@ const styles = StyleSheet.create({
   },
   bottomSheet: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: BorderRadius.sheet,
+    borderTopRightRadius: BorderRadius.sheet,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.sm,
-    paddingBottom: Spacing.lg,
     zIndex: 3,
   },
   dragHandle: {
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: Colors.border,
+    backgroundColor: Colors.borderStrong,
     alignSelf: 'center',
     marginBottom: Spacing.md,
   },
@@ -878,6 +929,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
   },
@@ -903,9 +955,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   confidenceBadgeText: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
     color: Colors.successDark,
+    fontVariant: ['tabular-nums'],
   },
   lowConfBadge: {
     backgroundColor: Colors.warningLight,
@@ -914,9 +967,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   lowConfBadgeText: {
-    fontSize: 11,
+    fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
     color: Colors.warningDark,
+    fontVariant: ['tabular-nums'],
   },
   toolsRow: {
     flexDirection: 'row',
@@ -931,8 +985,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   toolChipText: {
-    fontSize: 11,
-    fontWeight: Typography.weights.medium,
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
     color: Colors.textPrimary,
   },
   sheetActionsRow: {
@@ -956,9 +1010,10 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accentLight,
     borderWidth: 1,
     borderColor: Colors.accentBorder,
-    borderRadius: BorderRadius.full,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingVertical: 9,
   },
   fallbackBtnText: {
     fontSize: Typography.sizes.xs,

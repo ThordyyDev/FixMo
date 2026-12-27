@@ -6,7 +6,16 @@ import { AccessibilityInfo, Platform } from 'react-native';
  * Safe across Android Expo Go, iOS Expo Go, and Expo Web.
  */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+  const [reduced, setReduced] = useState<boolean>(() => {
+    if (
+      Platform.OS === 'web' &&
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function'
+    ) {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    }
+    return false;
+  });
 
   useEffect(() => {
     let active = true;
@@ -14,7 +23,6 @@ export function useReducedMotion(): boolean {
     if (Platform.OS === 'web') {
       if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
         const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-        setReduced(mq.matches);
         const listener = (event: MediaQueryListEvent) => {
           if (active) setReduced(event.matches);
         };

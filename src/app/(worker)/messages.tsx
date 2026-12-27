@@ -1,5 +1,6 @@
-﻿import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,11 +11,22 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
-import { Avatar, EmptyState, ErrorMessage, SkeletonCard, StatusBadge } from '@/components';
+import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import {
+  Avatar,
+  Divider,
+  EmptyState,
+  ErrorMessage,
+  SegmentedControl,
+  SkeletonCard,
+  StatusBadge,
+} from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFloatingTabClearance } from '@/hooks';
 import { getUserConversations, SERVICE_REQUEST_STATUS_LABELS, supabase } from '@/services';
 import { ConversationSummary } from '@/types';
+
+type MessageTab = 'active' | 'completed';
 
 function formatConversationTime(iso: string): string {
   try {
@@ -32,8 +44,9 @@ function formatConversationTime(iso: string): string {
 export default function WorkerMessagesScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
 
-  const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
+  const [activeTab, setActiveTab] = useState<MessageTab>('active');
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -103,57 +116,24 @@ export default function WorkerMessagesScreen() {
           {totalUnread > 0 ? (
             <View style={styles.headerUnreadPill}>
               <View style={styles.headerUnreadDot} />
-              <Text style={styles.headerUnreadText}>
-                {totalUnread} Unread
-              </Text>
+              <Text style={styles.headerUnreadText}>{totalUnread} Unread</Text>
             </View>
           ) : null}
         </View>
 
-        <View style={styles.pillRow}>
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'active' }}
-            onPress={() => setActiveTab('active')}
-            style={[
-              styles.pillButton,
-              activeTab === 'active' ? styles.pillButtonActive : styles.pillButtonInactive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                activeTab === 'active' ? styles.pillTextActive : styles.pillTextInactive,
-              ]}
-            >
-              Active Clients ({activeChats.length})
-            </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: activeTab === 'completed' }}
-            onPress={() => setActiveTab('completed')}
-            style={[
-              styles.pillButton,
-              activeTab === 'completed' ? styles.pillButtonActive : styles.pillButtonInactive,
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                activeTab === 'completed' ? styles.pillTextActive : styles.pillTextInactive,
-              ]}
-            >
-              Completed ({completedChats.length})
-            </Text>
-          </Pressable>
-        </View>
+        <SegmentedControl<MessageTab>
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { key: 'active', label: 'Active Clients', count: activeChats.length },
+            { key: 'completed', label: 'Completed', count: completedChats.length },
+          ]}
+        />
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollList}
+        contentContainerStyle={[styles.scrollList, { paddingBottom: tabClearance }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -191,68 +171,76 @@ export default function WorkerMessagesScreen() {
             />
           </View>
         ) : (
-          visibleChats.map((chat) => (
-            <Pressable
-              key={chat.requestId}
-              accessibilityRole="button"
-              onPress={() =>
-                router.push({
-                  pathname: '/(worker)/chat',
-                  params: { requestId: chat.requestId },
-                })
-              }
-              style={({ pressed }) => [
-                styles.chatRow,
-                chat.unreadCount > 0 && styles.chatRowUnread,
-                pressed && styles.chatRowPressed,
-              ]}
-            >
-              <Avatar name={chat.counterpartName} size="lg" style={styles.avatarSpacing} />
+          <View style={styles.listSurface}>
+            {visibleChats.map((chat, idx) => (
+              <View key={chat.requestId}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    router.push({
+                      pathname: '/(worker)/chat',
+                      params: { requestId: chat.requestId },
+                    })
+                  }
+                  style={({ pressed }) => [
+                    styles.chatRow,
+                    chat.unreadCount > 0 && styles.chatRowUnread,
+                    pressed && styles.chatRowPressed,
+                  ]}
+                >
+                  <Avatar name={chat.counterpartName} size="md" style={styles.avatarSpacing} />
 
-              <View style={styles.chatInfo}>
-                <View style={styles.chatNameRow}>
-                  <Text style={styles.chatName} numberOfLines={1}>
-                    {chat.counterpartName}
-                  </Text>
-                  <Text style={styles.chatDate}>{formatConversationTime(chat.updatedAt)}</Text>
-                </View>
-
-                <View style={styles.metaRow}>
-                  <Text style={styles.chatCategory} numberOfLines={1}>
-                    {chat.categoryName} • {chat.serviceAddress}
-                  </Text>
-                  <StatusBadge
-                    label={SERVICE_REQUEST_STATUS_LABELS[chat.requestStatus] || chat.requestStatus}
-                    status={chat.requestStatus === 'completed' ? 'success' : 'accent'}
-                    size="sm"
-                  />
-                </View>
-
-                <View style={styles.previewRow}>
-                  <Text
-                    style={[
-                      styles.chatLastMessage,
-                      chat.unreadCount > 0 && styles.chatLastMessageUnread,
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {chat.lastMessage
-                      ? chat.lastMessage.body
-                      : 'Tap to message your client about arrival & tools...'}
-                  </Text>
-                  {chat.unreadCount > 0 ? (
-                    <View style={styles.unreadBadge}>
-                      <Text style={styles.unreadBadgeText}>
-                        Unread ({chat.unreadCount})
+                  <View style={styles.chatInfo}>
+                    <View style={styles.chatNameRow}>
+                      <Text style={styles.chatName} numberOfLines={1}>
+                        {chat.counterpartName}
+                      </Text>
+                      <Text style={styles.chatDate}>
+                        {formatConversationTime(chat.updatedAt)}
                       </Text>
                     </View>
-                  ) : (
-                    <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
-                  )}
-                </View>
+
+                    <View style={styles.metaRow}>
+                      <Text style={styles.chatCategory} numberOfLines={1}>
+                        {chat.categoryName} • {chat.serviceAddress}
+                      </Text>
+                      <StatusBadge
+                        label={
+                          SERVICE_REQUEST_STATUS_LABELS[chat.requestStatus] || chat.requestStatus
+                        }
+                        status={chat.requestStatus === 'completed' ? 'success' : 'accent'}
+                        size="sm"
+                      />
+                    </View>
+
+                    <View style={styles.previewRow}>
+                      <Text
+                        style={[
+                          styles.chatLastMessage,
+                          chat.unreadCount > 0 && styles.chatLastMessageUnread,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {chat.lastMessage
+                          ? chat.lastMessage.body
+                          : 'Tap to message your client about arrival & tools...'}
+                      </Text>
+                      {chat.unreadCount > 0 ? (
+                        <View style={styles.unreadBadge}>
+                          <Text style={styles.unreadBadgeText}>
+                            {chat.unreadCount > 99 ? '99+' : chat.unreadCount}
+                          </Text>
+                        </View>
+                      ) : (
+                        <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+                      )}
+                    </View>
+                  </View>
+                </Pressable>
+                {idx < visibleChats.length - 1 ? <Divider insetLeft={68} /> : null}
               </View>
-            </Pressable>
-          ))
+            ))}
+          </View>
         )}
       </ScrollView>
     </SafeAreaView>
@@ -270,13 +258,13 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.divider,
+    borderBottomColor: Colors.border,
   },
   headerTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.sm,
+    marginBottom: Spacing.md,
   },
   headerUnreadPill: {
     flexDirection: 'row',
@@ -299,61 +287,38 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.errorDark,
-  },
-  chatRowUnread: {
-    backgroundColor: Colors.accentLight,
-    borderColor: Colors.accentBorder,
+    fontVariant: ['tabular-nums'],
   },
   screenTitle: {
     fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  pillRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  pillButton: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-    borderRadius: BorderRadius.full,
-  },
-  pillButtonActive: {
-    backgroundColor: Colors.accent,
-  },
-  pillButtonInactive: {
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  pillText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-  },
-  pillTextActive: {
-    color: Colors.textInverse,
-  },
-  pillTextInactive: {
-    color: Colors.textSecondary,
-  },
   scrollList: {
-    padding: Spacing.lg,
-    paddingBottom: Spacing.huge,
-    gap: Spacing.sm,
+    flexGrow: 1,
   },
   skeletonWrap: {
+    padding: Spacing.lg,
     gap: Spacing.sm,
   },
   padWrap: {
-    paddingTop: Spacing.lg,
+    padding: Spacing.lg,
+    paddingTop: Spacing.xl,
+  },
+  listSurface: {
+    backgroundColor: Colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.border,
   },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
-    ...Shadows.subtle,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
+  },
+  chatRowUnread: {
+    backgroundColor: Colors.accentLight,
   },
   chatRowPressed: {
     backgroundColor: Colors.surfaceHover,
@@ -380,6 +345,7 @@ const styles = StyleSheet.create({
   chatDate: {
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
+    fontVariant: ['tabular-nums'],
   },
   metaRow: {
     flexDirection: 'row',
@@ -410,17 +376,19 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.semibold,
   },
   unreadBadge: {
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
   unreadBadgeText: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
+    fontVariant: ['tabular-nums'],
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
 });
