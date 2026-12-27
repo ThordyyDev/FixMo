@@ -105,12 +105,15 @@ export const ListItem: React.FC<ListItemProps> = ({
           accessibilityState={{ disabled }}
           disabled={disabled}
           onPress={onPress}
-          style={({ pressed }) => [pressed && !disabled && styles.rowPressed]}
+          style={({ pressed }) => [
+            styles.rowBase,
+            pressed && !disabled && styles.rowPressed,
+          ]}
         >
           {rowContent}
         </Pressable>
       ) : (
-        rowContent
+        <View style={styles.rowBase}>{rowContent}</View>
       )}
       {!isLast ? <Divider insetLeft={hasLeading ? 64 : Spacing.lg} /> : null}
     </View>
@@ -118,6 +121,9 @@ export const ListItem: React.FC<ListItemProps> = ({
 };
 
 const styles = StyleSheet.create({
+  rowBase: {
+    backgroundColor: Colors.surface,
+  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -125,7 +131,6 @@ const styles = StyleSheet.create({
     minHeight: 54,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    backgroundColor: Colors.surface,
   },
   rowPressed: {
     backgroundColor: Colors.surfaceHover,

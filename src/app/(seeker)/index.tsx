@@ -188,6 +188,7 @@ export default function SeekerHomeScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open notifications"
+            hitSlop={6}
             onPress={() => {
               hapticSelection();
               void loadNotifications();

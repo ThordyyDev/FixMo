@@ -267,7 +267,7 @@ const styles = StyleSheet.create({
     ...Shadows.sheet,
   },
   handleZone: {
-    height: 36,
+    height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },

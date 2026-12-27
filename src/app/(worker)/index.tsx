@@ -243,6 +243,7 @@ export default function WorkerDashboardScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Open worker notifications"
+                hitSlop={6}
                 onPress={() => {
                   hapticSelection();
                   void loadNotifications();
