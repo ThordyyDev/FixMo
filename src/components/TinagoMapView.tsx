@@ -20,6 +20,7 @@ export interface DirectoryMapPin {
 export interface TinagoMapViewProps {
   mode: 'picker' | 'tracking' | 'directory';
   height?: number;
+  fullBleed?: boolean;
   selectedCoords?: Coordinates | null;
   workerCoords?: Coordinates | null;
   workerLabel?: string;
@@ -40,6 +41,7 @@ export interface TinagoMapViewProps {
 export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   mode,
   height = 240,
+  fullBleed = false,
   selectedCoords,
   workerCoords,
   workerLabel = 'Worker',
@@ -86,8 +88,9 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EBF2FE; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-    .leaflet-control-attribution { font-size: 9px !important; opacity: 0.72; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EEF2F6; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    .leaflet-tile-pane { filter: saturate(0.72) contrast(0.95) brightness(1.03); }
+    .leaflet-control-attribution { font-size: 8px !important; opacity: 0.65; background: rgba(255,255,255,0.72) !important; }
     @keyframes pulse {
       0% { transform: scale(0.8); opacity: 0.8; }
       100% { transform: scale(2.4); opacity: 0; }
@@ -107,11 +110,16 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
       background: #12B76A; border: 3px solid #ffffff;
       box-shadow: 0 2px 10px rgba(18, 183, 106, 0.5);
     }
-    .picker-core {
-      width: 22px; height: 22px; border-radius: 50%;
+    .picker-pin-wrap { position: relative; width: 32px; height: 42px; display: flex; flex-direction: column; align-items: center; }
+    .picker-head {
+      width: 28px; height: 28px; border-radius: 50%;
       background: #2563EB; border: 3px solid #ffffff;
-      box-shadow: 0 3px 12px rgba(11, 21, 40, 0.4);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.45);
+      display: flex; align-items: center; justify-content: center;
     }
+    .picker-dot { width: 8px; height: 8px; border-radius: 50%; background: #ffffff; }
+    .picker-stem { width: 3px; height: 10px; background: #2563EB; border-radius: 2px; margin-top: -2px; }
+    .picker-shadow { width: 12px; height: 4px; border-radius: 50%; background: rgba(11,21,40,0.28); margin-top: -1px; }
     .dir-pin {
       display: inline-flex; align-items: center; gap: 5px;
       background: #2563EB; color: #FFFFFF; font-size: 11px; font-weight: 700;
@@ -143,20 +151,20 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
       }
     }
 
-    const map = L.map('map', { zoomControl: true }).setView([${destLat}, ${destLng}], mode === 'directory' ? 16 : 17);
+    const map = L.map('map', { zoomControl: ${!fullBleed} }).setView([${destLat}, ${destLng}], mode === 'directory' ? 16 : 17);
 
     // 100% Free OpenStreetMap street tiles (no API key, no billing)
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
-      attribution: '© OpenStreetMap contributors'
+      attribution: '© OpenStreetMap'
     }).addTo(map);
 
     if (mode === 'picker') {
       const pickerIcon = L.divIcon({
         className: '',
-        html: '<div class="picker-core"></div>',
-        iconSize: [22, 22],
-        iconAnchor: [11, 11]
+        html: '<div class="picker-pin-wrap"><div class="picker-head"><div class="picker-dot"></div></div><div class="picker-stem"></div><div class="picker-shadow"></div></div>',
+        iconSize: [32, 42],
+        iconAnchor: [16, 40]
       });
       const marker = L.marker([${destLat}, ${destLng}], { icon: pickerIcon, draggable: true }).addTo(map);
 
@@ -295,7 +303,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   </script>
 </body>
 </html>`;
-  }, [mode, workerLabel, destinationLabel, initialCoords, pinsSignature]);
+  }, [mode, fullBleed, workerLabel, destinationLabel, initialCoords, pinsSignature]);
 
   useEffect(() => {
     if (mode !== 'picker' || !selectedCoords) return;
@@ -383,7 +391,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 
   if (Platform.OS === 'web') {
     return (
-      <View style={[styles.container, { height }]}>
+      <View style={[styles.container, fullBleed && styles.fullBleedContainer, { height }]}>
         <iframe
           ref={iframeRef}
           title="Barangay Tinago Street Map"
@@ -395,7 +403,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   }
 
   return (
-    <View style={[styles.container, { height }]}>
+    <View style={[styles.container, fullBleed && styles.fullBleedContainer, { height }]}>
       <WebView
         ref={webViewRef}
         originWhitelist={['*']}
@@ -419,7 +427,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: '#EBF2FE',
+    backgroundColor: '#EEF2F6',
+  },
+  fullBleedContainer: {
+    borderRadius: 0,
+    borderWidth: 0,
   },
   webview: {
     flex: 1,

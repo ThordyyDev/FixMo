@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  FlatList,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
-import { ConfirmBottomSheet } from './ConfirmBottomSheet';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import { AppNotification } from '@/types';
 
 export interface NotificationCenterSheetProps {
@@ -18,29 +27,46 @@ const formatRelativeTime = (iso: string): string => {
     const diffMs = Date.now() - new Date(iso).getTime();
     const mins = Math.floor(diffMs / 60000);
     if (mins < 1) return 'Just now';
-    if (mins < 60) return `${mins}m ago`;
+    if (mins < 60) return `${mins}m`;
     const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours}h ago`;
+    if (hours < 24) return `${hours}h`;
     const days = Math.floor(hours / 24);
-    return `${days}d ago`;
+    return `${days}d`;
   } catch {
     return '';
   }
 };
 
-const getNotifIcon = (
-  type: AppNotification['type']
+const getNotifMeta = (
+  item: AppNotification
 ): { name: keyof typeof Ionicons.glyphMap; bg: string; fg: string } => {
-  switch (type) {
-    case 'review_received':
-      return { name: 'star', bg: Colors.warningLight, fg: Colors.warning };
-    case 'verification_update':
-      return { name: 'shield-checkmark', bg: Colors.successLight, fg: Colors.success };
-    case 'request_created':
-      return { name: 'briefcase-outline', bg: Colors.accentLight, fg: Colors.accent };
-    default:
-      return { name: 'notifications-outline', bg: Colors.accentLight, fg: Colors.accent };
+  const titleLower = (item.title || '').toLowerCase();
+
+  if (item.type === 'review_received' || titleLower.includes('review')) {
+    return { name: 'star', bg: Colors.warningLight, fg: Colors.warning };
   }
+  if (item.type === 'verification_update' || titleLower.includes('verif')) {
+    return { name: 'shield-checkmark', bg: Colors.successLight, fg: Colors.success };
+  }
+  if (titleLower.includes('completed') || titleLower.includes('rate')) {
+    return { name: 'checkmark-circle', bg: Colors.successLight, fg: Colors.success };
+  }
+  if (titleLower.includes('started') || titleLower.includes('in service')) {
+    return { name: 'construct', bg: Colors.accentLight, fg: Colors.accent };
+  }
+  if (titleLower.includes('arrived') || titleLower.includes('on the way')) {
+    return { name: 'navigate', bg: Colors.skyLight, fg: Colors.sky };
+  }
+  if (titleLower.includes('accepted')) {
+    return { name: 'thumbs-up', bg: Colors.successLight, fg: Colors.success };
+  }
+  if (titleLower.includes('declined') || titleLower.includes('cancel')) {
+    return { name: 'close-circle', bg: Colors.errorLight, fg: Colors.error };
+  }
+  if (item.type === 'request_created') {
+    return { name: 'briefcase', bg: Colors.accentLight, fg: Colors.accent };
+  }
+  return { name: 'notifications', bg: Colors.accentLight, fg: Colors.accent };
 };
 
 export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = ({
@@ -50,6 +76,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
   onPressNotification,
   onMarkAllRead,
 }) => {
+  const insets = useSafeAreaInsets();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   const unreadCount = notifications.filter((n) => !n.read_at).length;
@@ -57,99 +84,236 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
     filter === 'unread' ? notifications.filter((n) => !n.read_at) : notifications;
 
   return (
-    <ConfirmBottomSheet
+    <Modal
       visible={visible}
-      onClose={onClose}
-      title="Notifications"
-      subtitle={
-        unreadCount > 0
-          ? `${unreadCount} unread update${unreadCount === 1 ? '' : 's'} in Barangay Tinago`
-          : 'You are all caught up'
-      }
-      iconName="notifications"
-      iconTone="accent"
-      cancelLabel="Close"
+      transparent
+      statusBarTranslucent
+      animationType="slide"
+      onRequestClose={onClose}
     >
-      <View style={styles.controlsRow}>
-        <View style={styles.filterRow}>
-          <Pressable
-            onPress={() => setFilter('all')}
-            style={[styles.filterPill, filter === 'all' && styles.filterPillActive]}
-          >
-            <Text style={[styles.filterText, filter === 'all' && styles.filterTextActive]}>
-              All ({notifications.length})
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => setFilter('unread')}
-            style={[styles.filterPill, filter === 'unread' && styles.filterPillActive]}
-          >
-            <Text style={[styles.filterText, filter === 'unread' && styles.filterTextActive]}>
-              Unread ({unreadCount})
-            </Text>
-          </Pressable>
-        </View>
+      <View style={styles.root}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close notifications"
+          style={styles.backdrop}
+          onPress={onClose}
+        />
 
-        {unreadCount > 0 ? (
-          <Pressable onPress={onMarkAllRead} hitSlop={8}>
-            <Text style={styles.markAllText}>Mark all read</Text>
-          </Pressable>
-        ) : null}
-      </View>
+        <View style={styles.sheet}>
+          {/* Drag Handle */}
+          <View style={styles.handleWrap}>
+            <View style={styles.dragHandle} />
+          </View>
 
-      {visibleItems.length === 0 ? (
-        <View style={styles.emptyBox}>
-          <Ionicons name="checkmark-circle-outline" size={28} color={Colors.success} />
-          <Text style={styles.emptyTitle}>All Caught Up</Text>
-          <Text style={styles.emptyDesc}>
-            Booking status updates, reviews, and verification alerts will appear here automatically.
-          </Text>
-        </View>
-      ) : (
-        <View style={styles.list}>
-          {visibleItems.slice(0, 15).map((item) => {
-            const isUnread = !item.read_at;
-            const icon = getNotifIcon(item.type);
-            return (
+          {/* Clean Compact Header */}
+          <View style={styles.headerRow}>
+            <View style={styles.headerLeft}>
+              <Text style={styles.title}>Notifications</Text>
+              {unreadCount > 0 ? (
+                <View style={styles.unreadCountPill}>
+                  <Text style={styles.unreadCountPillText}>{unreadCount}</Text>
+                </View>
+              ) : null}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close notifications"
+              onPress={onClose}
+              style={styles.closeBtn}
+              hitSlop={8}
+            >
+              <Ionicons name="close" size={18} color={Colors.textSecondary} />
+            </Pressable>
+          </View>
+
+          {/* Filter Pills + Mark All Read */}
+          <View style={styles.controlsRow}>
+            <View style={styles.filterRow}>
               <Pressable
-                key={item.id}
-                onPress={() => onPressNotification(item)}
-                style={({ pressed }) => [
-                  styles.itemRow,
-                  isUnread && styles.itemRowUnread,
-                  pressed && { opacity: 0.85 },
-                ]}
+                onPress={() => {
+                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  setFilter('all');
+                }}
+                style={[styles.filterPill, filter === 'all' && styles.filterPillActive]}
               >
-                <View style={[styles.iconBox, { backgroundColor: icon.bg }]}>
-                  <Ionicons name={icon.name} size={16} color={icon.fg} />
-                </View>
-                <View style={styles.itemTextWrap}>
-                  <View style={styles.itemHeaderRow}>
-                    <Text style={styles.itemTitle} numberOfLines={1}>
-                      {item.title}
-                    </Text>
-                    <Text style={styles.itemTime}>{formatRelativeTime(item.created_at)}</Text>
-                  </View>
-                  <Text style={styles.itemBody} numberOfLines={2}>
-                    {item.body}
-                  </Text>
-                </View>
-                {isUnread ? <View style={styles.unreadDot} /> : null}
+                <Text style={[styles.filterText, filter === 'all' && styles.filterTextActive]}>
+                  All
+                </Text>
               </Pressable>
-            );
-          })}
+              <Pressable
+                onPress={() => {
+                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  setFilter('unread');
+                }}
+                style={[styles.filterPill, filter === 'unread' && styles.filterPillActive]}
+              >
+                <Text style={[styles.filterText, filter === 'unread' && styles.filterTextActive]}>
+                  Unread{unreadCount > 0 ? ` (${unreadCount})` : ''}
+                </Text>
+              </Pressable>
+            </View>
+
+            {unreadCount > 0 ? (
+              <Pressable
+                onPress={() => {
+                  if (Platform.OS !== 'web') void Haptics.selectionAsync().catch(() => {});
+                  onMarkAllRead();
+                }}
+                hitSlop={8}
+              >
+                <Text style={styles.markAllText}>Mark all read</Text>
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.headerDivider} />
+
+          {/* Clean Flat Hairline-Separated Notification Feed */}
+          {visibleItems.length === 0 ? (
+            <View
+              style={[
+                styles.emptyBox,
+                { paddingBottom: Math.max(insets.bottom + Spacing.xxxl, Spacing.huge) },
+              ]}
+            >
+              <View style={styles.emptyIconCircle}>
+                <Ionicons name="checkmark-done" size={26} color={Colors.success} />
+              </View>
+              <Text style={styles.emptyTitle}>All Caught Up</Text>
+              <Text style={styles.emptyDesc}>
+                Job status updates, reviews, and Barangay Tinago alerts will appear here.
+              </Text>
+            </View>
+          ) : (
+            <FlatList
+              data={visibleItems.slice(0, 25)}
+              keyExtractor={(item) => item.id}
+              showsVerticalScrollIndicator={false}
+              ItemSeparatorComponent={() => <View style={styles.rowDivider} />}
+              contentContainerStyle={{
+                paddingBottom: Math.max(insets.bottom + Spacing.lg, Spacing.xxl),
+              }}
+              renderItem={({ item }) => {
+                const isUnread = !item.read_at;
+                const icon = getNotifMeta(item);
+
+                return (
+                  <Pressable
+                    onPress={() => onPressNotification(item)}
+                    style={({ pressed }) => [
+                      styles.row,
+                      isUnread && styles.rowUnread,
+                      pressed && styles.rowPressed,
+                    ]}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: icon.bg }]}>
+                      <Ionicons name={icon.name} size={18} color={icon.fg} />
+                    </View>
+
+                    <View style={styles.rowContent}>
+                      <View style={styles.rowTopLine}>
+                        <Text
+                          style={[styles.rowTitle, isUnread && styles.rowTitleUnread]}
+                          numberOfLines={1}
+                        >
+                          {item.title}
+                        </Text>
+                        <Text style={styles.rowTime}>{formatRelativeTime(item.created_at)}</Text>
+                      </View>
+                      <Text style={styles.rowBody} numberOfLines={2}>
+                        {item.body}
+                      </Text>
+                    </View>
+
+                    {isUnread ? <View style={styles.unreadDot} /> : null}
+                  </Pressable>
+                );
+              }}
+            />
+          )}
         </View>
-      )}
-    </ConfirmBottomSheet>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(11, 21, 40, 0.45)',
+  },
+  sheet: {
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderCurve: 'continuous',
+    maxHeight: '84%',
+    minHeight: '45%',
+    ...Shadows.elevated,
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  dragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.borderStrong,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xs,
+    paddingBottom: Spacing.sm,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  title: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  unreadCountPill: {
+    backgroundColor: Colors.accentLight,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  unreadCountPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.surfaceSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.md,
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: Spacing.md,
   },
   filterRow: {
     flexDirection: 'row',
@@ -162,7 +326,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceSecondary,
   },
   filterPillActive: {
-    backgroundColor: Colors.accent,
+    backgroundColor: Colors.heroDark,
   },
   filterText: {
     fontSize: Typography.sizes.xs,
@@ -177,14 +341,91 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
   },
+  headerDivider: {
+    height: 1,
+    backgroundColor: Colors.divider,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.md,
+    backgroundColor: Colors.surface,
+  },
+  rowUnread: {
+    backgroundColor: '#F4F8FF',
+  },
+  rowPressed: {
+    backgroundColor: Colors.surfaceHover,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: Colors.divider,
+    marginLeft: Spacing.xl + 40 + Spacing.md,
+  },
+  iconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  rowContent: {
+    flex: 1,
+  },
+  rowTopLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  rowTitle: {
+    flex: 1,
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
+  },
+  rowTitleUnread: {
+    fontWeight: Typography.weights.bold,
+  },
+  rowTime: {
+    fontSize: 11,
+    color: Colors.textTertiary,
+    fontWeight: Typography.weights.medium,
+  },
+  rowBody: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+    lineHeight: 18,
+  },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.accent,
+    marginTop: 6,
+  },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: Spacing.xl,
-    paddingHorizontal: Spacing.md,
-    gap: 6,
+    justifyContent: 'center',
+    paddingVertical: Spacing.xxxl,
+    paddingHorizontal: Spacing.xl,
+    gap: Spacing.xs,
+  },
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: Colors.successLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.xs,
   },
   emptyTitle: {
-    fontSize: Typography.sizes.sm,
+    fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -193,61 +434,6 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     textAlign: 'center',
     lineHeight: 18,
-  },
-  list: {
-    gap: Spacing.xs,
-  },
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.sm + 2,
-  },
-  itemRowUnread: {
-    backgroundColor: Colors.accentLight,
-    borderColor: Colors.accentBorder,
-  },
-  iconBox: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemTextWrap: {
-    flex: 1,
-  },
-  itemHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.xs,
-  },
-  itemTitle: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  itemTime: {
-    fontSize: 10,
-    color: Colors.textTertiary,
-  },
-  itemBody: {
-    fontSize: 11,
-    color: Colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 16,
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.accent,
-    marginTop: 5,
+    maxWidth: 260,
   },
 });

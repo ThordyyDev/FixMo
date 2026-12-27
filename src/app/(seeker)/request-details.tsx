@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import {
   Colors,
   Spacing,
@@ -160,6 +161,7 @@ const getStepIndex = (status: ServiceRequestStatus): number => {
 
 export default function SeekerRequestDetailsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
@@ -302,6 +304,408 @@ export default function SeekerRequestDetailsScreen() {
 
   const activeStepIdx = request ? getStepIndex(request.status) : 0;
   const isTerminated = request?.status === 'rejected' || request?.status === 'cancelled';
+  const showLiveMapLayout = Boolean(request && !isTerminated && request.status !== 'completed');
+
+  const destCoords = request
+    ? request.service_latitude && request.service_longitude
+      ? { latitude: request.service_latitude, longitude: request.service_longitude }
+      : resolveFallbackTinagoCoords(request.service_address)
+    : null;
+  const workerCoords = request
+    ? request.worker_latitude && request.worker_longitude
+      ? { latitude: request.worker_latitude, longitude: request.worker_longitude }
+      : resolveFallbackTinagoCoords(workerInfo?.service_area)
+    : null;
+  const isEnRoute = request?.status === 'on_the_way';
+  const distKm =
+    destCoords && workerCoords
+      ? routeMetrics
+        ? routeMetrics.distanceMeters / 1000
+        : calculateDistanceKm(workerCoords, destCoords)
+      : 0;
+  const etaMins = routeMetrics
+    ? Math.max(1, Math.round(routeMetrics.durationSeconds / 60))
+    : estimateArrivalMinutes(distKm);
+  const hasLiveGps = Boolean(request?.worker_latitude && request?.worker_longitude);
+
+  const arrivalHeadline =
+    request?.status === 'on_the_way'
+      ? `${workerDisplayName} is arriving in ~${etaMins} min`
+      : request?.status === 'arrived'
+      ? `${workerDisplayName} has arrived`
+      : request?.status === 'in_service'
+      ? 'Repair service in progress'
+      : request?.status === 'accepted'
+      ? `${workerDisplayName} accepted your request`
+      : `Waiting for ${workerDisplayName}`;
+
+  if (!loading && !error && request && showLiveMapLayout && destCoords && workerCoords) {
+    const mapHeroHeight = 290 + insets.top;
+
+    return (
+      <View style={styles.liveScreenRoot}>
+        <StatusBar style="dark" />
+
+        {/* Full-Bleed Live Route / Pin Map (inDrive Style) */}
+        <View style={[styles.liveMapHero, { height: mapHeroHeight }]}>
+          {isEnRoute ? (
+            <TinagoMapView
+              mode="tracking"
+              fullBleed
+              height={mapHeroHeight}
+              selectedCoords={destCoords}
+              workerCoords={workerCoords}
+              workerLabel={workerDisplayName}
+              destinationLabel={
+                request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Home'
+              }
+              onRouteCalculated={setRouteMetrics}
+            />
+          ) : (
+            <TinagoMapView
+              mode="directory"
+              fullBleed
+              height={mapHeroHeight}
+              selectedCoords={destCoords}
+              directoryPins={[
+                {
+                  id: request.id,
+                  label: request.service_mode === 'visit_technician' ? 'Workshop' : 'Service Pin',
+                  available: true,
+                  latitude: destCoords.latitude,
+                  longitude: destCoords.longitude,
+                },
+              ]}
+            />
+          )}
+
+          {/* Floating Back Button */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+            onPress={() => router.back()}
+            style={[styles.floatingBackBtn, { top: insets.top + 10, left: Spacing.lg }]}
+            hitSlop={8}
+          >
+            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
+          </Pressable>
+
+          {/* Floating Top Status / ETA Pill */}
+          <View style={[styles.floatingEtaPill, { top: insets.top + 12 }]}>
+            <View
+              style={[
+                styles.liveTrackGreenDot,
+                { backgroundColor: isEnRoute ? Colors.success : Colors.accent },
+              ]}
+            />
+            <Text style={styles.floatingEtaPillText} numberOfLines={1}>
+              {isEnRoute
+                ? `${hasLiveGps ? 'Live GPS' : 'En Route'} • ${formatDistanceLabel(distKm)}`
+                : SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+            </Text>
+          </View>
+        </View>
+
+        {/* Floating White Arrival & Details Sheet */}
+        <View style={styles.liveSheetOuter}>
+          <View style={styles.liveDragHandleWrap}>
+            <View style={styles.liveDragHandle} />
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.liveSheetScroll,
+              { paddingBottom: Math.max(insets.bottom + Spacing.xl, Spacing.xxl) },
+            ]}
+          >
+            {/* Bold Arrival Headline */}
+            <View style={styles.arrivalHeaderRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.arrivalTitle}>{arrivalHeadline}</Text>
+                <Text style={styles.arrivalSubtitle}>
+                  {request.category?.name || 'Service'} •{' '}
+                  {request.service_mode === 'visit_technician'
+                    ? 'Visit Technician'
+                    : 'Home Service'}
+                </Text>
+              </View>
+              <StatusBadge
+                label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+                status={getBadgeVariant(request.status)}
+                size="sm"
+                showDot
+              />
+            </View>
+
+            {/* Worker & Circular Quick Actions Row (inDrive Style) */}
+            <View style={styles.quickActionRow}>
+              <View style={styles.quickWorkerLeft}>
+                <Avatar name={workerDisplayName} size="lg" isVerified={isVerifiedWorker} />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.workerName} numberOfLines={1}>
+                    {workerDisplayName}
+                  </Text>
+                  <Text style={styles.workerSub} numberOfLines={1}>
+                    {workerInfo?.experience_years
+                      ? `${workerInfo.experience_years} yrs exp • Verified`
+                      : 'Barangay Verified'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.circleActionsGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Message worker"
+                  onPress={handleMessagePress}
+                  style={styles.circleActionItem}
+                >
+                  <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
+                    <Ionicons name="chatbubble-ellipses" size={20} color={Colors.textInverse} />
+                  </View>
+                  <Text style={styles.circleActionLabel}>Message</Text>
+                </Pressable>
+
+                {request.status === 'pending' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel request"
+                    onPress={() => {
+                      setCancelError(null);
+                      setIsCancelModalVisible(true);
+                    }}
+                    style={styles.circleActionItem}
+                  >
+                    <View style={[styles.circleActionBtn, styles.circleActionBtnDanger]}>
+                      <Ionicons name="close" size={20} color={Colors.error} />
+                    </View>
+                    <Text style={styles.circleActionLabel}>Cancel</Text>
+                  </Pressable>
+                ) : diagnosticImageUri ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="View attached photo"
+                    onPress={() => setIsPreviewImageVisible(true)}
+                    style={styles.circleActionItem}
+                  >
+                    <View style={styles.circleActionBtn}>
+                      <Ionicons name="image-outline" size={20} color={Colors.textPrimary} />
+                    </View>
+                    <Text style={styles.circleActionLabel}>Photo</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+
+            {cancelError ? (
+              <View style={styles.cancelErrorBanner}>
+                <Ionicons name="alert-circle" size={16} color={Colors.error} />
+                <Text style={styles.cancelErrorText}>{cancelError}</Text>
+              </View>
+            ) : null}
+
+            <View style={styles.summaryDivider} />
+
+            {/* 4-Step Progress Stepper */}
+            <Text style={styles.stepperSectionTitle}>Service Progress</Text>
+            <View style={styles.stepperRow}>
+              {PROGRESS_STEPS.map((step, idx) => {
+                const isDone = idx < activeStepIdx;
+                const isCurrent = idx === activeStepIdx;
+                return (
+                  <React.Fragment key={step.id}>
+                    <View style={styles.stepNode}>
+                      <View
+                        style={[
+                          styles.stepCircle,
+                          isDone && styles.stepCircleDone,
+                          isCurrent && styles.stepCircleCurrent,
+                        ]}
+                      >
+                        <Ionicons
+                          name={isDone ? 'checkmark' : step.icon}
+                          size={14}
+                          color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.stepLabel,
+                          (isDone || isCurrent) && styles.stepLabelActive,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {step.label}
+                      </Text>
+                    </View>
+                    {idx < PROGRESS_STEPS.length - 1 && (
+                      <View
+                        style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]}
+                      />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </View>
+
+            <View style={styles.summaryDivider} />
+
+            {/* Flat Details Rows (Zero Card Soup) */}
+            <View style={styles.sectionHeader}>
+              <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Problem Description</Text>
+            </View>
+            <Text style={styles.bodyText}>{request.description}</Text>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.sectionHeader}>
+              <Ionicons name="location-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Service Address</Text>
+            </View>
+            <Text style={styles.bodyText}>{request.service_address}</Text>
+
+            <View style={styles.summaryDivider} />
+
+            <View style={styles.sectionHeader}>
+              <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
+            </View>
+            <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
+
+            {diagnosticImageUri ? (
+              <>
+                <View style={styles.summaryDivider} />
+                <View style={styles.sectionHeader}>
+                  <Ionicons name="image-outline" size={16} color={Colors.accent} />
+                  <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
+                </View>
+                <Pressable
+                  onPress={() => setIsPreviewImageVisible(true)}
+                  style={styles.photoPreviewWrapper}
+                >
+                  <Image
+                    source={{ uri: diagnosticImageUri }}
+                    style={styles.attachedImage}
+                    resizeMode="cover"
+                  />
+                  <View style={styles.photoOverlayBadge}>
+                    <Ionicons name="expand-outline" size={14} color="#FFFFFF" />
+                    <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
+                  </View>
+                </Pressable>
+              </>
+            ) : null}
+
+            <View style={styles.metaSection}>
+              <Text style={styles.metaLine}>Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}</Text>
+              <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
+            </View>
+          </ScrollView>
+        </View>
+
+        {/* Modals & Toast */}
+        {diagnosticImageUri && (
+          <Modal
+            visible={isPreviewImageVisible}
+            transparent
+            statusBarTranslucent
+            animationType="fade"
+            onRequestClose={() => setIsPreviewImageVisible(false)}
+          >
+            <View style={styles.imageModalBackdrop}>
+              <View style={styles.imageModalContainer}>
+                <View style={styles.imageModalHeader}>
+                  <Text style={styles.imageModalTitle}>Diagnostic Photo</Text>
+                  <Pressable
+                    onPress={() => setIsPreviewImageVisible(false)}
+                    style={styles.imageModalCloseBtn}
+                  >
+                    <Ionicons name="close" size={20} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+                <Image
+                  source={{ uri: diagnosticImageUri }}
+                  style={styles.fullPreviewImage}
+                  resizeMode="contain"
+                />
+              </View>
+            </View>
+          </Modal>
+        )}
+
+        <Modal
+          visible={isMessageModalVisible}
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => setIsMessageModalVisible(false)}
+        >
+          <View style={styles.cancelModalBackdrop}>
+            <View style={styles.cancelModalCard}>
+              <Text style={styles.cancelModalTitle}>Chat Not Yet Active</Text>
+              <Text style={styles.cancelModalBody}>
+                Real-time messaging with {workerDisplayName} unlocks automatically once they accept
+                your service request.
+              </Text>
+              <Button
+                title="Got It"
+                variant="primary"
+                size="sm"
+                fullWidth
+                onPress={() => setIsMessageModalVisible(false)}
+              />
+            </View>
+          </View>
+        </Modal>
+
+        <Modal
+          visible={isCancelModalVisible}
+          transparent
+          statusBarTranslucent
+          animationType="fade"
+          onRequestClose={() => {
+            if (!cancelling) setIsCancelModalVisible(false);
+          }}
+        >
+          <View style={styles.cancelModalBackdrop}>
+            <View style={styles.cancelModalCard}>
+              <Text style={styles.cancelModalTitle}>Cancel Service Request?</Text>
+              <Text style={styles.cancelModalBody}>
+                Are you sure you want to cancel this pending request? This action cannot be undone.
+              </Text>
+              <View style={styles.cancelModalActions}>
+                <Button
+                  title="Keep Request"
+                  variant="outline"
+                  size="sm"
+                  disabled={cancelling}
+                  onPress={() => setIsCancelModalVisible(false)}
+                  style={styles.cancelModalBtn}
+                />
+                <Button
+                  title="Confirm Cancel"
+                  variant="danger"
+                  size="sm"
+                  loading={cancelling}
+                  disabled={cancelling}
+                  onPress={handleConfirmCancel}
+                  style={styles.cancelModalBtn}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
+
+        <ToastBanner
+          message={toastMessage}
+          tone="success"
+          onHide={() => setToastMessage(null)}
+        />
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
@@ -809,6 +1213,125 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  liveScreenRoot: {
+    flex: 1,
+    backgroundColor: Colors.surface,
+  },
+  liveMapHero: {
+    width: '100%',
+    position: 'relative',
+    backgroundColor: '#EEF2F6',
+  },
+  floatingBackBtn: {
+    position: 'absolute',
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.card,
+  },
+  floatingEtaPill: {
+    position: 'absolute',
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    ...Shadows.card,
+  },
+  floatingEtaPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  liveSheetOuter: {
+    flex: 1,
+    marginTop: -22,
+    backgroundColor: Colors.surface,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderCurve: 'continuous',
+    ...Shadows.elevated,
+  },
+  liveDragHandleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  liveDragHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: Colors.borderStrong,
+  },
+  liveSheetScroll: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+  },
+  arrivalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
+  },
+  arrivalTitle: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    lineHeight: 26,
+  },
+  arrivalSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  quickActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  quickWorkerLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+  },
+  circleActionsGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  circleActionItem: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  circleActionBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: Colors.surfaceSecondary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  circleActionBtnPrimary: {
+    backgroundColor: Colors.accent,
+    ...Shadows.subtle,
+  },
+  circleActionBtnDanger: {
+    backgroundColor: Colors.errorLight,
+  },
+  circleActionLabel: {
+    fontSize: 11,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
   },
   cancelErrorBanner: {
     flexDirection: 'row',

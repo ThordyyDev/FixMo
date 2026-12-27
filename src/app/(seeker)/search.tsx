@@ -258,7 +258,86 @@ export default function SeekerSearchScreen() {
         </ScrollView>
       </View>
 
-      {/* Main Content Area */}
+      {/* Main Content Area: Full-Bleed Map View vs Scrollable Worker List */}
+      {!loading && !error && filteredWorkers.length > 0 && viewMode === 'map' ? (
+        <View style={styles.fullBleedMapWrap}>
+          <TinagoMapView
+            mode="directory"
+            fullBleed
+            height={560}
+            directoryPins={filteredWorkers.map((worker, idx) => {
+              const base = resolveFallbackTinagoCoords(worker.service_area);
+              const offset = (idx % 5) * 0.00035;
+              return {
+                id: worker.worker_id,
+                label: worker.full_name || worker.username,
+                available: worker.availability_status === 'available',
+                latitude: base.latitude + offset,
+                longitude: base.longitude + (idx % 2 === 0 ? offset : -offset),
+              };
+            })}
+            onSelectDirectoryPin={(workerId) =>
+              router.push({
+                pathname: '/(seeker)/worker-profile',
+                params: {
+                  workerId,
+                  categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                  imagePath: params.imagePath || undefined,
+                  aiSummary: params.aiSummary || undefined,
+                },
+              })
+            }
+          />
+
+          {/* Floating Top Status Pill over Map */}
+          <View style={styles.floatingMapCountPill}>
+            <View style={styles.mapLiveDot} />
+            <Text style={styles.mapZoneBadgeText}>
+              {filteredWorkers.length} Verified {filteredWorkers.length === 1 ? 'Pro' : 'Pros'} in
+              Tinago
+            </Text>
+          </View>
+
+          {/* Floating Bottom Worker Preview Card (Airbnb / Grab Style) */}
+          {filteredWorkers[0] ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() =>
+                router.push({
+                  pathname: '/(seeker)/worker-profile',
+                  params: {
+                    workerId: filteredWorkers[0].worker_id,
+                    categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
+                    imagePath: params.imagePath || undefined,
+                    aiSummary: params.aiSummary || undefined,
+                  },
+                })
+              }
+              style={styles.floatingMapWorkerCard}
+            >
+              <Avatar
+                name={filteredWorkers[0].full_name || filteredWorkers[0].username}
+                size="md"
+                isVerified={filteredWorkers[0].verification_status === 'verified'}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.floatingWorkerName} numberOfLines={1}>
+                  {filteredWorkers[0].full_name || filteredWorkers[0].username}
+                </Text>
+                <Text style={styles.floatingWorkerSub} numberOfLines={1}>
+                  {filteredWorkers[0].services?.[0]?.category?.name || 'Skilled Technician'} •{' '}
+                  {filteredWorkers[0].availability_status === 'available'
+                    ? 'Available Now'
+                    : 'Busy'}
+                </Text>
+              </View>
+              <View style={styles.floatingWorkerCta}>
+                <Text style={styles.floatingWorkerCtaText}>View</Text>
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : (
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -309,51 +388,6 @@ export default function SeekerSearchScreen() {
                 setSelectedCategoryId('All');
               }}
             />
-          </View>
-        )}
-
-        {/* Verified Workers List or Real MapLibre Vector Directory Map */}
-        {!loading && !error && filteredWorkers.length > 0 && viewMode === 'map' && (
-          <View style={styles.mapPreviewCard}>
-            <View style={styles.mapCanvas}>
-              <View style={styles.mapZoneBadge}>
-                <View style={styles.mapLiveDot} />
-                <Text style={styles.mapZoneBadgeText}>
-                  Barangay Tinago, Cebu City • {filteredWorkers.length} Verified
-                </Text>
-              </View>
-              <TinagoMapView
-                mode="directory"
-                height={420}
-                directoryPins={filteredWorkers.map((worker, idx) => {
-                  const base = resolveFallbackTinagoCoords(worker.service_area);
-                  // Slight deterministic offset if multiple workers share the same barangay text
-                  const offset = (idx % 5) * 0.00035;
-                  return {
-                    id: worker.worker_id,
-                    label: worker.full_name || worker.username,
-                    available: worker.availability_status === 'available',
-                    latitude: base.latitude + offset,
-                    longitude: base.longitude + (idx % 2 === 0 ? offset : -offset),
-                  };
-                })}
-                onSelectDirectoryPin={(workerId) =>
-                  router.push({
-                    pathname: '/(seeker)/worker-profile',
-                    params: {
-                      workerId,
-                      categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
-                      imagePath: params.imagePath || undefined,
-                      aiSummary: params.aiSummary || undefined,
-                    },
-                  })
-                }
-              />
-              <Text style={styles.mapHelperText}>
-                Tap any blue technician pin on the Barangay Tinago street map to view their full
-                profile and request service.
-              </Text>
-            </View>
           </View>
         )}
 
@@ -536,6 +570,7 @@ export default function SeekerSearchScreen() {
           </>
         )}
       </ScrollView>
+      )}
 
       {/* Public Worker Profile + Reviews Bottom Sheet */}
       <ConfirmBottomSheet
@@ -757,6 +792,60 @@ const styles = StyleSheet.create({
     padding: Spacing.lg,
     gap: Spacing.md,
     paddingBottom: Spacing.xxxl + Spacing.lg,
+  },
+  fullBleedMapWrap: {
+    flex: 1,
+    position: 'relative',
+    overflow: 'hidden',
+    backgroundColor: '#EEF2F6',
+  },
+  floatingMapCountPill: {
+    position: 'absolute',
+    top: Spacing.md,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
+    ...Shadows.card,
+  },
+  floatingMapWorkerCard: {
+    position: 'absolute',
+    left: Spacing.lg,
+    right: Spacing.lg,
+    bottom: Spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+    ...Shadows.elevated,
+  },
+  floatingWorkerName: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  floatingWorkerSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  floatingWorkerCta: {
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
+  },
+  floatingWorkerCtaText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
   },
   stateWrapper: {
     paddingVertical: Spacing.xxl,
