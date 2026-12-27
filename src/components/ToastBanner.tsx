@@ -3,6 +3,8 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 export type ToastTone = 'success' | 'info' | 'error';
 
@@ -20,40 +22,54 @@ export const ToastBanner: React.FC<ToastBannerProps> = ({
   onHide,
 }) => {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
   const [translateY] = useState(() => new Animated.Value(-80));
   const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!message) return;
 
-    translateY.setValue(-80);
-    opacity.setValue(0);
-
-    Animated.parallel([
-      Animated.spring(translateY, {
-        toValue: 0,
-        useNativeDriver: true,
-        stiffness: 260,
-        damping: 22,
-      }),
+    if (reducedMotion) {
+      translateY.setValue(0);
+      opacity.setValue(0);
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start();
+        duration: 100,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+    } else {
+      translateY.setValue(-80);
+      opacity.setValue(0);
+
+      Animated.parallel([
+        Animated.spring(translateY, {
+          toValue: 0,
+          useNativeDriver: USE_NATIVE_DRIVER,
+          ...MotionSpring.toast,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
+        }),
+      ]).start();
+    }
 
     const timer = setTimeout(() => {
+      if (reducedMotion) {
+        onHide();
+        return;
+      }
       Animated.parallel([
         Animated.timing(translateY, {
           toValue: -80,
-          duration: 180,
-          useNativeDriver: true,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 160,
-          useNativeDriver: true,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ]).start(() => {
         onHide();
@@ -61,7 +77,7 @@ export const ToastBanner: React.FC<ToastBannerProps> = ({
     }, durationMs);
 
     return () => clearTimeout(timer);
-  }, [message, durationMs, onHide, translateY, opacity]);
+  }, [message, durationMs, reducedMotion, onHide, translateY, opacity]);
 
   if (!message) return null;
 
@@ -112,10 +128,11 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     backgroundColor: Colors.heroDark,
     borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md + 2,
     paddingVertical: 10,
     maxWidth: '100%',
-    ...Shadows.card,
+    ...Shadows.floating,
   },
   badge: {
     width: 20,

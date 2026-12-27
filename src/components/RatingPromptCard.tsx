@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput as RNTextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { hapticSelection } from '@/utils/haptics';
 import { Button } from './Button';
 import {
   IMPROVEMENT_REVIEW_TAGS,
@@ -74,12 +75,14 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
   const availableTags = stars >= 4 ? POSITIVE_REVIEW_TAGS : IMPROVEMENT_REVIEW_TAGS;
 
   const handleSelectStar = (n: number) => {
+    hapticSelection();
     setStars(n);
     setSelectedTags(n >= 4 ? ['Punctual'] : ['Late Arrival']);
     setError(null);
   };
 
   const handleToggleTag = (tag: string) => {
+    hapticSelection();
     setSelectedTags((prev) =>
       prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
     );
@@ -174,12 +177,14 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       <Button
-        title={`Submit ${stars}★ Review`}
+        title={`Submit ${stars}-Star Review`}
         variant="primary"
         size="md"
+        shape="pill"
         fullWidth
         loading={submitting}
         disabled={submitting}
+        leftIcon={<Ionicons name="star" size={16} color={Colors.textInverse} />}
         onPress={() => void handleSubmit()}
         style={styles.submitBtn}
       />
@@ -196,6 +201,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     alignItems: 'center',
     gap: Spacing.sm,
@@ -271,6 +277,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     padding: Spacing.md,
     fontSize: Typography.sizes.sm,
     color: Colors.textPrimary,
@@ -283,7 +290,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   submitBtn: {
-    borderRadius: BorderRadius.full,
     marginTop: Spacing.xs,
   },
   submittedCard: {
@@ -291,6 +297,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.successBorder,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.sm,
   },

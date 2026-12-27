@@ -13,12 +13,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, BorderRadius, Typography } from '@/constants/theme';
 
-export type AvatarSize = 'sm' | 'md' | 'lg' | 'xl';
+export type AvatarSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+export type AvatarShape = 'circle' | 'rounded';
 
 export interface AvatarProps {
   source?: ImageSourcePropType | { uri: string };
   name?: string;
   size?: AvatarSize;
+  shape?: AvatarShape;
   isVerified?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -27,6 +29,7 @@ export const Avatar: React.FC<AvatarProps> = ({
   source,
   name,
   size = 'md',
+  shape = 'circle',
   isVerified = false,
   style,
 }) => {
@@ -40,16 +43,19 @@ export const Avatar: React.FC<AvatarProps> = ({
   };
 
   const hasImage = !!source && (typeof source === 'number' || !!(source as { uri?: string }).uri);
+  const shapeStyle = shape === 'rounded' ? roundedRadiusStyles[size] : styles.circleRadius;
+  const badgeIconSize =
+    size === 'xs' ? 10 : size === 'sm' ? 12 : size === 'md' ? 16 : size === 'lg' ? 20 : 24;
 
   return (
     <View style={[styles.wrapper, avatarDimensionStyles[size], style]}>
       {hasImage ? (
         <Image
           source={source as ImageSourcePropType}
-          style={[styles.image, avatarImageDimensionStyles[size]]}
+          style={[styles.image, avatarImageDimensionStyles[size], shapeStyle]}
         />
       ) : (
-        <View style={[styles.fallback, avatarDimensionStyles[size]]}>
+        <View style={[styles.fallback, avatarDimensionStyles[size], shapeStyle]}>
           <Text style={[styles.initials, avatarTextSizeStyles[size]]}>
             {getInitials(name)}
           </Text>
@@ -60,7 +66,7 @@ export const Avatar: React.FC<AvatarProps> = ({
         <View style={[styles.verifiedBadge, badgePositionStyles[size]]}>
           <Ionicons
             name="checkmark-circle"
-            size={size === 'sm' ? 12 : size === 'md' ? 16 : size === 'lg' ? 20 : 24}
+            size={badgeIconSize}
             color={Colors.success}
           />
         </View>
@@ -73,12 +79,15 @@ const styles = StyleSheet.create({
   wrapper: {
     position: 'relative',
   },
-  image: {
+  circleRadius: {
     borderRadius: BorderRadius.full,
+  },
+  image: {
+    borderCurve: 'continuous',
     backgroundColor: Colors.surfaceSecondary,
   },
   fallback: {
-    borderRadius: BorderRadius.full,
+    borderCurve: 'continuous',
     backgroundColor: Colors.accentLight,
     borderWidth: 1.5,
     borderColor: Colors.accentBorder,
@@ -96,7 +105,19 @@ const styles = StyleSheet.create({
   },
 });
 
+const roundedRadiusStyles = StyleSheet.create<Record<AvatarSize, ImageStyle>>({
+  xs: { borderRadius: BorderRadius.sm },
+  sm: { borderRadius: BorderRadius.md },
+  md: { borderRadius: BorderRadius.lg },
+  lg: { borderRadius: BorderRadius.lg },
+  xl: { borderRadius: BorderRadius.xl },
+});
+
 const avatarDimensionStyles = StyleSheet.create<Record<AvatarSize, ViewStyle>>({
+  xs: {
+    width: 24,
+    height: 24,
+  },
   sm: {
     width: 32,
     height: 32,
@@ -116,6 +137,10 @@ const avatarDimensionStyles = StyleSheet.create<Record<AvatarSize, ViewStyle>>({
 });
 
 const avatarImageDimensionStyles = StyleSheet.create<Record<AvatarSize, ImageStyle>>({
+  xs: {
+    width: 24,
+    height: 24,
+  },
   sm: {
     width: 32,
     height: 32,
@@ -135,6 +160,9 @@ const avatarImageDimensionStyles = StyleSheet.create<Record<AvatarSize, ImageSty
 });
 
 const avatarTextSizeStyles = StyleSheet.create<Record<AvatarSize, TextStyle>>({
+  xs: {
+    fontSize: 10,
+  },
   sm: {
     fontSize: Typography.sizes.xs,
   },
@@ -150,6 +178,10 @@ const avatarTextSizeStyles = StyleSheet.create<Record<AvatarSize, TextStyle>>({
 });
 
 const badgePositionStyles = StyleSheet.create<Record<AvatarSize, ViewStyle>>({
+  xs: {
+    bottom: -2,
+    right: -2,
+  },
   sm: {
     bottom: -3,
     right: -3,

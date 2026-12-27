@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { BorderRadius, Colors } from '@/constants/theme';
 import { Coordinates, TINAGO_CENTER } from '@/services/location';
@@ -19,8 +19,9 @@ export interface DirectoryMapPin {
 
 export interface TinagoMapViewProps {
   mode: 'picker' | 'tracking' | 'directory';
-  height?: number;
+  height?: number | '100%';
   fullBleed?: boolean;
+  style?: StyleProp<ViewStyle>;
   selectedCoords?: Coordinates | null;
   workerCoords?: Coordinates | null;
   workerLabel?: string;
@@ -42,6 +43,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   mode,
   height = 240,
   fullBleed = false,
+  style,
   selectedCoords,
   workerCoords,
   workerLabel = 'Worker',
@@ -389,9 +391,11 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
     }
   };
 
+  const sizeStyle: ViewStyle = height === '100%' ? styles.fillHeight : { height };
+
   if (Platform.OS === 'web') {
     return (
-      <View style={[styles.container, fullBleed && styles.fullBleedContainer, { height }]}>
+      <View style={[styles.container, fullBleed && styles.fullBleedContainer, sizeStyle, style]}>
         <iframe
           ref={iframeRef}
           title="Barangay Tinago Street Map"
@@ -403,7 +407,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   }
 
   return (
-    <View style={[styles.container, fullBleed && styles.fullBleedContainer, { height }]}>
+    <View style={[styles.container, fullBleed && styles.fullBleedContainer, sizeStyle, style]}>
       <WebView
         ref={webViewRef}
         originWhitelist={['*']}
@@ -424,10 +428,15 @@ const styles = StyleSheet.create({
   container: {
     width: '100%',
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: Colors.border,
-    backgroundColor: '#EEF2F6',
+    backgroundColor: Colors.surfaceMuted,
+  },
+  fillHeight: {
+    flex: 1,
+    height: '100%',
   },
   fullBleedContainer: {
     borderRadius: 0,

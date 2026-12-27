@@ -11,7 +11,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { hapticLight } from '@/utils/haptics';
 import { Button, ButtonVariant } from './Button';
 
 export interface ConfirmBottomSheetProps {
@@ -53,47 +56,62 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
   cancelLabel = 'Close',
   children,
 }) => {
+  const reducedMotion = useReducedMotion();
   const [translateY] = useState(() => new Animated.Value(360));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     if (!visible) return;
+
+    if (reducedMotion) {
+      translateY.setValue(0);
+      backdropOpacity.setValue(0);
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+      return;
+    }
+
     translateY.setValue(360);
     backdropOpacity.setValue(0);
 
     Animated.parallel([
       Animated.spring(translateY, {
         toValue: 0,
-        useNativeDriver: true,
-        damping: 26,
-        stiffness: 240,
-        mass: 0.85,
+        useNativeDriver: USE_NATIVE_DRIVER,
+        ...MotionSpring.sheet,
       }),
       Animated.timing(backdropOpacity, {
         toValue: 1,
-        duration: 200,
-        useNativeDriver: true,
+        duration: MotionDuration.normal,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
-  }, [visible, translateY, backdropOpacity]);
+  }, [visible, reducedMotion, translateY, backdropOpacity]);
 
   const handleAnimatedClose = useCallback(() => {
     if (confirmLoading) return;
+    if (reducedMotion) {
+      onClose();
+      return;
+    }
     Animated.parallel([
       Animated.timing(translateY, {
         toValue: 380,
-        duration: 180,
-        useNativeDriver: true,
+        duration: MotionDuration.fast,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 160,
-        useNativeDriver: true,
+        duration: MotionDuration.fast,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start(() => {
       onClose();
     });
-  }, [confirmLoading, translateY, backdropOpacity, onClose]);
+  }, [confirmLoading, reducedMotion, translateY, backdropOpacity, onClose]);
 
   const panResponder = useMemo(
     () =>
@@ -112,14 +130,21 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
           }
           Animated.spring(translateY, {
             toValue: 0,
-            useNativeDriver: true,
-            damping: 26,
-            stiffness: 240,
+            useNativeDriver: USE_NATIVE_DRIVER,
+            ...MotionSpring.sheet,
           }).start();
         },
       }),
     [confirmLoading, translateY, handleAnimatedClose]
   );
+
+  const handleConfirm = useCallback(() => {
+    if (!onConfirm || confirmLoading) return;
+    if (confirmVariant === 'danger') {
+      hapticLight();
+    }
+    onConfirm();
+  }, [onConfirm, confirmLoading, confirmVariant]);
 
   const tone = TONE_COLORS[iconTone];
   const insets = useSafeAreaInsets();
@@ -145,7 +170,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
         <Animated.View
           style={[styles.sheet, { transform: [{ translateY }] }]}
         >
-          {/* Swipeable Drag Handle Area */}
+          {/* 48dp Swipeable Drag Handle Hit Zone */}
           <View {...panResponder.panHandlers} style={styles.handleZone}>
             <View style={styles.dragHandle} />
           </View>
@@ -185,7 +210,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
                   size="md"
                   loading={confirmLoading}
                   disabled={confirmLoading}
-                  onPress={onConfirm}
+                  onPress={handleConfirm}
                   style={styles.actionBtn}
                 />
               </View>
@@ -218,30 +243,30 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(11, 21, 40, 0.48)',
+    backgroundColor: Colors.scrim,
   },
   sheet: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: BorderRadius.sheet,
+    borderTopRightRadius: BorderRadius.sheet,
     borderCurve: 'continuous',
     maxHeight: '86%',
-    ...Shadows.elevated,
+    ...Shadows.sheet,
   },
   handleZone: {
+    height: 48,
     alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
+    justifyContent: 'center',
   },
   dragHandle: {
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: Colors.border,
+    backgroundColor: Colors.borderStrong,
   },
   sheetContent: {
     paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xs,
+    paddingTop: 0,
     paddingBottom: Spacing.xxl,
   },
   iconBadge: {
@@ -260,7 +285,7 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: Typography.sizes.sm,
     color: Colors.textSecondary,
-    lineHeight: 20,
+    lineHeight: Typography.lineHeights.sm,
     marginTop: 6,
   },
   bodySlot: {

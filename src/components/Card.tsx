@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Colors, Spacing, BorderRadius, Shadows } from '@/constants/theme';
 
-export type CardVariant = 'default' | 'elevated' | 'outlined' | 'flat';
+export type CardVariant = 'default' | 'elevated' | 'outlined' | 'flat' | 'grouped';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
 
 export interface CardProps {
@@ -73,6 +73,7 @@ const styles = StyleSheet.create({
   base: {
     backgroundColor: Colors.surface,
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     overflow: 'hidden',
   },
 
@@ -95,6 +96,13 @@ const styles = StyleSheet.create({
   flat: {
     backgroundColor: Colors.surfaceSecondary,
     borderWidth: 0,
+    ...Shadows.none,
+  },
+  grouped: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xl,
+    borderWidth: 1,
+    borderColor: Colors.border,
     ...Shadows.none,
   },
 

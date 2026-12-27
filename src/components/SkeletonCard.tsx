@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Animated, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { BorderRadius, Colors, Spacing } from '@/constants/theme';
+import { USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 
 export interface SkeletonBoxProps {
   width?: number | `${number}%`;
@@ -15,26 +17,33 @@ export const SkeletonBox: React.FC<SkeletonBoxProps> = ({
   borderRadius = BorderRadius.md,
   style,
 }) => {
-  const [opacity] = useState(() => new Animated.Value(0.45));
+  const reducedMotion = useReducedMotion();
+  const [opacity] = useState(() => new Animated.Value(0.6));
 
   useEffect(() => {
+    if (reducedMotion) {
+      opacity.setValue(0.65);
+      return;
+    }
+
+    opacity.setValue(0.45);
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
           toValue: 0.9,
           duration: 750,
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(opacity, {
           toValue: 0.45,
           duration: 750,
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ])
     );
     loop.start();
     return () => loop.stop();
-  }, [opacity]);
+  }, [opacity, reducedMotion]);
 
   return (
     <Animated.View
@@ -76,13 +85,15 @@ export const SkeletonCard: React.FC<SkeletonCardProps> = ({ lines = 3, style }) 
 
 const styles = StyleSheet.create({
   box: {
-    backgroundColor: '#E2E8F0',
+    backgroundColor: Colors.surfaceMuted,
+    borderCurve: 'continuous',
   },
   card: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
     gap: Spacing.sm,
   },

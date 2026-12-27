@@ -2,7 +2,6 @@
 import {
   ActivityIndicator,
   Animated,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,17 +10,21 @@ import {
   TextStyle,
   StyleProp,
 } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { Colors, Spacing, BorderRadius, Typography, Layout } from '@/constants/theme';
+import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { hapticLight } from '@/utils/haptics';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
+export type ButtonShape = 'rounded' | 'pill';
 
 export interface ButtonProps {
   title: string;
   onPress: () => void;
   variant?: ButtonVariant;
   size?: ButtonSize;
+  shape?: ButtonShape;
   disabled?: boolean;
   loading?: boolean;
   fullWidth?: boolean;
@@ -37,6 +40,7 @@ export const Button: React.FC<ButtonProps> = ({
   onPress,
   variant = 'primary',
   size = 'md',
+  shape = 'rounded',
   disabled = false,
   loading = false,
   fullWidth = false,
@@ -47,31 +51,31 @@ export const Button: React.FC<ButtonProps> = ({
   testID,
 }) => {
   const isInteractive = !disabled && !loading;
+  const reducedMotion = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
 
   const handlePressIn = () => {
-    if (!isInteractive) return;
+    if (!isInteractive || reducedMotion) return;
     Animated.spring(scale, {
       toValue: 0.96,
-      useNativeDriver: true,
-      stiffness: 400,
-      damping: 22,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
     }).start();
   };
 
   const handlePressOut = () => {
+    if (reducedMotion) return;
     Animated.spring(scale, {
       toValue: 1,
-      useNativeDriver: true,
-      stiffness: 400,
-      damping: 22,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
     }).start();
   };
 
   const handlePress = () => {
     if (!isInteractive) return;
-    if (Platform.OS !== 'web' && (variant === 'primary' || variant === 'danger')) {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    if (variant === 'primary' || variant === 'danger') {
+      hapticLight();
     }
     onPress();
   };
@@ -80,7 +84,7 @@ export const Button: React.FC<ButtonProps> = ({
     <Animated.View
       style={[
         fullWidth && styles.fullWidth,
-        { transform: [{ scale }] },
+        !reducedMotion && { transform: [{ scale }] },
         style,
       ]}
     >
@@ -91,8 +95,10 @@ export const Button: React.FC<ButtonProps> = ({
         onPress={isInteractive ? handlePress : undefined}
         onPressIn={handlePressIn}
         onPressOut={handlePressOut}
+        hitSlop={size === 'sm' ? 6 : undefined}
         style={({ pressed }) => [
           styles.base,
+          shape === 'pill' && styles.pill,
           sizeStyles[size],
           variantStyles[variant],
           fullWidth && styles.fullWidth,
@@ -121,6 +127,8 @@ export const Button: React.FC<ButtonProps> = ({
                 textStyle,
               ]}
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
             >
               {title}
             </Text>
@@ -139,10 +147,13 @@ export const SecondaryButton: React.FC<Omit<ButtonProps, 'variant'>> = (props) =
 const styles = StyleSheet.create({
   base: {
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: Layout.touchTargetMin,
+  },
+  pill: {
+    borderRadius: BorderRadius.full,
   },
   fullWidth: {
     width: '100%',

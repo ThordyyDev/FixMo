@@ -13,6 +13,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, BorderRadius, Typography, Layout } from '@/constants/theme';
 
+export type TextInputSurface = 'default' | 'subtle';
+
 export interface TextInputProps extends RNTextInputProps {
   label?: string;
   helperText?: string;
@@ -20,6 +22,8 @@ export interface TextInputProps extends RNTextInputProps {
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
   isPassword?: boolean;
+  /** 'default' = pure white surface (Auth/Admin); 'subtle' = #F4F7FB canvas fill for inputs inside white sheets/cards */
+  surface?: TextInputSurface;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
   wrapperStyle?: StyleProp<ViewStyle>;
@@ -35,6 +39,7 @@ export const TextInput = React.forwardRef<RNTextInputRef, TextInputProps>(({
   leftIcon,
   rightIcon,
   isPassword = false,
+  surface = 'default',
   containerStyle,
   inputStyle,
   wrapperStyle,
@@ -73,6 +78,7 @@ export const TextInput = React.forwardRef<RNTextInputRef, TextInputProps>(({
         }}
         style={[
           styles.inputWrapper,
+          surface === 'subtle' && styles.inputWrapperSubtle,
           wrapperStyle,
           isFocused && styles.inputWrapperFocused,
           hasError && styles.inputWrapperError,
@@ -165,8 +171,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: Colors.border,
     borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     minHeight: Layout.inputHeight,
     paddingHorizontal: Spacing.md,
+  },
+  inputWrapperSubtle: {
+    backgroundColor: Colors.background,
   },
   inputWrapperFocused: {
     borderColor: Colors.accent,

@@ -39,8 +39,8 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 | :---: | --- | :---: | --- | --- |
 | **Phase 0** | Discovery & Baseline | **Complete** | Main Supervising Agent | Branch `redesign/fixmo-v2` created, baseline `tsc`/`lint` recorded, full inventory locked |
 | **Phase 1** | Research & Visual Exploration | **Complete** | Subagent 1 (Researcher) + Subagent 2 (Design Architect) | `UI_DESIGN_RESEARCH.md` (3 visual directions) + Phase 1 Technical Feasibility Brief completed |
-| **Phase 2** | Creative Direction Approval | **In Progress (Awaiting User)** | Main Supervising Agent → User | Presenting 3 materially distinct directions; awaiting user selection before Phase 3 |
-| **Phase 3** | Design System & 6 Representative Previews | **Pending** | Subagent 2 (Design Architect) | Build tokens, shared primitives, 6 benchmark views; wait for user approval |
+| **Phase 2** | Creative Direction Approval | **Complete** | Main Supervising Agent → User | User approved **Direction A — Premium Modern Utility ("Civic Precision")** |
+| **Phase 3** | Design System & 6 Representative Previews | **In Progress** | Subagent 2 (Design Architect) | Building Direction A tokens, motion/responsive hooks, shared primitives, `DESIGN_SYSTEM.md`, and 6 benchmarks |
 | **Phase 4** | Parallel Seeker & Worker Redesign | **Pending** | Subagent 3 (Seeker) + Subagent 4 (Worker) | Non-overlapping screen-wide V2 implementation |
 | **Phase 5** | Upgrade Existing Component Gallery | **Pending** | Subagent 2 (Design Architect) | Upgrade `__DEV__`-gated `src/app/design-system.tsx` |
 | **Phase 6** | Independent Visual QA & Critique | **Pending** | Subagent 5 (Visual QA Critic) | Weighted scoring, `390×844` / `360×640` / `412×915` Expo Web inspection, fix loops |
@@ -145,6 +145,6 @@ Recorded on `redesign/fixmo-v2` at commit `54eb22c` (before any `src/` edits):
 
 ## 9. User Approval Checkpoints
 
-1. **Checkpoint 1 (Phase 2 — Creative Direction Approval):** **ACTIVE — Awaiting user choice** between Direction A, Direction B, or Direction C (or custom blend).
-2. **Checkpoint 2 (Phase 3 — Representative Benchmark Approval):** Pending Phase 3 previews of Seeker Home, Worker Dashboard, Request Details, Confirmation Dialog, Profile Edit Form, and Bottom Navigation Bar.
+1. **Checkpoint 1 (Phase 2 — Creative Direction Approval):** **APPROVED** — User selected **Direction A — Premium Modern Utility ("Civic Precision")**.
+2. **Checkpoint 2 (Phase 3 — Representative Benchmark Approval):** **In Progress** — Building Design System foundations + 6 representative benchmarks.
 3. **Checkpoint 3 (Phase 7 — Final V2 Review & Merge Decision):** Pending Phases 4–7 completion; branch stays unmerged on `redesign/fixmo-v2`.

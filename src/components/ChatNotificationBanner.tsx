@@ -3,6 +3,8 @@ import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { IncomingChatNotification } from '@/hooks/useChatNotifications';
 
 interface ChatNotificationBannerProps {
@@ -17,59 +19,75 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
   onDismiss,
 }) => {
   const insets = useSafeAreaInsets();
+  const reducedMotion = useReducedMotion();
 
   const [translateX] = useState(() => new Animated.Value(0));
   const [translateY] = useState(() => new Animated.Value(-110));
   const [opacity] = useState(() => new Animated.Value(0));
 
-  // Slide in whenever a new notification arrives
   useEffect(() => {
     if (!notification) return;
     translateX.setValue(0);
+
+    if (reducedMotion) {
+      translateY.setValue(0);
+      opacity.setValue(0);
+      Animated.timing(opacity, {
+        toValue: 1,
+        duration: 100,
+        useNativeDriver: USE_NATIVE_DRIVER,
+      }).start();
+      return;
+    }
+
     translateY.setValue(-110);
     opacity.setValue(0);
 
     Animated.parallel([
       Animated.spring(translateY, {
         toValue: 0,
-        useNativeDriver: true,
-        tension: 70,
-        friction: 11,
+        useNativeDriver: USE_NATIVE_DRIVER,
+        ...MotionSpring.toast,
       }),
       Animated.timing(opacity, {
         toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
+        duration: MotionDuration.fast,
+        useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
-  }, [notification, translateX, translateY, opacity]);
+  }, [notification, reducedMotion, translateX, translateY, opacity]);
 
   const dismissAnimated = useCallback(
     (direction: 'up' | 'left' | 'right') => {
+      if (reducedMotion) {
+        onDismiss();
+        return;
+      }
+
       const targetX = direction === 'left' ? -360 : direction === 'right' ? 360 : 0;
       const targetY = direction === 'up' ? -140 : 0;
 
       Animated.parallel([
         Animated.timing(translateX, {
           toValue: targetX,
-          duration: 170,
-          useNativeDriver: true,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(translateY, {
           toValue: targetY,
-          duration: 170,
-          useNativeDriver: true,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(opacity, {
           toValue: 0,
-          duration: 170,
-          useNativeDriver: true,
+          duration: MotionDuration.fast,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ]).start(() => {
         onDismiss();
       });
     },
-    [translateX, translateY, opacity, onDismiss]
+    [reducedMotion, translateX, translateY, opacity, onDismiss]
   );
 
   const panResponder = useMemo(
@@ -78,7 +96,6 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
         onMoveShouldSetPanResponder: (_evt, gestureState) => {
           const absX = Math.abs(gestureState.dx);
           const absY = Math.abs(gestureState.dy);
-          // Capture horizontal swipes or upward swipes; let plain taps pass to Pressable
           return absX > 8 || (gestureState.dy < -8 && absY > 8);
         },
         onPanResponderMove: (_evt, gestureState) => {
@@ -87,7 +104,6 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
             translateY.setValue(0);
           } else {
             translateX.setValue(0);
-            // Allow swiping up freely, resist dragging down
             translateY.setValue(gestureState.dy < 0 ? gestureState.dy : gestureState.dy * 0.2);
           }
         },
@@ -104,10 +120,17 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
             dismissAnimated('right');
             return;
           }
-          // Snap back if swipe wasn't far enough
           Animated.parallel([
-            Animated.spring(translateX, { toValue: 0, useNativeDriver: true }),
-            Animated.spring(translateY, { toValue: 0, useNativeDriver: true }),
+            Animated.spring(translateX, {
+              toValue: 0,
+              useNativeDriver: USE_NATIVE_DRIVER,
+              ...MotionSpring.toast,
+            }),
+            Animated.spring(translateY, {
+              toValue: 0,
+              useNativeDriver: USE_NATIVE_DRIVER,
+              ...MotionSpring.toast,
+            }),
           ]).start();
         },
       }),
@@ -153,7 +176,7 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
             <Text style={styles.bodyPreview} numberOfLines={2}>
               {notification.body}
             </Text>
-            <Text style={styles.swipeHint}>Tap to reply • Swipe up or sideways to dismiss</Text>
+            <Text style={styles.swipeHint}>Tap to reply • Swipe to dismiss</Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -188,9 +211,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 2,
-    ...Shadows.card,
+    ...Shadows.floating,
   },
   iconCircle: {
     width: 36,

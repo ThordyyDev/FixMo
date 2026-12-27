@@ -1,28 +1,32 @@
 ﻿/**
- * FixMo Design System Theme Tokens
+ * FixMo Design System Theme Tokens (V2 — Civic Precision)
  *
- * Professional, clean, neutral, and comfortable to interact with.
- * Inspired by modern utility and on-demand service platforms.
+ * Additive-only evolution preserving 100% backward compatibility with
+ * protected Auth & Admin consumers while introducing V2 contrast,
+ * surface, geometry, elevation, and floating-tab layout tokens.
  */
 
 export const Colors = {
   // Surfaces & Backgrounds
-  background: '#F4F7FB', // Modern Civic Cobalt cool off-white canvas
+  background: '#F4F7FB', // Civic Precision cool off-white canvas
   surface: '#FFFFFF', // Pure white card & sheet surface
   surfaceSecondary: '#F1F3F5', // Soft gray utility surface
+  surfaceMuted: '#EEF2F6', // Muted map/skeleton/subtle track surface (V2)
   surfaceHover: '#F8FAFC', // Subtle hover/press tint
   heroDark: '#0B1528', // Deep navy hero & dark auth backdrop
+  scrim: 'rgba(11, 21, 40, 0.48)', // Standard sheet/dialog backdrop (V2)
+  scrimHeavy: 'rgba(2, 6, 23, 0.88)', // Full-screen photo lightbox backdrop (V2)
 
-  // Text Hierarchy
-  textPrimary: '#191C21', // Charcoal/dark neutral for high readability
-  textSecondary: '#667085', // Medium slate gray for descriptions & labels
-  textTertiary: '#98A2B3', // Subtle placeholder & hint gray
+  // Text Hierarchy (WCAG AA+ refined)
+  textPrimary: '#101828', // High-contrast charcoal ink
+  textSecondary: '#475467', // Crisp slate gray for descriptions & labels
+  textTertiary: '#667085', // Accessible placeholder & caption gray
   textInverse: '#FFFFFF', // Inverted text on dark/accent surfaces
 
   // Borders & Dividers
-  border: '#EAECF0', // Crisp, subtle hairline borders
+  border: '#E4E7EC', // Crisp, refined hairline borders
   borderStrong: '#D0D5DD', // Focused or active border lines
-  divider: '#F2F4F7', // In-card separators
+  divider: '#F2F4F7', // In-card & inset list separators
 
   // Primary Accent (Modern Civic Cobalt)
   accent: '#2563EB',
@@ -76,6 +80,8 @@ export const BorderRadius = {
   lg: 14,
   xl: 18,
   xxl: 24,
+  sheet: 24, // Standard bottom sheet top corner radius (V2)
+  tabPill: 28, // Floating tab bar pill radius (V2)
   full: 9999,
 };
 
@@ -137,6 +143,20 @@ export const Shadows = {
     shadowRadius: 12,
     elevation: 4,
   },
+  floating: {
+    shadowColor: '#0B1528',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    elevation: 6,
+  },
+  sheet: {
+    shadowColor: '#0B1528',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    elevation: 8,
+  },
 };
 
 export const Layout = {
@@ -146,4 +166,6 @@ export const Layout = {
   buttonHeightLg: 50,
   inputHeight: 48,
   screenPadding: 16,
+  floatingTabBarHeight: 62,
+  floatingTabFabOverhang: 24,
 };

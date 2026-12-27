@@ -1,5 +1,6 @@
 ﻿import React from 'react';
 import {
+  Platform,
   StyleSheet,
   Text,
   View,
@@ -80,17 +81,18 @@ const styles = StyleSheet.create({
   },
   text: {
     fontWeight: Typography.weights.semibold,
+    ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
 });
 
 const badgeSizeStyles = StyleSheet.create<Record<BadgeSize, ViewStyle>>({
   sm: {
     paddingHorizontal: Spacing.sm,
-    paddingVertical: 2,
+    paddingVertical: 3.5,
   },
   md: {
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xxs,
+    paddingVertical: Spacing.xs,
   },
 });
 

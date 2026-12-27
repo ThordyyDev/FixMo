@@ -10,12 +10,16 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Typography, Layout } from '@/constants/theme';
 
+export type HeaderBackButtonStyle = 'plain' | 'circle';
+
 export interface HeaderProps {
   title: string;
   subtitle?: string;
   onBack?: () => void;
   rightAction?: React.ReactNode;
   showBorder?: boolean;
+  transparent?: boolean;
+  backButtonStyle?: HeaderBackButtonStyle;
   style?: StyleProp<ViewStyle>;
   backIconName?: keyof typeof Ionicons.glyphMap;
 }
@@ -26,11 +30,20 @@ export const Header: React.FC<HeaderProps> = ({
   onBack,
   rightAction,
   showBorder = false,
+  transparent = false,
+  backButtonStyle = 'plain',
   style,
   backIconName = 'chevron-back',
 }) => {
   return (
-    <View style={[styles.container, showBorder && styles.borderBottom, style]}>
+    <View
+      style={[
+        styles.container,
+        transparent && styles.transparent,
+        showBorder && !transparent && styles.borderBottom,
+        style,
+      ]}
+    >
       <View style={styles.leftColumn}>
         {onBack && (
           <Pressable
@@ -39,11 +52,16 @@ export const Header: React.FC<HeaderProps> = ({
             onPress={onBack}
             style={({ pressed }) => [
               styles.backButton,
+              backButtonStyle === 'circle' && styles.backButtonCircle,
               pressed && styles.backButtonPressed,
             ]}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
-            <Ionicons name={backIconName} size={24} color={Colors.textPrimary} />
+            <Ionicons
+              name={backIconName}
+              size={backButtonStyle === 'circle' ? 20 : 24}
+              color={Colors.textPrimary}
+            />
           </Pressable>
         )}
       </View>
@@ -75,6 +93,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     backgroundColor: Colors.surface,
   },
+  transparent: {
+    backgroundColor: 'transparent',
+  },
   borderBottom: {
     borderBottomWidth: 1,
     borderBottomColor: Colors.border,
@@ -91,6 +112,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginLeft: -Spacing.xs,
     borderRadius: 24,
+  },
+  backButtonCircle: {
+    width: 38,
+    height: 38,
+    marginLeft: 0,
+    borderRadius: 19,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
   },
   backButtonPressed: {
     backgroundColor: Colors.surfaceSecondary,
