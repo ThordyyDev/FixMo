@@ -291,9 +291,20 @@ export const uploadProfileAvatar = async (
     const filePath = `${userId}/${fileName}`;
 
     let uploadBody: Blob | FormData;
+    let contentType = 'image/jpeg';
     if (Platform.OS === 'web') {
       const response = await fetch(processedUri);
+      if (!response.ok) {
+        return {
+          data: null,
+          publicUrl: null,
+          error: new Error(`Unable to read selected image (HTTP ${response.status}).`),
+        };
+      }
       uploadBody = await response.blob();
+      if (uploadBody.type) {
+        contentType = uploadBody.type;
+      }
     } else {
       const formData = new FormData();
       formData.append('file', {
@@ -307,7 +318,7 @@ export const uploadProfileAvatar = async (
     const { error: uploadError } = await supabase.storage
       .from(AVATAR_STORAGE_BUCKET)
       .upload(filePath, uploadBody, {
-        contentType: 'image/jpeg',
+        contentType,
         upsert: false,
       });
 

@@ -294,7 +294,7 @@ export default function WorkerDashboardScreen() {
                   />
                   <View style={styles.dispatchTextWrap}>
                     <Text style={styles.dispatchTitle} numberOfLines={1}>
-                      {isAvailable ? 'Online — Accepting Tinago Jobs' : 'Offline — Paused'}
+                      {isAvailable ? 'Online — Accepting Jobs' : 'Offline — Paused'}
                     </Text>
                     <Text style={styles.dispatchSubtitle} numberOfLines={1}>
                       {isAvailable
@@ -417,7 +417,7 @@ export default function WorkerDashboardScreen() {
               <Ionicons name="star" size={12} color={Colors.warning} />
               <Text style={styles.heroRatingText}>
                 {ratingSummary.averageRating !== null
-                  ? `★ ${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
+                  ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
                   : 'New Pro'}
               </Text>
             </View>

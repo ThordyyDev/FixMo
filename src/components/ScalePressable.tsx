@@ -43,7 +43,7 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
   const [scaleAnim] = useState(() => new Animated.Value(1));
 
   const animateTo = (toValue: number) => {
-    if (reducedMotion || disabled) return;
+    if (reducedMotion) return;
     Animated.spring(scaleAnim, {
       toValue,
       useNativeDriver: USE_NATIVE_DRIVER,
@@ -52,7 +52,9 @@ export const ScalePressable: React.FC<ScalePressableProps> = ({
   };
 
   const handlePressIn = (event: GestureResponderEvent) => {
-    animateTo(pressedScale);
+    if (!disabled) {
+      animateTo(pressedScale);
+    }
     onPressIn?.(event);
   };
 

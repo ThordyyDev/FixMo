@@ -558,7 +558,6 @@ export default function WorkerProfileScreen() {
     (user?.email ? user.email.split('@')[0] : 'FixMo Worker');
 
   const displayEmail = user?.email || '';
-  const isVerified = workerProfile?.verification_status === 'verified';
   const docStats = countUploadedWorkerDocuments(workerProfile);
   const verificationBadge = getVerificationBadge(workerProfile?.verification_status);
   const avatarSource = profile?.avatar_url ? { uri: profile.avatar_url } : undefined;
@@ -656,7 +655,6 @@ export default function WorkerProfileScreen() {
                 name={displayName}
                 source={avatarSource}
                 size="xl"
-                isVerified={isVerified}
               />
               <View style={styles.cameraEditBadge}>
                 {uploadingAvatar ? (
@@ -928,6 +926,8 @@ export default function WorkerProfileScreen() {
         onClose={() => setShowAvatarSheet(false)}
         title="Profile Photo"
         subtitle="Use a clear photo so Barangay Tinago residents can recognize you."
+        secondaryLabel="Cancel"
+        onSecondaryPress={() => setShowAvatarSheet(false)}
       >
         {avatarError ? (
           <ErrorMessage message={avatarError} style={styles.messageBanner} />
