@@ -190,7 +190,7 @@ export default function RoleSelectOnboardingScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.screen, isWorker && styles.screenWorker]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
         style={styles.flex}

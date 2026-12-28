@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,6 +60,8 @@ const WELCOME_HIGHLIGHTS: {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' }) => {
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const isCompactHeight = windowHeight < 700;
   const { signIn, signUp, signInWithGoogle } = useAuth();
 
   const [step, setStep] = useState<AuthStep>(
@@ -178,7 +181,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
           style={styles.flex}
           contentContainerStyle={[
             styles.welcomeHeroScroll,
-            { paddingTop: Math.max(insets.top, Spacing.lg) + Spacing.md },
+            {
+              paddingTop:
+                Math.max(insets.top, isCompactHeight ? Spacing.sm : Spacing.lg) +
+                (isCompactHeight ? Spacing.xs : Spacing.md),
+              gap: isCompactHeight ? Spacing.md : Spacing.xl,
+            },
           ]}
           showsVerticalScrollIndicator={false}
           bounces={false}
@@ -414,7 +422,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
   return (
     <KeyboardAvoidingView
       style={styles.screenCanvas}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <ScrollView
         style={styles.flex}

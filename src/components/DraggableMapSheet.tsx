@@ -117,18 +117,20 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
   );
 
   const panResponder = useMemo(() => {
-    const baseY = snapOffsets[snap];
+    let dragStartY = snapOffsets[snap];
 
     return PanResponder.create({
       onStartShouldSetPanResponder: () => false,
       onMoveShouldSetPanResponder: (_, gesture) =>
         Math.abs(gesture.dy) > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
       onPanResponderGrant: () => {
-        translateY.stopAnimation();
+        translateY.stopAnimation((stoppedValue) => {
+          dragStartY = stoppedValue;
+        });
       },
       onPanResponderMove: (_, gesture) => {
         const maxY = snapOffsets.collapsed;
-        const rawY = baseY + gesture.dy;
+        const rawY = dragStartY + gesture.dy;
 
         let clampedY = rawY;
         if (rawY < 0) {
@@ -139,7 +141,7 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
         translateY.setValue(clampedY);
       },
       onPanResponderRelease: (_, gesture) => {
-        const releaseY = baseY + gesture.dy;
+        const releaseY = dragStartY + gesture.dy;
         const currentIdx = SNAP_ORDER.indexOf(snap);
 
         let targetSnap: MapSheetSnap = snap;
@@ -190,6 +192,20 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
   const extraScrollPadding =
     (snap === 'mid' ? snapOffsets.mid : 0) +
     (footerContent ? FOOTER_CLEARANCE + insets.bottom : insets.bottom + Spacing.xl);
+
+  // Smoothly fade & slide footer dock away as user drags from mid -> collapsed
+  const footerFadeStart = snapOffsets.mid;
+  const footerFadeEnd = Math.max(footerFadeStart + 1, snapOffsets.collapsed - 20);
+  const footerOpacity = translateY.interpolate({
+    inputRange: [footerFadeStart, footerFadeEnd],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+  const footerTranslateY = translateY.interpolate({
+    inputRange: [footerFadeStart, footerFadeEnd],
+    outputRange: [0, 72],
+    extrapolate: 'clamp',
+  });
 
   return (
     <View style={styles.root}>
@@ -302,17 +318,22 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
         </ScrollView>
       </Animated.View>
 
-      {/* Sticky Footer Action Dock (visible at mid & expanded detents; hidden when collapsed for full map view) */}
-      {footerContent && !isCollapsed ? (
-        <View
+      {/* Sticky Footer Action Dock (smoothly slides/fades away as sheet drags toward collapsed) */}
+      {footerContent ? (
+        <Animated.View
+          pointerEvents={isCollapsed ? 'none' : 'auto'}
           style={[
             styles.footerDock,
             isWorker ? styles.footerDockWorker : styles.footerDockSeeker,
-            { paddingBottom: Math.max(insets.bottom, Spacing.md) },
+            {
+              paddingBottom: Math.max(insets.bottom, Spacing.md),
+              opacity: footerOpacity,
+              transform: [{ translateY: footerTranslateY }],
+            },
           ]}
         >
           {footerContent}
-        </View>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -321,6 +342,7 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    overflow: 'hidden',
     backgroundColor: Colors.surfaceMuted,
   },
   topOverlay: {

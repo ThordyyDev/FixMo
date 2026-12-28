@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ErrorMessage } from './ErrorMessage';
 import { Header } from './Header';
@@ -445,7 +445,11 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                       <View
                         style={[
                           styles.bubble,
-                          isMine ? styles.bubbleMine : styles.bubbleTheirs,
+                          isMine
+                            ? role === 'worker'
+                              ? styles.bubbleMineWorker
+                              : styles.bubbleMine
+                            : styles.bubbleTheirs,
                         ]}
                       >
                         <Text
@@ -481,12 +485,21 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                         <Ionicons
                           name={isSeen ? 'checkmark-done' : 'checkmark'}
                           size={13}
-                          color={isSeen ? Colors.accent : Colors.textTertiary}
+                          color={
+                            isSeen
+                              ? role === 'worker'
+                                ? WorkerTheme.accent
+                                : Colors.accent
+                              : Colors.textTertiary
+                          }
                         />
                         <Text
                           style={[
                             styles.receiptText,
-                            isSeen && styles.receiptTextSeen,
+                            isSeen &&
+                              (role === 'worker'
+                                ? styles.receiptTextSeenWorker
+                                : styles.receiptTextSeen),
                           ]}
                         >
                           {isSeen && item.read_at
@@ -524,10 +537,18 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                       disabled={sending}
                       style={({ pressed }) => [
                         styles.quickReplyChip,
+                        role === 'worker' && styles.quickReplyChipWorker,
                         pressed && { opacity: 0.75 },
                       ]}
                     >
-                      <Text style={styles.quickReplyText}>{reply}</Text>
+                      <Text
+                        style={[
+                          styles.quickReplyText,
+                          role === 'worker' && styles.quickReplyTextWorker,
+                        ]}
+                      >
+                        {reply}
+                      </Text>
                     </Pressable>
                   ))}
                 </ScrollView>
@@ -553,6 +574,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                     onPress={() => void handleSend()}
                     style={({ pressed }) => [
                       styles.sendBtn,
+                      role === 'worker' && styles.sendBtnWorker,
                       (!draft.trim() || sending) && styles.sendBtnDisabled,
                       pressed && { opacity: 0.85 },
                     ]}
@@ -807,6 +829,24 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sendBtnWorker: {
+    backgroundColor: WorkerTheme.accent,
+  },
+  bubbleMineWorker: {
+    backgroundColor: WorkerTheme.accent,
+    borderBottomRightRadius: 4,
+  },
+  receiptTextSeenWorker: {
+    color: WorkerTheme.accent,
+    fontWeight: Typography.weights.semibold,
+  },
+  quickReplyChipWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
+  },
+  quickReplyTextWorker: {
+    color: WorkerTheme.accent,
   },
   sendBtnDisabled: {
     opacity: 0.45,
