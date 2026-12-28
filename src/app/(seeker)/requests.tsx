@@ -286,7 +286,7 @@ export default function SeekerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 28 }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}

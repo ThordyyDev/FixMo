@@ -276,7 +276,7 @@ export default function SeekerProfileScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: bottomClearance + 24 },
+          { paddingBottom: bottomClearance + 28 },
         ]}
       >
         {/* Atmospheric Indigo Profile Header + 3-Tile Resident Activity Strip */}

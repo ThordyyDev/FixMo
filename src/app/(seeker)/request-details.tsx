@@ -891,6 +891,7 @@ export default function SeekerRequestDetailsScreen() {
 const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
+    minWidth: 0,
   },
   stepperWrap: {
     gap: Spacing.sm,
@@ -932,6 +933,7 @@ const styles = StyleSheet.create({
   },
   floatingEtaPill: {
     flexShrink: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -940,7 +942,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.bentoBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingVertical: 9,
     ...Shadows.card,
   },
   floatingEtaPillText: {
@@ -955,6 +957,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
+    paddingTop: 2,
   },
   arrivalTitle: {
     fontSize: Typography.sizes.lg,
@@ -989,6 +992,7 @@ const styles = StyleSheet.create({
   },
   quickWorkerLeft: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,

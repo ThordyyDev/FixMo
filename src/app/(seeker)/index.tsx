@@ -266,7 +266,7 @@ export default function SeekerHomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: bottomClearance + 24 },
+          { paddingBottom: bottomClearance + 28 },
         ]}
         refreshControl={
           <RefreshControl
@@ -402,7 +402,6 @@ export default function SeekerHomeScreen() {
               onPress={() => router.push('/(seeker)/scan')}
               contentStyle={styles.aiBentoCard}
             >
-              <View style={styles.aiBentoGlow} pointerEvents="none" />
               <View style={styles.aiBentoIconBox}>
                 <Ionicons name="camera" size={22} color={Colors.textInverse} />
               </View>
@@ -868,7 +867,6 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
   },
   aiBentoCard: {
-    position: 'relative',
     overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
@@ -876,21 +874,12 @@ const styles = StyleSheet.create({
     minHeight: 86,
     backgroundColor: Colors.heroIndigo,
     borderWidth: 1,
-    borderColor: Colors.heroBorder,
+    borderColor: 'rgba(255,255,255,0.10)',
     borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
     ...Shadows.elevated,
-  },
-  aiBentoGlow: {
-    position: 'absolute',
-    top: -36,
-    right: -24,
-    width: 130,
-    height: 130,
-    borderRadius: 65,
-    backgroundColor: Colors.orbCobalt,
   },
   aiBentoIconBox: {
     width: 46,

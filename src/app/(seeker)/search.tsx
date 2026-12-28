@@ -330,7 +330,7 @@ export default function SeekerSearchScreen() {
             <View
               style={[
                 styles.floatingMapWorkerCard,
-                { bottom: Math.max(Spacing.lg, tabClearance - Spacing.lg) },
+                { bottom: tabClearance },
               ]}
             >
               <View style={styles.floatingWorkerTop}>
@@ -407,7 +407,7 @@ export default function SeekerSearchScreen() {
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 28 }]}
         >
           {/* Loading State */}
           {loading && (
