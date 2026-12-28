@@ -10,7 +10,14 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import {
+  BorderRadius,
+  Colors,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
   Avatar,
@@ -144,7 +151,7 @@ export default function WorkerMessagesScreen() {
               setRefreshing(true);
               void loadConversations(true);
             }}
-            tintColor={Colors.accent}
+            tintColor={WorkerTheme.accent}
           />
         }
       >
@@ -263,15 +270,15 @@ export default function WorkerMessagesScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   header: {
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.surface,
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: WorkerTheme.border,
   },
   headerTitleRow: {
     flexDirection: 'row',
@@ -283,9 +290,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: Colors.errorLight,
+    backgroundColor: WorkerTheme.leadLight,
     borderWidth: 1,
-    borderColor: Colors.errorBorder,
+    borderColor: WorkerTheme.leadBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
@@ -294,12 +301,12 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: Colors.error,
+    backgroundColor: WorkerTheme.leadAccent,
   },
   headerUnreadText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.errorDark,
+    color: WorkerTheme.leadAccent,
     fontVariant: ['tabular-nums'],
   },
   screenTitle: {
@@ -319,19 +326,25 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.xl,
   },
   listSurface: {
-    backgroundColor: Colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    marginHorizontal: Spacing.lg,
+    marginTop: Spacing.md,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    overflow: 'hidden',
+    ...Shadows.subtle,
   },
   chatRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
-    paddingHorizontal: Spacing.lg,
+    backgroundColor: WorkerTheme.surface,
+    paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
   },
   chatRowUnread: {
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
   },
   chatRowPressed: {
     backgroundColor: Colors.surfaceHover,
@@ -369,8 +382,8 @@ const styles = StyleSheet.create({
   chatCategory: {
     flex: 1,
     fontSize: Typography.sizes.xs,
-    color: Colors.accent,
-    fontWeight: Typography.weights.medium,
+    color: WorkerTheme.accent,
+    fontWeight: Typography.weights.semibold,
   },
   previewRow: {
     flexDirection: 'row',
@@ -392,7 +405,7 @@ const styles = StyleSheet.create({
     minWidth: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: Colors.accent,
+    backgroundColor: WorkerTheme.accent,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,

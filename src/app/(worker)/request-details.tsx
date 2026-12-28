@@ -18,6 +18,7 @@ import {
   BorderRadius,
   Typography,
   Shadows,
+  WorkerTheme,
 } from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
@@ -28,6 +29,7 @@ import {
   Card,
   ConfirmBottomSheet,
   Divider,
+  DraggableMapSheet,
   ErrorMessage,
   Header,
   ImageLightboxModal,
@@ -39,7 +41,6 @@ import {
   TinagoMapView,
   ToastBanner,
 } from '@/components';
-import { useResponsiveMapHeight } from '@/hooks';
 import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 import {
   getServiceRequestById,
@@ -176,7 +177,6 @@ const getWorkerStepIndex = (status: ServiceRequestStatus): number => {
 export default function WorkerRequestDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const trackingMapHeight = useResponsiveMapHeight('tracking');
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
@@ -369,14 +369,13 @@ export default function WorkerRequestDetailsScreen() {
   const renderProgressBar = () => {
     const progressValue =
       activeStepIdx >= 0 ? (activeStepIdx + 1) / WORKER_STEPS.length : 0.12;
-    const isCompletedJob = request?.status === 'completed';
 
     return (
       <View style={styles.progressBarWrap}>
         <AnimatedProgressBar
           progress={progressValue}
           height={8}
-          fillColor={isCompletedJob ? Colors.success : Colors.accent}
+          fillColor={WorkerTheme.accent}
           accessibilityLabel={`Job progress ${Math.round(progressValue * 100)}%`}
         />
         <View style={styles.progressBarGrid}>
@@ -409,7 +408,7 @@ export default function WorkerRequestDetailsScreen() {
         <>
           <Divider spacing={Spacing.md} />
           <View style={styles.sectionHeader}>
-            <Ionicons name="image-outline" size={16} color={Colors.accent} />
+            <Ionicons name="image-outline" size={16} color={WorkerTheme.accent} />
             <Text style={styles.sectionTitle}>Diagnostic Photo</Text>
           </View>
           <ScalePressable
@@ -447,7 +446,7 @@ export default function WorkerRequestDetailsScreen() {
             style={({ pressed }) => [styles.diagRowPressable, pressed && styles.pressedFade]}
           >
             <View style={styles.diagIconWell}>
-              <Ionicons name="scan-outline" size={18} color={Colors.accent} />
+              <Ionicons name="scan-outline" size={18} color={WorkerTheme.accent} />
             </View>
             <View style={styles.flexOne}>
               <Text style={styles.sectionTitle}>Diagnostic / AI Scan Attached</Text>
@@ -464,69 +463,100 @@ export default function WorkerRequestDetailsScreen() {
     return null;
   };
 
-  const renderStickyCtaBar = () => {
+  const renderDispatchFooter = () => {
     if (!request) return null;
     if (request.status !== 'pending' && !nextTransition) return null;
 
+    if (request.status === 'pending') {
+      return (
+        <View style={styles.stickyFooterRow}>
+          <ScalePressable
+            pressedScale={MotionScalePress.pressedScale}
+            haptic="selection"
+            accessibilityRole="button"
+            accessibilityLabel="Decline job request"
+            disabled={updating}
+            onPress={() =>
+              setConfirmModal({
+                title: 'Decline Job Request?',
+                body: 'Are you sure you want to decline this service request? This cannot be undone.',
+                confirmLabel: 'Decline',
+                variant: 'danger',
+                nextStatus: 'rejected',
+              })
+            }
+            style={styles.footerBtn}
+            contentStyle={[
+              styles.dispatchBtnBase,
+              styles.dispatchBtnOutline,
+              updating && styles.dispatchBtnDisabled,
+            ]}
+          >
+            <Text style={styles.dispatchBtnOutlineText}>Decline</Text>
+          </ScalePressable>
+
+          <ScalePressable
+            pressedScale={MotionScalePress.pressedScale}
+            haptic="light"
+            accessibilityRole="button"
+            accessibilityLabel="Accept job request"
+            disabled={updating}
+            onPress={() => void applyTransition('accepted')}
+            style={styles.footerBtn}
+            contentStyle={[
+              styles.dispatchBtnBase,
+              styles.dispatchBtnEmerald,
+              updating && styles.dispatchBtnDisabled,
+            ]}
+          >
+            <Ionicons name="checkmark-circle-outline" size={17} color={Colors.textInverse} />
+            <Text style={styles.dispatchBtnPrimaryText}>
+              {updating ? 'Accepting...' : 'Accept Job'}
+            </Text>
+          </ScalePressable>
+        </View>
+      );
+    }
+
+    if (!nextTransition) return null;
+    const isFinalComplete = nextTransition.nextStatus === 'completed';
+
     return (
-      <View
-        style={[
-          styles.stickyFooter,
-          { paddingBottom: Math.max(insets.bottom + Spacing.sm, Spacing.md) },
+      <ScalePressable
+        pressedScale={MotionScalePress.pressedScale}
+        haptic="light"
+        accessibilityRole="button"
+        accessibilityLabel={nextTransition.buttonLabel}
+        disabled={updating}
+        onPress={() => {
+          if (nextTransition.confirmRequired) {
+            setConfirmModal({
+              title: 'Complete This Job?',
+              body: 'Confirm that the repair service has been finished for this resident.',
+              confirmLabel: 'Complete Job',
+              variant: 'primary',
+              nextStatus: nextTransition.nextStatus,
+            });
+          } else {
+            void applyTransition(nextTransition.nextStatus);
+          }
+        }}
+        style={styles.fullWidthBtn}
+        contentStyle={[
+          styles.dispatchBtnBase,
+          isFinalComplete ? styles.dispatchBtnEmerald : styles.dispatchBtnCarbon,
+          updating && styles.dispatchBtnDisabled,
         ]}
       >
-        {request.status === 'pending' ? (
-          <>
-            <Button
-              title="Decline"
-              variant="outline"
-              size="md"
-              disabled={updating}
-              onPress={() =>
-                setConfirmModal({
-                  title: 'Decline Job Request?',
-                  body: 'Are you sure you want to decline this service request? This cannot be undone.',
-                  confirmLabel: 'Decline',
-                  variant: 'danger',
-                  nextStatus: 'rejected',
-                })
-              }
-              style={styles.footerBtn}
-            />
-            <Button
-              title="Accept Job"
-              variant="primary"
-              size="md"
-              loading={updating}
-              disabled={updating}
-              onPress={() => void applyTransition('accepted')}
-              style={styles.footerBtn}
-            />
-          </>
-        ) : nextTransition ? (
-          <Button
-            title={nextTransition.buttonLabel}
-            variant="primary"
-            size="md"
-            loading={updating}
-            disabled={updating}
-            fullWidth
-            onPress={() => {
-              if (nextTransition.confirmRequired) {
-                setConfirmModal({
-                  title: 'Complete This Job?',
-                  body: 'Confirm that the repair service has been finished for this resident.',
-                  confirmLabel: 'Complete Job',
-                  variant: 'primary',
-                  nextStatus: nextTransition.nextStatus,
-                });
-              } else {
-                void applyTransition(nextTransition.nextStatus);
-              }
-            }}
-          />
-        ) : null}
-      </View>
+        <Ionicons
+          name={isFinalComplete ? 'checkmark-done-outline' : 'navigate-outline'}
+          size={17}
+          color={isFinalComplete ? Colors.textInverse : WorkerTheme.dockActiveTint}
+        />
+        <Text style={styles.dispatchBtnPrimaryText}>
+          {updating ? 'Updating...' : nextTransition.buttonLabel}
+        </Text>
+      </ScalePressable>
     );
   };
 
@@ -591,109 +621,91 @@ export default function WorkerRequestDetailsScreen() {
     </>
   );
 
-  // Active Map-First View (pending -> in_service)
+  // Active Map-First View (pending -> in_service) using 3-Detent DraggableMapSheet
   if (!loading && !error && request && showActiveMapLayout && clientPin) {
     return (
       <View style={styles.liveScreenRoot}>
         <StatusBar style="dark" />
 
-        <View style={[styles.liveMapHero, { height: trackingMapHeight }]}>
-          {isEnRoute ? (
-            <TinagoMapView
-              mode="tracking"
-              fullBleed
-              height={trackingMapHeight}
-              selectedCoords={clientPin}
-              workerCoords={activeWorkerCoords}
-              workerLabel="You"
-              destinationLabel={clientName}
-              onRouteCalculated={setRouteMetrics}
-            />
-          ) : (
-            <TinagoMapView
-              mode="directory"
-              fullBleed
-              height={trackingMapHeight}
-              selectedCoords={clientPin}
-              directoryPins={[
-                {
-                  id: request.id,
-                  label: clientName,
-                  available: true,
-                  latitude: clientPin.latitude,
-                  longitude: clientPin.longitude,
-                },
-              ]}
-            />
-          )}
+        <DraggableMapSheet
+          variant="worker"
+          initialSnap="mid"
+          mapContent={
+            isEnRoute ? (
+              <TinagoMapView
+                mode="tracking"
+                fullBleed
+                height="100%"
+                selectedCoords={clientPin}
+                workerCoords={activeWorkerCoords}
+                workerLabel="You"
+                destinationLabel={clientName}
+                onRouteCalculated={setRouteMetrics}
+              />
+            ) : (
+              <TinagoMapView
+                mode="directory"
+                fullBleed
+                height="100%"
+                selectedCoords={clientPin}
+                directoryPins={[
+                  {
+                    id: request.id,
+                    label: clientName,
+                    available: true,
+                    latitude: clientPin.latitude,
+                    longitude: clientPin.longitude,
+                  },
+                ]}
+              />
+            )
+          }
+          topOverlay={
+            <View pointerEvents="box-none" style={styles.topOverlayRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+                onPress={() => router.back()}
+                style={({ pressed }) => [
+                  styles.floatingBackBtn,
+                  pressed && styles.pressedFade,
+                ]}
+                hitSlop={8}
+              >
+                <Ionicons name="chevron-back" size={22} color={Colors.textInverse} />
+              </Pressable>
 
-          {/* Floating Back Button */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.back()}
-            style={({ pressed }) => [
-              styles.floatingBackBtn,
-              { top: insets.top + 10, left: Spacing.lg },
-              pressed && styles.pressedFade,
-            ]}
-            hitSlop={8}
-          >
-            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
-          </Pressable>
-
-          {/* Floating Directions Pill */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open Google Maps directions"
-            onPress={handleOpenDirections}
-            style={({ pressed }) => [
-              styles.floatingDirectionsPill,
-              { top: insets.top + 12, right: Spacing.lg },
-              pressed && styles.pressedFade,
-            ]}
-          >
-            <Ionicons name="navigate" size={14} color={Colors.accent} />
-            <Text style={styles.floatingDirectionsText}>
-              {isEnRoute && distKm !== null
-                ? `Directions • ${formatDistanceLabel(distKm)}`
-                : 'Directions'}
-            </Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.liveSheetOuter}>
-          <View style={styles.liveDragHandleWrap}>
-            <View style={styles.liveDragHandle} />
-          </View>
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.liveSheetScroll}
-          >
-            {actionError ? (
-              <View style={styles.actionErrorBanner}>
-                <Ionicons name="alert-circle" size={16} color={Colors.error} />
-                <Text style={styles.actionErrorText}>{actionError}</Text>
-                <Pressable onPress={() => setActionError(null)} hitSlop={8}>
-                  <Ionicons name="close" size={16} color={Colors.error} />
-                </Pressable>
-              </View>
-            ) : null}
-
-            {/* Bold Status Header */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Google Maps directions"
+                onPress={handleOpenDirections}
+                style={({ pressed }) => [
+                  styles.floatingDirectionsPill,
+                  pressed && styles.pressedFade,
+                ]}
+              >
+                <Ionicons name="navigate" size={14} color={WorkerTheme.dockActiveTint} />
+                <Text style={styles.floatingDirectionsText}>
+                  {isEnRoute && distKm !== null
+                    ? `Directions • ${formatDistanceLabel(distKm)}`
+                    : 'Directions'}
+                </Text>
+              </Pressable>
+            </View>
+          }
+          headerContent={
             <View style={styles.sheetHeaderRow}>
               <View style={styles.flexOne}>
-                <Text style={styles.sheetTitle}>
+                <Text style={styles.sheetTitle} numberOfLines={1}>
                   {getWorkerStatusHeadline(request.status, clientName, etaMins)}
                 </Text>
-                <Text style={styles.sheetSubtitle}>
+                <Text style={styles.sheetSubtitle} numberOfLines={1}>
                   {request.category?.name || 'General Service'} • #REQ-
                   {request.id.slice(0, 8).toUpperCase()}
                 </Text>
               </View>
               <View style={styles.liveStatusPillRow}>
-                {isLiveProgress ? <PulseBeacon tone="accent" size={8} active /> : null}
+                {isLiveProgress ? <PulseBeacon tone="success" size={8} active /> : null}
                 <StatusBadge
                   label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
                   status={getBadgeVariant(request.status)}
@@ -702,113 +714,122 @@ export default function WorkerRequestDetailsScreen() {
                 />
               </View>
             </View>
+          }
+          footerContent={renderDispatchFooter()}
+        >
+          {actionError ? (
+            <View style={styles.actionErrorBanner}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.actionErrorText}>{actionError}</Text>
+              <Pressable onPress={() => setActionError(null)} hitSlop={8}>
+                <Ionicons name="close" size={16} color={Colors.error} />
+              </Pressable>
+            </View>
+          ) : null}
 
-            <Text style={styles.statusDescription}>
-              {getWorkerStatusHint(request.status)}
+          <Text style={styles.statusDescription}>
+            {getWorkerStatusHint(request.status)}
+          </Text>
+
+          {/* Client Contact Card with WorkerTheme Workbench Styling */}
+          <View style={styles.clientContactCard}>
+            <View style={styles.quickClientLeft}>
+              <Avatar name={clientName} source={clientAvatarSource} size="lg" />
+              <View style={styles.flexOne}>
+                <Text style={styles.clientName} numberOfLines={1}>
+                  {clientName}
+                </Text>
+                <Text style={styles.clientSub} numberOfLines={1}>
+                  {clientPhone || clientUsername || 'Barangay Tinago Resident'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.circleActionsGroup}>
+              {isRequestChatVisible(request.status) ? (
+                <ScalePressable
+                  pressedScale={MotionScalePress.fabPressedScale}
+                  haptic="selection"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Message ${clientName}`}
+                  onPress={handleMessageClient}
+                  contentStyle={styles.circleActionItem}
+                >
+                  <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
+                    <Ionicons name="chatbubble-ellipses" size={19} color={Colors.textInverse} />
+                  </View>
+                  <Text style={styles.circleActionLabel}>Chat</Text>
+                </ScalePressable>
+              ) : null}
+
+              {clientPhone ? (
+                <ScalePressable
+                  pressedScale={MotionScalePress.fabPressedScale}
+                  haptic="selection"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Call ${clientName}`}
+                  onPress={handleCallClient}
+                  contentStyle={styles.circleActionItem}
+                >
+                  <View style={styles.circleActionBtn}>
+                    <Ionicons name="call-outline" size={19} color={WorkerTheme.dockBg} />
+                  </View>
+                  <Text style={styles.circleActionLabel}>Call</Text>
+                </ScalePressable>
+              ) : null}
+            </View>
+          </View>
+
+          <Divider spacing={Spacing.md} />
+
+          {/* Clean Readable Step Progress */}
+          <Text style={styles.stepperSectionTitle}>Job Progress</Text>
+          {renderProgressBar()}
+
+          <Divider spacing={Spacing.md} />
+
+          {/* Flat Summary Rows */}
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="document-text-outline" size={16} color={WorkerTheme.accent} />
+              <Text style={styles.sectionTitle}>Issue Description</Text>
+            </View>
+            <Text style={styles.bodyText}>{request.description}</Text>
+          </View>
+
+          <Divider spacing={Spacing.md} />
+
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
+              <Text style={styles.sectionTitle}>Service Address</Text>
+            </View>
+            <Text style={styles.bodyText}>
+              {request.service_address}, Barangay Tinago
             </Text>
+          </View>
 
-            {/* Flat Inline Client Row + 46x46 Circular Message & Call Buttons */}
-            <View style={styles.quickActionRow}>
-              <View style={styles.quickClientLeft}>
-                <Avatar name={clientName} source={clientAvatarSource} size="lg" />
-                <View style={styles.flexOne}>
-                  <Text style={styles.clientName} numberOfLines={1}>
-                    {clientName}
-                  </Text>
-                  <Text style={styles.clientSub} numberOfLines={1}>
-                    {clientPhone || clientUsername || 'Barangay Tinago Resident'}
-                  </Text>
-                </View>
-              </View>
+          <Divider spacing={Spacing.md} />
 
-              <View style={styles.circleActionsGroup}>
-                {isRequestChatVisible(request.status) ? (
-                  <ScalePressable
-                    pressedScale={MotionScalePress.fabPressedScale}
-                    haptic="selection"
-                    accessibilityRole="button"
-                    accessibilityLabel={`Message ${clientName}`}
-                    onPress={handleMessageClient}
-                    contentStyle={styles.circleActionItem}
-                  >
-                    <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
-                      <Ionicons name="chatbubble-ellipses" size={20} color={Colors.textInverse} />
-                    </View>
-                    <Text style={styles.circleActionLabel}>Message</Text>
-                  </ScalePressable>
-                ) : null}
-
-                {clientPhone ? (
-                  <ScalePressable
-                    pressedScale={MotionScalePress.fabPressedScale}
-                    haptic="selection"
-                    accessibilityRole="button"
-                    accessibilityLabel={`Call ${clientName}`}
-                    onPress={handleCallClient}
-                    contentStyle={styles.circleActionItem}
-                  >
-                    <View style={styles.circleActionBtn}>
-                      <Ionicons name="call-outline" size={20} color={Colors.textPrimary} />
-                    </View>
-                    <Text style={styles.circleActionLabel}>Call</Text>
-                  </ScalePressable>
-                ) : null}
-              </View>
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="calendar-outline" size={16} color={WorkerTheme.accent} />
+              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
             </View>
+            <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
+          </View>
 
-            <Divider spacing={Spacing.md} />
+          {renderDiagnosticSection()}
 
-            {/* Clean Readable Step Progress */}
-            <Text style={styles.stepperSectionTitle}>Job Progress</Text>
-            {renderProgressBar()}
-
-            <Divider spacing={Spacing.md} />
-
-            {/* Flat Summary Rows */}
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Issue Description</Text>
-              </View>
-              <Text style={styles.bodyText}>{request.description}</Text>
-            </View>
-
-            <Divider spacing={Spacing.md} />
-
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="location-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Service Address</Text>
-              </View>
-              <Text style={styles.bodyText}>
-                {request.service_address}, Barangay Tinago
-              </Text>
-            </View>
-
-            <Divider spacing={Spacing.md} />
-
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Preferred Schedule</Text>
-              </View>
-              <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
-            </View>
-
-            {renderDiagnosticSection()}
-
-            <View style={styles.metaList}>
-              <Text style={styles.metaLine}>
-                Submitted: {formatDateTime(request.created_at)}
-              </Text>
-              <Text style={styles.metaLine}>
-                Last Updated: {formatDateTime(request.updated_at)}
-              </Text>
-            </View>
-          </ScrollView>
-
-          {renderStickyCtaBar()}
-        </View>
+          <View style={styles.metaList}>
+            <Text style={styles.metaLine}>
+              Submitted: {formatDateTime(request.created_at)}
+            </Text>
+            <Text style={styles.metaLine}>
+              Last Updated: {formatDateTime(request.updated_at)}
+            </Text>
+          </View>
+        </DraggableMapSheet>
 
         {sharedOverlays}
       </View>
@@ -866,11 +887,11 @@ export default function WorkerRequestDetailsScreen() {
             </View>
           ) : null}
 
-          <Card variant="grouped" padding="lg">
+          <Card variant="grouped" padding="lg" style={styles.completedSummaryCard}>
             <View style={styles.statusHeaderRow}>
               <StatusBadge
                 label={request.category?.name || 'General Service'}
-                status="accent"
+                status="neutral"
                 size="sm"
               />
               <StatusBadge
@@ -934,7 +955,7 @@ export default function WorkerRequestDetailsScreen() {
 
             <View style={styles.summaryRow}>
               <View style={styles.sectionHeader}>
-                <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
+                <Ionicons name="document-text-outline" size={16} color={WorkerTheme.accent} />
                 <Text style={styles.sectionTitle}>Issue Description</Text>
               </View>
               <Text style={styles.bodyText}>{request.description}</Text>
@@ -944,7 +965,7 @@ export default function WorkerRequestDetailsScreen() {
 
             <View style={styles.summaryRow}>
               <View style={styles.sectionHeader}>
-                <Ionicons name="location-outline" size={16} color={Colors.accent} />
+                <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
                 <Text style={styles.sectionTitle}>Service Address</Text>
               </View>
               <Text style={styles.bodyText}>
@@ -956,7 +977,7 @@ export default function WorkerRequestDetailsScreen() {
 
             <View style={styles.summaryRow}>
               <View style={styles.sectionHeader}>
-                <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
+                <Ionicons name="calendar-outline" size={16} color={WorkerTheme.accent} />
                 <Text style={styles.sectionTitle}>Preferred Schedule</Text>
               </View>
               <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
@@ -993,91 +1014,70 @@ const styles = StyleSheet.create({
   },
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
+  },
+  completedSummaryCard: {
+    borderRadius: WorkerTheme.radiusCard,
+    borderColor: WorkerTheme.border,
   },
   liveScreenRoot: {
     flex: 1,
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.canvas,
   },
-  liveMapHero: {
-    width: '100%',
-    position: 'relative',
-    backgroundColor: Colors.surfaceMuted,
+  topOverlayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
   floatingBackBtn: {
-    position: 'absolute',
     width: 42,
     height: 42,
-    borderRadius: 21,
-    backgroundColor: Colors.surface,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    backgroundColor: WorkerTheme.dockBg,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: WorkerTheme.dockBorder,
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.elevated,
   },
   floatingDirectionsPill: {
-    position: 'absolute',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.dockBg,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: WorkerTheme.dockBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 9,
+    paddingVertical: 10,
     ...Shadows.elevated,
   },
   floatingDirectionsText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.accent,
+    color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
-  },
-  liveSheetOuter: {
-    flex: 1,
-    marginTop: -24,
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: BorderRadius.sheet,
-    borderTopRightRadius: BorderRadius.sheet,
-    borderCurve: 'continuous',
-    ...Shadows.sheet,
-  },
-  liveDragHandleWrap: {
-    alignItems: 'center',
-    paddingTop: Spacing.sm + 2,
-    paddingBottom: Spacing.xs,
-  },
-  liveDragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.borderStrong,
-  },
-  liveSheetScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.xs,
-    paddingBottom: Spacing.xxl,
   },
   sheetHeaderRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: Spacing.sm,
-    marginBottom: Spacing.xs,
   },
   sheetTitle: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    lineHeight: Typography.lineHeights.xl,
+    lineHeight: Typography.lineHeights.lg,
     fontVariant: ['tabular-nums'],
   },
   sheetSubtitle: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 2,
+    fontVariant: ['tabular-nums'],
   },
   liveStatusPillRow: {
     flexDirection: 'row',
@@ -1088,12 +1088,18 @@ const styles = StyleSheet.create({
   progressBarWrap: {
     gap: Spacing.xs + 2,
   },
-  quickActionRow: {
+  clientContactCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    marginTop: Spacing.sm,
+    marginTop: Spacing.md,
+    backgroundColor: WorkerTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
   },
   quickClientLeft: {
     flex: 1,
@@ -1114,25 +1120,26 @@ const styles = StyleSheet.create({
   circleActionsGroup: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm + 2,
   },
   circleActionItem: {
     alignItems: 'center',
     gap: 4,
   },
   circleActionBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: Colors.surfaceSecondary,
+    width: 44,
+    height: 44,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    backgroundColor: WorkerTheme.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: WorkerTheme.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   circleActionBtnPrimary: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
+    backgroundColor: WorkerTheme.accent,
+    borderColor: WorkerTheme.accent,
   },
   circleActionLabel: {
     fontSize: Typography.sizes.xxs,
@@ -1239,7 +1246,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   progressBarLabelActive: {
-    color: Colors.accent,
+    color: WorkerTheme.accent,
     fontWeight: Typography.weights.bold,
   },
   summaryRow: {
@@ -1304,8 +1311,10 @@ const styles = StyleSheet.create({
   diagIconWell: {
     width: 38,
     height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.accentLight,
+    borderRadius: WorkerTheme.radiusTile,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1317,24 +1326,57 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textTertiary,
     lineHeight: Typography.lineHeights.xs,
+    fontVariant: ['tabular-nums'],
   },
-  stickyFooter: {
+  stickyFooterRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    backgroundColor: Colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: Colors.border,
   },
   footerBtn: {
     flex: 1,
   },
-  diagSheetBody: {
-    backgroundColor: Colors.background,
+  fullWidthBtn: {
+    width: '100%',
+  },
+  dispatchBtnBase: {
+    minHeight: 46,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.xs + 2,
+    paddingHorizontal: Spacing.md,
+  },
+  dispatchBtnEmerald: {
+    backgroundColor: WorkerTheme.accent,
+  },
+  dispatchBtnCarbon: {
+    backgroundColor: WorkerTheme.dockBg,
+  },
+  dispatchBtnOutline: {
+    backgroundColor: WorkerTheme.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.lg,
+    borderColor: WorkerTheme.borderStrong,
+  },
+  dispatchBtnDisabled: {
+    opacity: 0.55,
+  },
+  dispatchBtnPrimaryText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  dispatchBtnOutlineText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  diagSheetBody: {
+    backgroundColor: WorkerTheme.canvas,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: 6,
@@ -1353,7 +1395,7 @@ const styles = StyleSheet.create({
   },
   diagSheetMeta: {
     fontSize: Typography.sizes.xs,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
     fontWeight: Typography.weights.medium,
   },
 });

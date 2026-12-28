@@ -10,12 +10,18 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import {
+  Colors,
+  Spacing,
+  BorderRadius,
+  Typography,
+  Shadows,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
   Avatar,
   BadgeStatus,
-  Button,
   ConfirmBottomSheet,
   Divider,
   EmptyState,
@@ -61,7 +67,19 @@ const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   }
 };
 
-const getCategoryStripeColor = (categoryName?: string | null): string => {
+const getDispatchStripeColor = (
+  status: ServiceRequestStatus,
+  categoryName?: string | null
+): string => {
+  if (status === 'pending') return WorkerTheme.leadAccent;
+  if (
+    status === 'accepted' ||
+    status === 'on_the_way' ||
+    status === 'arrived' ||
+    status === 'in_service'
+  ) {
+    return WorkerTheme.accentBright;
+  }
   const lower = (categoryName || '').toLowerCase();
   if (lower.includes('plumb')) return Colors.categoryPlumbingText;
   if (lower.includes('electr')) return Colors.categoryElectricalText;
@@ -69,7 +87,7 @@ const getCategoryStripeColor = (categoryName?: string | null): string => {
   if (lower.includes('applianc') || lower.includes('aircon') || lower.includes('ac')) {
     return Colors.categoryApplianceText;
   }
-  return Colors.categoryGeneralText;
+  return WorkerTheme.borderStrong;
 };
 
 const formatRequestDate = (isoString?: string | null): string => {
@@ -316,8 +334,8 @@ export default function WorkerRequestsScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              colors={[Colors.accent]}
-              tintColor={Colors.accent}
+              colors={[WorkerTheme.accent]}
+              tintColor={WorkerTheme.accent}
             />
           }
         >
@@ -344,7 +362,8 @@ export default function WorkerRequestsScreen() {
                 job.status === 'on_the_way' ||
                 job.status === 'arrived' ||
                 job.status === 'in_service';
-              const stripeColor = getCategoryStripeColor(categoryName);
+              const stripeColor = getDispatchStripeColor(job.status, categoryName);
+              const jobCode = `#REQ-${job.id.slice(0, 8).toUpperCase()}`;
 
               return (
                 <StaggerReveal key={job.id} index={idx}>
@@ -359,9 +378,14 @@ export default function WorkerRequestsScreen() {
                         onPress={() => handleViewDetails(job)}
                       >
                         <View style={styles.cardHeader}>
-                          <StatusBadge label={categoryName} status="neutral" size="sm" />
+                          <View style={styles.cardHeaderLeft}>
+                            <StatusBadge label={categoryName} status="neutral" size="sm" />
+                            <View style={styles.jobCodePill}>
+                              <Text style={styles.jobCodeText}>{jobCode}</Text>
+                            </View>
+                          </View>
                           <View style={styles.statusPillGroup}>
-                            {isLiveAssigned ? <PulseBeacon tone="accent" size={7} active /> : null}
+                            {isLiveAssigned ? <PulseBeacon tone="success" size={7} active /> : null}
                             <StatusBadge
                               label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
                               status={getBadgeVariant(job.status)}
@@ -379,7 +403,11 @@ export default function WorkerRequestsScreen() {
                           <View style={styles.metaPillsRow}>
                             {job.image_path ? (
                               <View style={styles.photoIndicatorRow}>
-                                <Ionicons name="image-outline" size={13} color={Colors.accent} />
+                                <Ionicons
+                                  name="image-outline"
+                                  size={13}
+                                  color={WorkerTheme.accent}
+                                />
                                 <Text style={styles.photoIndicatorText}>Photo Attached</Text>
                               </View>
                             ) : null}
@@ -431,54 +459,89 @@ export default function WorkerRequestsScreen() {
                       <View style={styles.actionsRow}>
                         {activeTab === 'leads' ? (
                           <>
-                            <Button
-                              title="Decline"
-                              variant="outline"
-                              size="sm"
+                            <ScalePressable
+                              pressedScale={MotionScalePress.pressedScale}
+                              haptic="selection"
+                              accessibilityRole="button"
                               disabled={updatingId === job.id}
                               onPress={() => handleDeclineJob(job)}
                               style={styles.actionBtn}
-                            />
-                            <Button
-                              title="Accept Job"
-                              variant="primary"
-                              size="sm"
-                              loading={updatingId === job.id}
+                              contentStyle={[
+                                styles.workerBtnBase,
+                                styles.workerBtnOutline,
+                                updatingId === job.id && styles.workerBtnDisabled,
+                              ]}
+                            >
+                              <Text style={styles.workerBtnOutlineText}>Decline</Text>
+                            </ScalePressable>
+                            <ScalePressable
+                              pressedScale={MotionScalePress.pressedScale}
+                              haptic="light"
+                              accessibilityRole="button"
                               disabled={updatingId === job.id}
                               onPress={() => handleAcceptJob(job)}
                               style={styles.actionBtn}
-                            />
+                              contentStyle={[
+                                styles.workerBtnBase,
+                                styles.workerBtnEmerald,
+                                updatingId === job.id && styles.workerBtnDisabled,
+                              ]}
+                            >
+                              <Text style={styles.workerBtnPrimaryText}>
+                                {updatingId === job.id ? 'Accepting...' : 'Accept Job'}
+                              </Text>
+                            </ScalePressable>
                           </>
                         ) : activeTab === 'assigned' ? (
                           <>
-                            <Button
-                              title="View Details"
-                              variant="outline"
-                              size="sm"
+                            <ScalePressable
+                              pressedScale={MotionScalePress.pressedScale}
+                              haptic="selection"
+                              accessibilityRole="button"
                               disabled={updatingId === job.id}
                               onPress={() => handleViewDetails(job)}
                               style={styles.actionBtn}
-                            />
+                              contentStyle={[
+                                styles.workerBtnBase,
+                                styles.workerBtnOutline,
+                                updatingId === job.id && styles.workerBtnDisabled,
+                              ]}
+                            >
+                              <Text style={styles.workerBtnOutlineText}>View Details</Text>
+                            </ScalePressable>
                             {nextStep ? (
-                              <Button
-                                title={nextStep.buttonLabel}
-                                variant="primary"
-                                size="sm"
-                                loading={updatingId === job.id}
+                              <ScalePressable
+                                pressedScale={MotionScalePress.pressedScale}
+                                haptic="light"
+                                accessibilityRole="button"
                                 disabled={updatingId === job.id}
                                 onPress={() => handlePrimaryNextStep(job)}
                                 style={styles.actionBtn}
-                              />
+                                contentStyle={[
+                                  styles.workerBtnBase,
+                                  nextStep.nextStatus === 'completed'
+                                    ? styles.workerBtnEmerald
+                                    : styles.workerBtnCarbon,
+                                  updatingId === job.id && styles.workerBtnDisabled,
+                                ]}
+                              >
+                                <Text style={styles.workerBtnPrimaryText}>
+                                  {updatingId === job.id ? 'Updating...' : nextStep.buttonLabel}
+                                </Text>
+                              </ScalePressable>
                             ) : null}
                           </>
                         ) : (
-                          <Button
-                            title="View Details"
-                            variant="secondary"
-                            size="sm"
+                          <ScalePressable
+                            pressedScale={MotionScalePress.pressedScale}
+                            haptic="selection"
+                            accessibilityRole="button"
                             onPress={() => handleViewDetails(job)}
                             style={styles.fullAction}
-                          />
+                            contentStyle={[styles.workerBtnBase, styles.workerBtnSubtle]}
+                          >
+                            <Text style={styles.workerBtnOutlineText}>View Details</Text>
+                          </ScalePressable>
                         )}
                       </View>
                     </View>
@@ -555,15 +618,15 @@ export default function WorkerRequestsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   header: {
     paddingHorizontal: Spacing.lg,
     paddingTop: Spacing.md,
     paddingBottom: Spacing.md,
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.border,
+    borderBottomColor: WorkerTheme.border,
   },
   title: {
     fontSize: Typography.sizes.xxl,
@@ -611,11 +674,11 @@ const styles = StyleSheet.create({
   },
   cardOuter: {
     flexDirection: 'row',
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
     overflow: 'hidden',
     ...Shadows.subtle,
   },
@@ -633,6 +696,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     marginBottom: Spacing.sm,
+  },
+  cardHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
+  jobCodePill: {
+    backgroundColor: WorkerTheme.canvas,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+  },
+  jobCodeText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.dockBg,
+    fontVariant: ['tabular-nums'],
   },
   statusPillGroup: {
     flexDirection: 'row',
@@ -657,15 +741,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 3,
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
   },
   photoIndicatorText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
   },
   schedulePill: {
     flexDirection: 'row',
@@ -707,5 +793,42 @@ const styles = StyleSheet.create({
   },
   fullAction: {
     width: '100%',
+  },
+  workerBtnBase: {
+    minHeight: 38,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
+  },
+  workerBtnEmerald: {
+    backgroundColor: WorkerTheme.accent,
+  },
+  workerBtnCarbon: {
+    backgroundColor: WorkerTheme.dockBg,
+  },
+  workerBtnOutline: {
+    backgroundColor: WorkerTheme.surface,
+    borderWidth: 1,
+    borderColor: WorkerTheme.borderStrong,
+  },
+  workerBtnSubtle: {
+    backgroundColor: WorkerTheme.canvas,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+  },
+  workerBtnDisabled: {
+    opacity: 0.55,
+  },
+  workerBtnPrimaryText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  workerBtnOutlineText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
   },
 });

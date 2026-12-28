@@ -13,7 +13,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import {
+  BorderRadius,
+  Colors,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
   AnimatedProgressBar,
@@ -245,7 +252,7 @@ export default function WorkerDocumentsScreen() {
                 setRefreshing(true);
                 void loadData(true);
               }}
-              tintColor={Colors.accent}
+              tintColor={WorkerTheme.accent}
             />
           }
         >
@@ -287,7 +294,7 @@ export default function WorkerDocumentsScreen() {
               <AnimatedProgressBar
                 progress={docStats.uploaded / docStats.total}
                 height={8}
-                fillColor={docStats.allUploaded ? Colors.success : Colors.accent}
+                fillColor={WorkerTheme.accentBright}
                 trackColor="rgba(255,255,255,0.16)"
                 accessibilityLabel={`${docStats.uploaded} of ${docStats.total} documents uploaded`}
               />
@@ -405,7 +412,7 @@ export default function WorkerDocumentsScreen() {
                         Boolean(uploadingKey) && styles.disabled,
                       ]}
                     >
-                      <Ionicons name="images-outline" size={16} color={Colors.accent} />
+                      <Ionicons name="images-outline" size={16} color={WorkerTheme.accent} />
                       <Text style={styles.uploadBtnOutlineText}>
                         {isUploaded ? 'Replace File' : 'Upload Photo'}
                       </Text>
@@ -464,7 +471,7 @@ export default function WorkerDocumentsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   centerBox: {
     flex: 1,
@@ -491,9 +498,11 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   summaryCard: {
-    backgroundColor: Colors.heroDark,
-    borderRadius: BorderRadius.xl,
+    backgroundColor: WorkerTheme.headerBg,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: WorkerTheme.dockBorder,
     padding: Spacing.lg,
     gap: Spacing.md,
     ...Shadows.card,
@@ -562,10 +571,10 @@ const styles = StyleSheet.create({
     color: Colors.errorDark,
   },
   docCard: {
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.md,
@@ -579,20 +588,22 @@ const styles = StyleSheet.create({
   docIndexBadge: {
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   docIndexUploaded: {
-    backgroundColor: Colors.success,
+    backgroundColor: WorkerTheme.accent,
   },
   docIndexPending: {
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.leadLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.leadBorder,
   },
   docIndexText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.accent,
+    color: WorkerTheme.leadAccent,
     fontVariant: ['tabular-nums'],
   },
   docHeaderText: {
@@ -654,11 +665,11 @@ const styles = StyleSheet.create({
     gap: 6,
     minHeight: 44,
     paddingVertical: 10,
-    borderRadius: BorderRadius.lg,
+    borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
   },
   uploadBtnPrimary: {
-    backgroundColor: Colors.accent,
+    backgroundColor: WorkerTheme.accent,
   },
   uploadBtnPrimaryText: {
     fontSize: Typography.sizes.xs,
@@ -666,14 +677,14 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
   },
   uploadBtnOutline: {
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
     borderWidth: 1,
-    borderColor: Colors.accentBorder,
+    borderColor: WorkerTheme.accentBorder,
   },
   uploadBtnOutlineText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
   },
   pressed: {
     opacity: 0.85,

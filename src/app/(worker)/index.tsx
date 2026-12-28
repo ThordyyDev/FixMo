@@ -12,14 +12,19 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/contexts/AuthContext';
-import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import {
+  Colors,
+  Spacing,
+  BorderRadius,
+  Typography,
+  Shadows,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
   AnimatedProgressBar,
   AtmosphericHeader,
   Avatar,
-  Button,
-  Divider,
   EmptyState,
   NotificationCenterSheet,
   PulseBeacon,
@@ -270,13 +275,13 @@ export default function WorkerDashboardScreen() {
           <RefreshControl
             refreshing={loading}
             onRefresh={fetchStats}
-            tintColor={Colors.accent}
+            tintColor={WorkerTheme.accent}
           />
         }
       >
-        {/* V3 Atmospheric Hero Header with Floating Live Dispatch Bridge */}
+        {/* V3.5 Carbon-Slate Field Dispatch Hero with Floating Live Dispatch Console */}
         <AtmosphericHeader
-          tone={isAvailable ? 'emerald' : 'navy'}
+          tone="carbon"
           overlapSlot={
             <View style={styles.dispatchBridgeWrap}>
               <View
@@ -298,7 +303,7 @@ export default function WorkerDashboardScreen() {
                     </Text>
                     <Text style={styles.dispatchSubtitle} numberOfLines={1}>
                       {isAvailable
-                        ? 'Visible to residents searching nearby'
+                        ? 'Dispatch live • Visible in Barangay Tinago'
                         : 'Switch online to receive new leads'}
                     </Text>
                   </View>
@@ -404,7 +409,7 @@ export default function WorkerDashboardScreen() {
                 ]}
               >
                 {isVerified
-                  ? 'Verified Pro'
+                  ? 'Verified Worker'
                   : verificationStatus === 'rejected'
                   ? 'Action Needed'
                   : verificationStatus === 'suspended'
@@ -418,13 +423,13 @@ export default function WorkerDashboardScreen() {
               <Text style={styles.heroRatingText}>
                 {ratingSummary.averageRating !== null
                   ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
-                  : 'New Pro'}
+                  : 'New Worker'}
               </Text>
             </View>
           </View>
         </AtmosphericHeader>
 
-        {/* Icon-Backed Bento KPI Grid (3 Responsive Tiles) */}
+        {/* Precision Bento KPI Strip (3 Workbench Tiles with Top Accent Bars) */}
         <View style={styles.statsSection}>
           <StaggerReveal index={0} style={styles.kpiCell}>
             <ScalePressable
@@ -435,10 +440,11 @@ export default function WorkerDashboardScreen() {
               }
               contentStyle={styles.kpiCard}
             >
-              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.successLight }]}>
-                <Ionicons name="checkmark-done-outline" size={18} color={Colors.successDark} />
+              <View style={[styles.kpiTopAccent, { backgroundColor: WorkerTheme.accentBright }]} />
+              <View style={[styles.kpiIconBadge, { backgroundColor: WorkerTheme.accentLight }]}>
+                <Ionicons name="checkmark-done-outline" size={18} color={WorkerTheme.accent} />
               </View>
-              <Text style={styles.kpiValue} numberOfLines={1}>
+              <Text style={[styles.kpiValue, { color: WorkerTheme.accent }]} numberOfLines={1}>
                 {completedJobs.length}
               </Text>
               <Text style={styles.kpiLabel} numberOfLines={1}>
@@ -456,10 +462,11 @@ export default function WorkerDashboardScreen() {
               }
               contentStyle={styles.kpiCard}
             >
-              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.accentLight }]}>
-                <Ionicons name="construct-outline" size={18} color={Colors.accent} />
+              <View style={[styles.kpiTopAccent, { backgroundColor: WorkerTheme.dockBg }]} />
+              <View style={[styles.kpiIconBadge, { backgroundColor: WorkerTheme.canvas }]}>
+                <Ionicons name="construct-outline" size={18} color={WorkerTheme.dockBg} />
               </View>
-              <Text style={[styles.kpiValue, { color: Colors.accent }]} numberOfLines={1}>
+              <Text style={styles.kpiValue} numberOfLines={1}>
                 {activeAssigned.length}
               </Text>
               <Text style={styles.kpiLabel} numberOfLines={1}>
@@ -477,10 +484,11 @@ export default function WorkerDashboardScreen() {
               }
               contentStyle={styles.kpiCard}
             >
-              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.warningLight }]}>
-                <Ionicons name="flash-outline" size={18} color={Colors.warningDark} />
+              <View style={[styles.kpiTopAccent, { backgroundColor: WorkerTheme.leadAccent }]} />
+              <View style={[styles.kpiIconBadge, { backgroundColor: WorkerTheme.leadLight }]}>
+                <Ionicons name="flash-outline" size={18} color={WorkerTheme.leadAccent} />
               </View>
-              <Text style={[styles.kpiValue, { color: Colors.warningDark }]} numberOfLines={1}>
+              <Text style={[styles.kpiValue, { color: WorkerTheme.leadAccent }]} numberOfLines={1}>
                 {pendingLeads.length}
               </Text>
               <Text style={styles.kpiLabel} numberOfLines={1}>
@@ -500,8 +508,8 @@ export default function WorkerDashboardScreen() {
               contentStyle={styles.toolCard}
             >
               <View style={styles.toolTopRow}>
-                <View style={[styles.toolIconBadge, { backgroundColor: Colors.accentLight }]}>
-                  <Ionicons name="briefcase-outline" size={18} color={Colors.accent} />
+                <View style={[styles.toolIconBadge, { backgroundColor: WorkerTheme.dockBg }]}>
+                  <Ionicons name="briefcase-outline" size={17} color={WorkerTheme.dockActiveTint} />
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
               </View>
@@ -529,15 +537,17 @@ export default function WorkerDashboardScreen() {
                     styles.toolIconBadge,
                     {
                       backgroundColor: docProgress.allUploaded
-                        ? Colors.successLight
-                        : Colors.warningLight,
+                        ? WorkerTheme.accentLight
+                        : WorkerTheme.leadLight,
                     },
                   ]}
                 >
                   <Ionicons
                     name="shield-checkmark-outline"
                     size={18}
-                    color={docProgress.allUploaded ? Colors.successDark : Colors.warningDark}
+                    color={
+                      docProgress.allUploaded ? WorkerTheme.accent : WorkerTheme.leadAccent
+                    }
                   />
                 </View>
                 <Text style={styles.toolCountPill}>
@@ -550,7 +560,7 @@ export default function WorkerDashboardScreen() {
               <AnimatedProgressBar
                 progress={docProgress.uploaded / docProgress.total}
                 height={6}
-                fillColor={docProgress.allUploaded ? Colors.success : Colors.accent}
+                fillColor={WorkerTheme.accent}
                 style={styles.toolProgress}
                 accessibilityLabel={`Verification documents ${docProgress.uploaded} of ${docProgress.total}`}
               />
@@ -581,17 +591,20 @@ export default function WorkerDashboardScreen() {
                   ? 'All 4 clearances uploaded. Your application is waiting for Barangay Tinago Admin approval.'
                   : `Upload your 4 required clearances (${docProgress.uploaded}/4 uploaded: Police, NBI, Residency, Valid ID) so Barangay Tinago Admins can verify your account.`}
               </Text>
-              <Button
-                title={
-                  docProgress.allUploaded
-                    ? `View Documents (${docProgress.uploaded}/4)`
-                    : `Upload Documents (${docProgress.uploaded}/4)`
-                }
-                variant="primary"
-                size="sm"
+              <ScalePressable
+                pressedScale={MotionScalePress.pressedScale}
+                haptic="selection"
                 onPress={() => router.push('/(worker)/documents')}
                 style={styles.pendingBannerBtn}
-              />
+                contentStyle={styles.pendingBannerCta}
+              >
+                <Ionicons name="cloud-upload-outline" size={15} color={Colors.textInverse} />
+                <Text style={styles.pendingBannerCtaText}>
+                  {docProgress.allUploaded
+                    ? `View Documents (${docProgress.uploaded}/4)`
+                    : `Upload Documents (${docProgress.uploaded}/4)`}
+                </Text>
+              </ScalePressable>
             </View>
           </StaggerReveal>
         ) : null}
@@ -611,7 +624,7 @@ export default function WorkerDashboardScreen() {
               pendingLeads.length <= 1 ? (
                 <StatusBadge
                   label={`${pendingLeads.length} New`}
-                  status={pendingLeads.length > 0 ? 'accent' : 'neutral'}
+                  status={pendingLeads.length > 0 ? 'warning' : 'neutral'}
                   size="sm"
                 />
               ) : undefined
@@ -625,6 +638,7 @@ export default function WorkerDashboardScreen() {
                 const seekerName =
                   lead.seeker?.full_name || lead.seeker?.username || 'Barangay Resident';
                 const scheduleLabel = formatShortSchedule(lead.preferred_schedule);
+                const jobCode = `#REQ-${lead.id.slice(0, 8).toUpperCase()}`;
 
                 return (
                   <StaggerReveal key={lead.id} index={idx}>
@@ -640,30 +654,38 @@ export default function WorkerDashboardScreen() {
                       contentStyle={styles.leadCard}
                     >
                       <View
-                        style={[styles.leadAccentStripe, { backgroundColor: catAccent.stripe }]}
+                        style={[
+                          styles.leadAccentStripe,
+                          { backgroundColor: WorkerTheme.leadAccent },
+                        ]}
                       />
                       <View style={styles.leadBody}>
                         <View style={styles.leadTopRow}>
-                          <View
-                            style={[
-                              styles.categoryPill,
-                              {
-                                backgroundColor: catAccent.bg,
-                                borderColor: catAccent.border,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[styles.categoryPillText, { color: catAccent.text }]}
-                              numberOfLines={1}
+                          <View style={styles.leadTopLeft}>
+                            <View
+                              style={[
+                                styles.categoryPill,
+                                {
+                                  backgroundColor: catAccent.bg,
+                                  borderColor: catAccent.border,
+                                },
+                              ]}
                             >
-                              {lead.category?.name || 'Service Request'}
-                            </Text>
+                              <Text
+                                style={[styles.categoryPillText, { color: catAccent.text }]}
+                                numberOfLines={1}
+                              >
+                                {lead.category?.name || 'Service Request'}
+                              </Text>
+                            </View>
+                            <View style={styles.jobCodeBadge}>
+                              <Text style={styles.jobCodeText}>{jobCode}</Text>
+                            </View>
                           </View>
 
                           {lead.image_path ? (
                             <View style={styles.photoAttachBadge}>
-                              <Ionicons name="image-outline" size={12} color={Colors.accent} />
+                              <Ionicons name="image-outline" size={12} color={WorkerTheme.accent} />
                               <Text style={styles.photoAttachText}>Photo</Text>
                             </View>
                           ) : null}
@@ -706,11 +728,9 @@ export default function WorkerDashboardScreen() {
                           </View>
                         ) : null}
 
-                        <Divider spacing={Spacing.sm} />
-
-                        <View style={styles.leadCtaRow}>
-                          <Text style={styles.leadCtaText}>Review Lead Details</Text>
-                          <Ionicons name="chevron-forward" size={16} color={Colors.accent} />
+                        <View style={styles.leadDispatchCta}>
+                          <Text style={styles.leadDispatchCtaText}>Review Lead & Dispatch</Text>
+                          <Ionicons name="arrow-forward" size={15} color={Colors.textInverse} />
                         </View>
                       </View>
                     </ScalePressable>
@@ -763,60 +783,66 @@ export default function WorkerDashboardScreen() {
                       }
                       contentStyle={styles.activeJobCard}
                     >
-                      <View style={styles.activeJobTopRow}>
-                        <View style={styles.activeJobSeekerLeft}>
-                          <Avatar
-                            name={seekerName}
-                            source={
-                              job.seeker?.avatar_url
-                                ? { uri: job.seeker.avatar_url }
-                                : undefined
-                            }
-                            size="sm"
-                          />
-                          <View style={styles.activeJobTextWrap}>
-                            <Text style={styles.activeJobClient} numberOfLines={1}>
-                              {job.category?.name || 'Service'} • {seekerName}
-                            </Text>
-                            <Text style={styles.activeJobDesc} numberOfLines={1}>
-                              {job.description}
-                            </Text>
+                      <View
+                        style={[
+                          styles.leadAccentStripe,
+                          { backgroundColor: WorkerTheme.accentBright },
+                        ]}
+                      />
+                      <View style={styles.activeJobInner}>
+                        <View style={styles.activeJobTopRow}>
+                          <View style={styles.activeJobSeekerLeft}>
+                            <Avatar
+                              name={seekerName}
+                              source={
+                                job.seeker?.avatar_url
+                                  ? { uri: job.seeker.avatar_url }
+                                  : undefined
+                              }
+                              size="sm"
+                            />
+                            <View style={styles.activeJobTextWrap}>
+                              <Text style={styles.activeJobClient} numberOfLines={1}>
+                                {job.category?.name || 'Service'} • {seekerName}
+                              </Text>
+                              <Text style={styles.activeJobCode} numberOfLines={1}>
+                                #REQ-{job.id.slice(0, 8).toUpperCase()} • {job.description}
+                              </Text>
+                            </View>
+                          </View>
+
+                          <View style={styles.activeStatusWrap}>
+                            <PulseBeacon tone="success" size={7} active />
+                            <StatusBadge
+                              label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
+                              status="success"
+                              size="sm"
+                            />
                           </View>
                         </View>
 
-                        <View style={styles.activeStatusWrap}>
-                          <PulseBeacon tone="accent" size={7} active />
-                          <StatusBadge
-                            label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
-                            status="accent"
-                            size="sm"
+                        <View style={styles.activeJobProgressWrap}>
+                          <AnimatedProgressBar
+                            progress={progress}
+                            height={6}
+                            fillColor={WorkerTheme.accent}
+                            accessibilityLabel={`Job progress ${Math.round(progress * 100)}%`}
                           />
                         </View>
-                      </View>
 
-                      <View style={styles.activeJobProgressWrap}>
-                        <AnimatedProgressBar
-                          progress={progress}
-                          height={6}
-                          fillColor={
-                            job.status === 'in_service' ? Colors.success : Colors.accent
-                          }
-                          accessibilityLabel={`Job progress ${Math.round(progress * 100)}%`}
-                        />
-                      </View>
-
-                      <View style={styles.activeJobBottomRow}>
-                        <View style={styles.activeJobAddressWrap}>
-                          <Ionicons
-                            name="location-outline"
-                            size={13}
-                            color={Colors.textTertiary}
-                          />
-                          <Text style={styles.activeJobAddress} numberOfLines={1}>
-                            {job.service_address}, Tinago
-                          </Text>
+                        <View style={styles.activeJobBottomRow}>
+                          <View style={styles.activeJobAddressWrap}>
+                            <Ionicons
+                              name="location-outline"
+                              size={13}
+                              color={Colors.textTertiary}
+                            />
+                            <Text style={styles.activeJobAddress} numberOfLines={1}>
+                              {job.service_address}, Tinago
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={16} color={WorkerTheme.accent} />
                         </View>
-                        <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
                       </View>
                     </ScalePressable>
                   </StaggerReveal>
@@ -880,7 +906,7 @@ export default function WorkerDashboardScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   scrollContent: {
     gap: Spacing.lg,
@@ -947,7 +973,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: Colors.heroNavy,
+    borderColor: WorkerTheme.headerBg,
   },
   heroBellBadgeText: {
     fontSize: 9,
@@ -1015,8 +1041,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.sm + 4,
@@ -1024,10 +1050,10 @@ const styles = StyleSheet.create({
     ...Shadows.elevated,
   },
   dispatchCardOnline: {
-    borderColor: Colors.successBorder,
+    borderColor: WorkerTheme.accentBorder,
   },
   dispatchCardOffline: {
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.borderStrong,
   },
   dispatchLeft: {
     flex: 1,
@@ -1051,25 +1077,26 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   dispatchToggleBtn: {
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
+    borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: Spacing.xs + 4,
     flexShrink: 0,
   },
   dispatchToggleBtnOnline: {
-    backgroundColor: Colors.surfaceSecondary,
+    backgroundColor: WorkerTheme.canvas,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: WorkerTheme.borderStrong,
   },
   dispatchToggleBtnOffline: {
-    backgroundColor: Colors.accent,
+    backgroundColor: WorkerTheme.accent,
   },
   dispatchToggleText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
   },
   dispatchToggleTextOnline: {
-    color: Colors.textPrimary,
+    color: WorkerTheme.dockBg,
   },
   dispatchToggleTextOffline: {
     color: Colors.textInverse,
@@ -1089,21 +1116,31 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   kpiCard: {
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
-    paddingVertical: Spacing.md,
+    paddingTop: Spacing.md,
+    paddingBottom: Spacing.md,
     paddingHorizontal: Spacing.sm,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
+    overflow: 'hidden',
+    position: 'relative',
     ...Shadows.subtle,
     gap: 4,
   },
+  kpiTopAccent: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 3,
+  },
   kpiIconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+    width: 32,
+    height: 32,
+    borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
@@ -1111,7 +1148,7 @@ const styles = StyleSheet.create({
   kpiValue: {
     fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
+    color: WorkerTheme.dockBg,
     fontVariant: ['tabular-nums'],
   },
   kpiLabel: {
@@ -1129,12 +1166,12 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   toolCard: {
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     padding: Spacing.md,
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
     ...Shadows.subtle,
     gap: Spacing.xs,
   },
@@ -1147,7 +1184,7 @@ const styles = StyleSheet.create({
   toolIconBadge: {
     width: 34,
     height: 34,
-    borderRadius: 11,
+    borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1173,10 +1210,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
   },
   pendingBannerCard: {
-    backgroundColor: Colors.warningLight,
+    backgroundColor: WorkerTheme.leadLight,
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    borderRadius: BorderRadius.bento,
+    borderColor: WorkerTheme.leadBorder,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.xs + 2,
@@ -1189,7 +1226,7 @@ const styles = StyleSheet.create({
   pendingBannerTitle: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
-    color: Colors.warningDark,
+    color: WorkerTheme.leadAccent,
     flexShrink: 1,
   },
   pendingBannerBody: {
@@ -1201,16 +1238,32 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: Spacing.xs,
   },
+  pendingBannerCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: WorkerTheme.dockBg,
+    borderRadius: WorkerTheme.radiusPill,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 9,
+  },
+  pendingBannerCtaText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+    fontVariant: ['tabular-nums'],
+  },
   cardsStack: {
     gap: Spacing.md,
   },
   leadCard: {
     flexDirection: 'row',
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
     overflow: 'hidden',
     ...Shadows.card,
   },
@@ -1229,10 +1282,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
+  leadTopLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    minWidth: 0,
+  },
   categoryPill: {
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
     borderWidth: 1,
     flexShrink: 1,
   },
@@ -1240,19 +1300,36 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
   },
+  jobCodeBadge: {
+    backgroundColor: WorkerTheme.canvas,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    flexShrink: 0,
+  },
+  jobCodeText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.dockBg,
+    fontVariant: ['tabular-nums'],
+  },
   photoAttachBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 3,
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
   },
   photoAttachText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
   },
   leadDescription: {
     fontSize: Typography.sizes.md,
@@ -1291,25 +1368,38 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.medium,
     flexShrink: 1,
   },
-  leadCtaRow: {
+  leadDispatchCta: {
+    marginTop: Spacing.xs,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: WorkerTheme.accent,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.md,
   },
-  leadCtaText: {
+  leadDispatchCtaText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.accent,
+    color: Colors.textInverse,
   },
   activeJobCard: {
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    flexDirection: 'row',
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
+    overflow: 'hidden',
+    ...Shadows.subtle,
+  },
+  activeJobInner: {
+    flex: 1,
+    minWidth: 0,
     padding: Spacing.md,
     gap: Spacing.sm,
-    ...Shadows.subtle,
   },
   activeJobTopRow: {
     flexDirection: 'row',
@@ -1333,10 +1423,11 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  activeJobDesc: {
+  activeJobCode: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 1,
+    fontVariant: ['tabular-nums'],
   },
   activeStatusWrap: {
     flexDirection: 'row',

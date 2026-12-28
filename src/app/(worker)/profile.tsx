@@ -15,7 +15,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import {
+  Colors,
+  Spacing,
+  BorderRadius,
+  Typography,
+  Shadows,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
   AtmosphericHeader,
@@ -318,6 +325,34 @@ export default function WorkerProfileScreen() {
     }
   };
 
+  // Remove Profile Avatar
+  const handleRemoveAvatar = async () => {
+    if (!user?.id || uploadingAvatar) return;
+    hapticLight();
+    setAvatarError(null);
+    setShowAvatarSheet(false);
+    setUploadingAvatar(true);
+
+    try {
+      const { error } = await updateProfile(user.id, { avatar_url: null });
+      if (error) {
+        setAvatarError(error.message);
+        setShowAvatarSheet(true);
+        return;
+      }
+
+      await refreshProfile();
+      hapticSuccess();
+      setToastMessage('Profile photo removed.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to remove profile photo.';
+      setAvatarError(msg);
+      setShowAvatarSheet(true);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
   // Open Personal Account Details Sheet
   const handleOpenAccountSheet = () => {
     hapticSelection();
@@ -570,15 +605,15 @@ export default function WorkerProfileScreen() {
         contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* V3 Atmospheric Profile Hero + 3-Tile Technician Bento Metrics Overlap */}
+        {/* V3.5 Carbon-Slate Profile Hero + 3-Tile Technician Workbench Metrics Overlap */}
         <AtmosphericHeader
-          tone="navy"
+          tone="carbon"
           overlapSlot={
             <View style={styles.bentoMetricsRow}>
               <StaggerReveal index={0} style={styles.metricCell}>
                 <View style={styles.metricTile}>
-                  <View style={[styles.metricIconDot, { backgroundColor: Colors.warningLight }]}>
-                    <Ionicons name="star" size={14} color={Colors.warningDark} />
+                  <View style={[styles.metricIconDot, { backgroundColor: WorkerTheme.leadLight }]}>
+                    <Ionicons name="star" size={14} color={WorkerTheme.leadAccent} />
                   </View>
                   <Text style={styles.metricValue} numberOfLines={1}>
                     {ratingSummary.averageRating !== null
@@ -593,8 +628,8 @@ export default function WorkerProfileScreen() {
 
               <StaggerReveal index={1} style={styles.metricCell}>
                 <View style={styles.metricTile}>
-                  <View style={[styles.metricIconDot, { backgroundColor: Colors.successLight }]}>
-                    <Ionicons name="checkmark-done" size={14} color={Colors.successDark} />
+                  <View style={[styles.metricIconDot, { backgroundColor: WorkerTheme.accentLight }]}>
+                    <Ionicons name="checkmark-done" size={14} color={WorkerTheme.accent} />
                   </View>
                   <Text style={styles.metricValue} numberOfLines={1}>
                     {completedJobsCount}
@@ -617,15 +652,15 @@ export default function WorkerProfileScreen() {
                       styles.metricIconDot,
                       {
                         backgroundColor: docStats.allUploaded
-                          ? Colors.successLight
-                          : Colors.accentLight,
+                          ? WorkerTheme.accentLight
+                          : WorkerTheme.leadLight,
                       },
                     ]}
                   >
                     <Ionicons
                       name="shield-checkmark-outline"
                       size={14}
-                      color={docStats.allUploaded ? Colors.successDark : Colors.accent}
+                      color={docStats.allUploaded ? WorkerTheme.accent : WorkerTheme.leadAccent}
                     />
                   </View>
                   <Text style={styles.metricValue} numberOfLines={1}>
@@ -718,7 +753,7 @@ export default function WorkerProfileScreen() {
                       <Ionicons
                         name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
                         size={13}
-                        color={Colors.accent}
+                        color={WorkerTheme.accent}
                       />
                       <Text style={styles.skillSummaryPillText}>
                         {ws.category?.name || 'Service'}
@@ -940,8 +975,8 @@ export default function WorkerProfileScreen() {
               onPress={() => void handlePickAvatar('camera')}
               contentStyle={styles.avatarOptionBtn}
             >
-              <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.accentLight }]}>
-                <Ionicons name="camera-outline" size={20} color={Colors.accent} />
+              <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.dockBg }]}>
+                <Ionicons name="camera-outline" size={20} color={WorkerTheme.dockActiveTint} />
               </View>
               <View style={styles.flexOne}>
                 <Text style={styles.avatarOptionTitle}>Take Photo</Text>
@@ -956,8 +991,8 @@ export default function WorkerProfileScreen() {
             onPress={() => void handlePickAvatar('gallery')}
             contentStyle={styles.avatarOptionBtn}
           >
-            <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.successLight }]}>
-              <Ionicons name="images-outline" size={20} color={Colors.successDark} />
+            <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.accentLight }]}>
+              <Ionicons name="images-outline" size={20} color={WorkerTheme.accent} />
             </View>
             <View style={styles.flexOne}>
               <Text style={styles.avatarOptionTitle}>Choose from Gallery</Text>
@@ -965,6 +1000,25 @@ export default function WorkerProfileScreen() {
             </View>
             <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
           </ScalePressable>
+
+          {profile?.avatar_url ? (
+            <ScalePressable
+              haptic="light"
+              onPress={() => void handleRemoveAvatar()}
+              contentStyle={[styles.avatarOptionBtn, styles.avatarOptionRemoveBtn]}
+            >
+              <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.errorLight }]}>
+                <Ionicons name="trash-outline" size={20} color={Colors.error} />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={[styles.avatarOptionTitle, { color: Colors.errorDark }]}>
+                  Remove Photo
+                </Text>
+                <Text style={styles.avatarOptionSub}>Revert to your initials badge</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.error} />
+            </ScalePressable>
+          ) : null}
         </View>
       </FormBottomSheet>
 
@@ -1739,7 +1793,7 @@ const styles = StyleSheet.create({
   },
   screen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   scrollContent: {
     gap: Spacing.lg,
@@ -1759,9 +1813,9 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: Colors.accent,
+    backgroundColor: WorkerTheme.accent,
     borderWidth: 2,
-    borderColor: Colors.heroNavy,
+    borderColor: WorkerTheme.headerBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1799,21 +1853,21 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   metricTile: {
-    backgroundColor: Colors.bentoBase,
-    borderRadius: BorderRadius.bento,
+    backgroundColor: WorkerTheme.surface,
+    borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
     paddingVertical: Spacing.sm + 4,
     paddingHorizontal: Spacing.xs + 2,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
+    borderColor: WorkerTheme.border,
     ...Shadows.elevated,
     gap: 3,
   },
   metricIconDot: {
     width: 28,
     height: 28,
-    borderRadius: 10,
+    borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
@@ -1834,6 +1888,8 @@ const styles = StyleSheet.create({
   },
   skillsCard: {
     marginBottom: Spacing.lg,
+    borderRadius: WorkerTheme.radiusCard,
+    borderColor: WorkerTheme.border,
   },
   skillsHeaderRow: {
     flexDirection: 'row',
@@ -1851,7 +1907,7 @@ const styles = StyleSheet.create({
   skillsManageLink: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
   },
   skillsSummaryRow: {
     flexDirection: 'row',
@@ -1862,12 +1918,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.bentoTinted,
+    backgroundColor: WorkerTheme.accentLight,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 5,
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
     borderWidth: 1,
-    borderColor: Colors.bentoBorderActive,
+    borderColor: WorkerTheme.accentBorder,
   },
   skillSummaryPillText: {
     fontSize: Typography.sizes.xxs,
@@ -1886,6 +1942,8 @@ const styles = StyleSheet.create({
   groupedSection: {
     marginBottom: Spacing.lg,
     overflow: 'hidden',
+    borderRadius: WorkerTheme.radiusCard,
+    borderColor: WorkerTheme.border,
   },
   avatarSheetActions: {
     gap: Spacing.sm,
@@ -1894,12 +1952,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    backgroundColor: Colors.bentoSubtle,
+    backgroundColor: WorkerTheme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
-    borderRadius: BorderRadius.lg,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
     padding: Spacing.md,
+  },
+  avatarOptionRemoveBtn: {
+    borderColor: Colors.errorBorder,
+    backgroundColor: Colors.errorLight,
   },
   avatarOptionIcon: {
     width: 40,
@@ -2274,7 +2336,7 @@ const styles = StyleSheet.create({
   },
   modalScreen: {
     flex: 1,
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
   },
   modalScrollContent: {
     padding: Spacing.lg,
