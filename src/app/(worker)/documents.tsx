@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Image,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -15,12 +14,16 @@ import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AnimatedProgressBar,
   Button,
   ErrorMessage,
   Header,
   ImageLightboxModal,
   LoadingIndicator,
+  ScalePressable,
+  StaggerReveal,
   StatusBadge,
   ToastBanner,
 } from '@/components';
@@ -247,49 +250,49 @@ export default function WorkerDocumentsScreen() {
           }
         >
           {/* Progress Summary Card */}
-          <View style={styles.summaryCard}>
-            <View style={styles.summaryTopRow}>
-              <View style={styles.summaryTextWrap}>
-                <Text style={styles.summaryTitle}>
-                  {docStats.uploaded} of {docStats.total} Documents Uploaded
-                </Text>
-                <Text style={styles.summarySubtitle}>
-                  All 4 clearances are stored privately and visible only to you and Barangay Tinago
-                  Admins.
-                </Text>
+          <StaggerReveal index={0}>
+            <View style={styles.summaryCard}>
+              <View style={styles.summaryTopRow}>
+                <View style={styles.summaryTextWrap}>
+                  <Text style={styles.summaryTitle}>
+                    {docStats.uploaded} of {docStats.total} Documents Uploaded
+                  </Text>
+                  <Text style={styles.summarySubtitle}>
+                    All 4 clearances are stored privately and visible only to you and Barangay Tinago
+                    Admins.
+                  </Text>
+                </View>
+                <StatusBadge
+                  label={
+                    status === 'verified'
+                      ? 'Verified'
+                      : status === 'rejected'
+                      ? 'Rejected'
+                      : status === 'suspended'
+                      ? 'Suspended'
+                      : 'Pending'
+                  }
+                  status={
+                    status === 'verified'
+                      ? 'success'
+                      : status === 'rejected' || status === 'suspended'
+                      ? 'error'
+                      : 'warning'
+                  }
+                  size="sm"
+                  showDot
+                />
               </View>
-              <StatusBadge
-                label={
-                  status === 'verified'
-                    ? 'Verified'
-                    : status === 'rejected'
-                    ? 'Rejected'
-                    : status === 'suspended'
-                    ? 'Suspended'
-                    : 'Pending'
-                }
-                status={
-                  status === 'verified'
-                    ? 'success'
-                    : status === 'rejected' || status === 'suspended'
-                    ? 'error'
-                    : 'warning'
-                }
-                size="sm"
-                showDot
-              />
-            </View>
 
-            <View style={styles.progressTrack}>
-              <View
-                style={[
-                  styles.progressFill,
-                  { width: `${(docStats.uploaded / docStats.total) * 100}%` },
-                  docStats.allUploaded && styles.progressFillComplete,
-                ]}
+              <AnimatedProgressBar
+                progress={docStats.uploaded / docStats.total}
+                height={8}
+                fillColor={docStats.allUploaded ? Colors.success : Colors.accent}
+                trackColor="rgba(255,255,255,0.16)"
+                accessibilityLabel={`${docStats.uploaded} of ${docStats.total} documents uploaded`}
               />
             </View>
-          </View>
+          </StaggerReveal>
 
           {/* Rejection Reason Banner */}
           {workerProfile.rejection_reason ? (
@@ -316,92 +319,100 @@ export default function WorkerDocumentsScreen() {
             const isUploading = uploadingKey === doc.key;
 
             return (
-              <View key={doc.key} style={styles.docCard}>
-                <View style={styles.docHeader}>
-                  <View
-                    style={[
-                      styles.docIndexBadge,
-                      isUploaded ? styles.docIndexUploaded : styles.docIndexPending,
-                    ]}
-                  >
-                    {isUploaded ? (
-                      <Ionicons name="checkmark" size={16} color={Colors.textInverse} />
-                    ) : (
-                      <Text style={styles.docIndexText}>{idx + 1}</Text>
-                    )}
-                  </View>
-                  <View style={styles.docHeaderText}>
-                    <Text style={styles.docTitle}>{doc.title}</Text>
-                    <Text style={styles.docSubtitle}>{doc.subtitle}</Text>
-                  </View>
-                  <StatusBadge
-                    label={isUploaded ? 'Uploaded' : 'Required'}
-                    status={isUploaded ? 'success' : 'neutral'}
-                    size="sm"
-                  />
-                </View>
-
-                {previewUrl ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`Preview ${doc.title}`}
-                    onPress={() => setPreviewDoc({ title: doc.title, url: previewUrl })}
-                    style={({ pressed }) => [styles.previewWrap, pressed && styles.pressed]}
-                  >
-                    <Image
-                      source={{ uri: previewUrl }}
-                      style={styles.previewImage}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.previewBadge}>
-                      <Ionicons name="expand-outline" size={13} color={Colors.textInverse} />
-                      <Text style={styles.previewBadgeText}>Tap to inspect</Text>
+              <StaggerReveal key={doc.key} index={idx + 1}>
+                <View style={styles.docCard}>
+                  <View style={styles.docHeader}>
+                    <View
+                      style={[
+                        styles.docIndexBadge,
+                        isUploaded ? styles.docIndexUploaded : styles.docIndexPending,
+                      ]}
+                    >
+                      {isUploaded ? (
+                        <Ionicons name="checkmark" size={16} color={Colors.textInverse} />
+                      ) : (
+                        <Text style={styles.docIndexText}>{idx + 1}</Text>
+                      )}
                     </View>
-                  </Pressable>
-                ) : null}
+                    <View style={styles.docHeaderText}>
+                      <Text style={styles.docTitle}>{doc.title}</Text>
+                      <Text style={styles.docSubtitle}>{doc.subtitle}</Text>
+                    </View>
+                    <StatusBadge
+                      label={isUploaded ? 'Uploaded' : 'Required'}
+                      status={isUploaded ? 'success' : 'neutral'}
+                      size="sm"
+                    />
+                  </View>
 
-                <View style={styles.docActionsRow}>
-                  {Platform.OS !== 'web' ? (
-                    <Pressable
+                  {previewUrl ? (
+                    <ScalePressable
+                      pressedScale={MotionScalePress.cardPressedScale}
+                      haptic="selection"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview ${doc.title}`}
+                      onPress={() => setPreviewDoc({ title: doc.title, url: previewUrl })}
+                      contentStyle={styles.previewWrap}
+                    >
+                      <Image
+                        source={{ uri: previewUrl }}
+                        style={styles.previewImage}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.previewBadge}>
+                        <Ionicons name="expand-outline" size={13} color={Colors.textInverse} />
+                        <Text style={styles.previewBadgeText}>Tap to inspect</Text>
+                      </View>
+                    </ScalePressable>
+                  ) : null}
+
+                  <View style={styles.docActionsRow}>
+                    {Platform.OS !== 'web' ? (
+                      <ScalePressable
+                        pressedScale={MotionScalePress.pressedScale}
+                        haptic="light"
+                        accessibilityRole="button"
+                        disabled={Boolean(uploadingKey)}
+                        onPress={() => void handlePickAndUpload(doc.key, 'camera')}
+                        style={styles.uploadBtnFlex}
+                        contentStyle={[
+                          styles.uploadBtn,
+                          styles.uploadBtnPrimary,
+                          Boolean(uploadingKey) && styles.disabled,
+                        ]}
+                      >
+                        {isUploading ? (
+                          <ActivityIndicator size="small" color={Colors.textInverse} />
+                        ) : (
+                          <Ionicons name="camera-outline" size={16} color={Colors.textInverse} />
+                        )}
+                        <Text style={styles.uploadBtnPrimaryText}>
+                          {isUploading ? 'Uploading...' : isUploaded ? 'Retake Photo' : 'Take Photo'}
+                        </Text>
+                      </ScalePressable>
+                    ) : null}
+
+                    <ScalePressable
+                      pressedScale={MotionScalePress.pressedScale}
+                      haptic="light"
                       accessibilityRole="button"
                       disabled={Boolean(uploadingKey)}
-                      onPress={() => void handlePickAndUpload(doc.key, 'camera')}
-                      style={({ pressed }) => [
+                      onPress={() => void handlePickAndUpload(doc.key, 'gallery')}
+                      style={styles.uploadBtnFlex}
+                      contentStyle={[
                         styles.uploadBtn,
-                        styles.uploadBtnPrimary,
-                        pressed && styles.pressed,
+                        styles.uploadBtnOutline,
                         Boolean(uploadingKey) && styles.disabled,
                       ]}
                     >
-                      {isUploading ? (
-                        <ActivityIndicator size="small" color={Colors.textInverse} />
-                      ) : (
-                        <Ionicons name="camera-outline" size={16} color={Colors.textInverse} />
-                      )}
-                      <Text style={styles.uploadBtnPrimaryText}>
-                        {isUploading ? 'Uploading...' : isUploaded ? 'Retake Photo' : 'Take Photo'}
+                      <Ionicons name="images-outline" size={16} color={Colors.accent} />
+                      <Text style={styles.uploadBtnOutlineText}>
+                        {isUploaded ? 'Replace File' : 'Upload Photo'}
                       </Text>
-                    </Pressable>
-                  ) : null}
-
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={Boolean(uploadingKey)}
-                    onPress={() => void handlePickAndUpload(doc.key, 'gallery')}
-                    style={({ pressed }) => [
-                      styles.uploadBtn,
-                      styles.uploadBtnOutline,
-                      pressed && styles.pressed,
-                      Boolean(uploadingKey) && styles.disabled,
-                    ]}
-                  >
-                    <Ionicons name="images-outline" size={16} color={Colors.accent} />
-                    <Text style={styles.uploadBtnOutlineText}>
-                      {isUploaded ? 'Replace File' : 'Upload Photo'}
-                    </Text>
-                  </Pressable>
+                    </ScalePressable>
+                  </View>
                 </View>
-              </View>
+              </StaggerReveal>
             );
           })}
 
@@ -632,8 +643,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: Spacing.sm,
   },
-  uploadBtn: {
+  uploadBtnFlex: {
     flex: 1,
+    minWidth: 0,
+  },
+  uploadBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

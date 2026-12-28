@@ -9,8 +9,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
   Avatar,
   BadgeStatus,
@@ -20,7 +21,10 @@ import {
   EmptyState,
   ErrorMessage,
   LoadingIndicator,
+  PulseBeacon,
+  ScalePressable,
   SegmentedControl,
+  StaggerReveal,
   StatusBadge,
   ToastBanner,
 } from '@/components';
@@ -37,9 +41,6 @@ import { ServiceRequest, ServiceRequestStatus } from '@/types';
 
 type TabType = 'leads' | 'assigned' | 'completed';
 
-/**
- * Maps database service request status to StatusBadge visual variant.
- */
 const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   switch (status) {
     case 'completed':
@@ -60,9 +61,17 @@ const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   }
 };
 
-/**
- * Formats ISO date string into human-readable label.
- */
+const getCategoryStripeColor = (categoryName?: string | null): string => {
+  const lower = (categoryName || '').toLowerCase();
+  if (lower.includes('plumb')) return Colors.categoryPlumbingText;
+  if (lower.includes('electr')) return Colors.categoryElectricalText;
+  if (lower.includes('carpent') || lower.includes('wood')) return Colors.categoryCarpentryText;
+  if (lower.includes('applianc') || lower.includes('aircon') || lower.includes('ac')) {
+    return Colors.categoryApplianceText;
+  }
+  return Colors.categoryGeneralText;
+};
+
 const formatRequestDate = (isoString?: string | null): string => {
   if (!isoString) return '';
   try {
@@ -82,10 +91,14 @@ const formatRequestDate = (isoString?: string | null): string => {
 
 export default function WorkerRequestsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const { user } = useAuth();
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
 
-  const [activeTab, setActiveTab] = useState<TabType>('leads');
+  const initialTab: TabType =
+    params.tab === 'assigned' || params.tab === 'completed' ? params.tab : 'leads';
+
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -142,11 +155,14 @@ export default function WorkerRequestsScreen() {
   useFocusEffect(
     useCallback(() => {
       isMountedRef.current = true;
-      fetchRequests();
+      if (params.tab === 'leads' || params.tab === 'assigned' || params.tab === 'completed') {
+        setActiveTab(params.tab);
+      }
+      void fetchRequests();
       return () => {
         isMountedRef.current = false;
       };
-    }, [fetchRequests])
+    }, [fetchRequests, params.tab])
   );
 
   const handleSelectTab = (tab: TabType) => {
@@ -156,7 +172,7 @@ export default function WorkerRequestsScreen() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    fetchRequests(true);
+    void fetchRequests(true);
   }, [fetchRequests]);
 
   // Tab categorization
@@ -295,7 +311,7 @@ export default function WorkerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 16 }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -316,131 +332,158 @@ export default function WorkerRequestsScreen() {
           ) : null}
 
           {displayedRequests.length > 0 ? (
-            displayedRequests.map((job) => {
+            displayedRequests.map((job, idx) => {
               const clientName =
                 job.seeker?.full_name || job.seeker?.username || 'Resident';
               const categoryName = job.category?.name || 'General Service';
               const formattedDate = formatRequestDate(job.created_at);
               const formattedSchedule = formatRequestDate(job.preferred_schedule);
               const nextStep = getPrimaryNextWorkerTransition(job.status);
+              const isLiveAssigned =
+                job.status === 'accepted' ||
+                job.status === 'on_the_way' ||
+                job.status === 'arrived' ||
+                job.status === 'in_service';
+              const stripeColor = getCategoryStripeColor(categoryName);
 
               return (
-                <View key={job.id} style={styles.card}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="View job order details"
-                    onPress={() => handleViewDetails(job)}
-                    style={({ pressed }) => [pressed && styles.cardPressablePressed]}
-                  >
-                    <View style={styles.cardHeader}>
-                      <StatusBadge label={categoryName} status="neutral" size="sm" />
-                      <StatusBadge
-                        label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
-                        status={getBadgeVariant(job.status)}
-                        size="sm"
-                        showDot
-                      />
-                    </View>
+                <StaggerReveal key={job.id} index={idx}>
+                  <View style={styles.cardOuter}>
+                    <View style={[styles.cardStripe, { backgroundColor: stripeColor }]} />
+                    <View style={styles.cardBody}>
+                      <ScalePressable
+                        pressedScale={MotionScalePress.cardPressedScale}
+                        haptic="selection"
+                        accessibilityRole="button"
+                        accessibilityLabel="View job order details"
+                        onPress={() => handleViewDetails(job)}
+                      >
+                        <View style={styles.cardHeader}>
+                          <StatusBadge label={categoryName} status="neutral" size="sm" />
+                          <View style={styles.statusPillGroup}>
+                            {isLiveAssigned ? <PulseBeacon tone="accent" size={7} active /> : null}
+                            <StatusBadge
+                              label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
+                              status={getBadgeVariant(job.status)}
+                              size="sm"
+                              showDot={!isLiveAssigned}
+                            />
+                          </View>
+                        </View>
 
-                    <Text style={styles.issueText} numberOfLines={2}>
-                      {job.description}
-                    </Text>
+                        <Text style={styles.issueText} numberOfLines={2}>
+                          {job.description}
+                        </Text>
 
-                    {job.image_path || formattedSchedule ? (
-                      <View style={styles.metaPillsRow}>
-                        {job.image_path ? (
-                          <View style={styles.photoIndicatorRow}>
-                            <Ionicons name="image-outline" size={13} color={Colors.accent} />
-                            <Text style={styles.photoIndicatorText}>Photo Attached</Text>
+                        {job.image_path || formattedSchedule ? (
+                          <View style={styles.metaPillsRow}>
+                            {job.image_path ? (
+                              <View style={styles.photoIndicatorRow}>
+                                <Ionicons name="image-outline" size={13} color={Colors.accent} />
+                                <Text style={styles.photoIndicatorText}>Photo Attached</Text>
+                              </View>
+                            ) : null}
+                            {formattedSchedule ? (
+                              <View style={styles.schedulePill}>
+                                <Ionicons
+                                  name="calendar-outline"
+                                  size={12}
+                                  color={Colors.textSecondary}
+                                />
+                                <Text style={styles.scheduleText} numberOfLines={1}>
+                                  {formattedSchedule}
+                                </Text>
+                              </View>
+                            ) : null}
                           </View>
                         ) : null}
-                        {formattedSchedule ? (
-                          <View style={styles.schedulePill}>
-                            <Ionicons name="calendar-outline" size={12} color={Colors.textSecondary} />
-                            <Text style={styles.scheduleText} numberOfLines={1}>
-                              {formattedSchedule}
+
+                        <Divider spacing={Spacing.sm} />
+
+                        <View style={styles.clientRow}>
+                          <Avatar
+                            name={clientName}
+                            source={
+                              job.seeker?.avatar_url
+                                ? { uri: job.seeker.avatar_url }
+                                : undefined
+                            }
+                            size="sm"
+                          />
+                          <View style={styles.clientInfo}>
+                            <Text style={styles.clientName} numberOfLines={1}>
+                              {clientName}
+                            </Text>
+                            <Text style={styles.clientMeta} numberOfLines={1}>
+                              {job.service_address}, Tinago • {formattedDate}
                             </Text>
                           </View>
-                        ) : null}
-                      </View>
-                    ) : null}
-
-                    <Divider spacing={Spacing.sm} />
-
-                    <View style={styles.clientRow}>
-                      <Avatar name={clientName} size="sm" />
-                      <View style={styles.clientInfo}>
-                        <Text style={styles.clientName} numberOfLines={1}>
-                          {clientName}
-                        </Text>
-                        <Text style={styles.clientMeta} numberOfLines={1}>
-                          {job.service_address}, Tinago • {formattedDate}
-                        </Text>
-                      </View>
-                      <Ionicons
-                        name="chevron-forward"
-                        size={16}
-                        color={Colors.textTertiary}
-                      />
-                    </View>
-                  </Pressable>
-
-                  <Divider spacing={Spacing.sm} />
-
-                  <View style={styles.actionsRow}>
-                    {activeTab === 'leads' ? (
-                      <>
-                        <Button
-                          title="Decline"
-                          variant="outline"
-                          size="sm"
-                          disabled={updatingId === job.id}
-                          onPress={() => handleDeclineJob(job)}
-                          style={styles.actionBtn}
-                        />
-                        <Button
-                          title="Accept Job"
-                          variant="primary"
-                          size="sm"
-                          loading={updatingId === job.id}
-                          disabled={updatingId === job.id}
-                          onPress={() => handleAcceptJob(job)}
-                          style={styles.actionBtn}
-                        />
-                      </>
-                    ) : activeTab === 'assigned' ? (
-                      <>
-                        <Button
-                          title="View Details"
-                          variant="outline"
-                          size="sm"
-                          disabled={updatingId === job.id}
-                          onPress={() => handleViewDetails(job)}
-                          style={styles.actionBtn}
-                        />
-                        {nextStep ? (
-                          <Button
-                            title={nextStep.buttonLabel}
-                            variant="primary"
-                            size="sm"
-                            loading={updatingId === job.id}
-                            disabled={updatingId === job.id}
-                            onPress={() => handlePrimaryNextStep(job)}
-                            style={styles.actionBtn}
+                          <Ionicons
+                            name="chevron-forward"
+                            size={16}
+                            color={Colors.textTertiary}
                           />
-                        ) : null}
-                      </>
-                    ) : (
-                      <Button
-                        title="View Details"
-                        variant="secondary"
-                        size="sm"
-                        onPress={() => handleViewDetails(job)}
-                        style={styles.fullAction}
-                      />
-                    )}
+                        </View>
+                      </ScalePressable>
+
+                      <Divider spacing={Spacing.sm} />
+
+                      <View style={styles.actionsRow}>
+                        {activeTab === 'leads' ? (
+                          <>
+                            <Button
+                              title="Decline"
+                              variant="outline"
+                              size="sm"
+                              disabled={updatingId === job.id}
+                              onPress={() => handleDeclineJob(job)}
+                              style={styles.actionBtn}
+                            />
+                            <Button
+                              title="Accept Job"
+                              variant="primary"
+                              size="sm"
+                              loading={updatingId === job.id}
+                              disabled={updatingId === job.id}
+                              onPress={() => handleAcceptJob(job)}
+                              style={styles.actionBtn}
+                            />
+                          </>
+                        ) : activeTab === 'assigned' ? (
+                          <>
+                            <Button
+                              title="View Details"
+                              variant="outline"
+                              size="sm"
+                              disabled={updatingId === job.id}
+                              onPress={() => handleViewDetails(job)}
+                              style={styles.actionBtn}
+                            />
+                            {nextStep ? (
+                              <Button
+                                title={nextStep.buttonLabel}
+                                variant="primary"
+                                size="sm"
+                                loading={updatingId === job.id}
+                                disabled={updatingId === job.id}
+                                onPress={() => handlePrimaryNextStep(job)}
+                                style={styles.actionBtn}
+                              />
+                            ) : null}
+                          </>
+                        ) : (
+                          <Button
+                            title="View Details"
+                            variant="secondary"
+                            size="sm"
+                            onPress={() => handleViewDetails(job)}
+                            style={styles.fullAction}
+                          />
+                        )}
+                      </View>
+                    </View>
                   </View>
-                </View>
+                </StaggerReveal>
               );
             })
           ) : (
@@ -482,7 +525,11 @@ export default function WorkerRequestsScreen() {
         }}
         title={confirmModal?.title || 'Confirm Action'}
         subtitle={confirmModal?.body}
-        iconName={confirmModal?.variant === 'danger' ? 'close-circle-outline' : 'checkmark-circle-outline'}
+        iconName={
+          confirmModal?.variant === 'danger'
+            ? 'close-circle-outline'
+            : 'checkmark-circle-outline'
+        }
         iconTone={confirmModal?.variant === 'danger' ? 'error' : 'accent'}
         cancelLabel="Cancel"
         confirmLabel={confirmModal?.confirmLabel || 'Confirm'}
@@ -562,17 +609,23 @@ const styles = StyleSheet.create({
   emptyWrapper: {
     paddingTop: Spacing.xl,
   },
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
+  cardOuter: {
+    flexDirection: 'row',
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
-    padding: Spacing.lg,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
+    overflow: 'hidden',
     ...Shadows.subtle,
   },
-  cardPressablePressed: {
-    opacity: 0.85,
+  cardStripe: {
+    width: 4,
+  },
+  cardBody: {
+    flex: 1,
+    minWidth: 0,
+    padding: Spacing.lg,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -580,6 +633,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm,
     marginBottom: Spacing.sm,
+  },
+  statusPillGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
   },
   issueText: {
     fontSize: Typography.sizes.md,
@@ -612,11 +671,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexShrink: 1,
   },
   scheduleText: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     fontWeight: Typography.weights.medium,
+    flexShrink: 1,
   },
   clientRow: {
     flexDirection: 'row',
@@ -625,6 +686,7 @@ const styles = StyleSheet.create({
   },
   clientInfo: {
     flex: 1,
+    minWidth: 0,
   },
   clientName: {
     fontSize: Typography.sizes.sm,

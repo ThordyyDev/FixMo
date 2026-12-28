@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,13 +11,17 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
   Avatar,
   Divider,
   EmptyState,
   ErrorMessage,
+  PulseBeacon,
+  ScalePressable,
   SegmentedControl,
   SkeletonCard,
+  StaggerReveal,
   StatusBadge,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
@@ -115,7 +118,7 @@ export default function WorkerMessagesScreen() {
           <Text style={styles.screenTitle}>Messages</Text>
           {totalUnread > 0 ? (
             <View style={styles.headerUnreadPill}>
-              <View style={styles.headerUnreadDot} />
+              <PulseBeacon tone="error" size={7} active />
               <Text style={styles.headerUnreadText}>{totalUnread} Unread</Text>
             </View>
           ) : null}
@@ -173,8 +176,10 @@ export default function WorkerMessagesScreen() {
         ) : (
           <View style={styles.listSurface}>
             {visibleChats.map((chat, idx) => (
-              <View key={chat.requestId}>
-                <Pressable
+              <StaggerReveal key={chat.requestId} index={idx}>
+                <ScalePressable
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  haptic="selection"
                   accessibilityRole="button"
                   onPress={() =>
                     router.push({
@@ -182,13 +187,21 @@ export default function WorkerMessagesScreen() {
                       params: { requestId: chat.requestId },
                     })
                   }
-                  style={({ pressed }) => [
+                  contentStyle={[
                     styles.chatRow,
                     chat.unreadCount > 0 && styles.chatRowUnread,
-                    pressed && styles.chatRowPressed,
                   ]}
                 >
-                  <Avatar name={chat.counterpartName} size="md" style={styles.avatarSpacing} />
+                  <Avatar
+                    name={chat.counterpartName}
+                    source={
+                      chat.counterpartAvatarUrl
+                        ? { uri: chat.counterpartAvatarUrl }
+                        : undefined
+                    }
+                    size="md"
+                    style={styles.avatarSpacing}
+                  />
 
                   <View style={styles.chatInfo}>
                     <View style={styles.chatNameRow}>
@@ -236,9 +249,9 @@ export default function WorkerMessagesScreen() {
                       )}
                     </View>
                   </View>
-                </Pressable>
+                </ScalePressable>
                 {idx < visibleChats.length - 1 ? <Divider insetLeft={68} /> : null}
-              </View>
+              </StaggerReveal>
             ))}
           </View>
         )}

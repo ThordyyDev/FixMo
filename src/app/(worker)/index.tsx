@@ -10,18 +10,22 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AnimatedProgressBar,
+  AtmosphericHeader,
   Avatar,
   Button,
-  Card,
   Divider,
   EmptyState,
   NotificationCenterSheet,
+  PulseBeacon,
+  ScalePressable,
   SectionHeader,
+  StaggerReveal,
   StatusBadge,
   ToastBanner,
 } from '@/components';
@@ -33,6 +37,7 @@ import {
 } from '@/services/serviceRequests';
 import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
 import { countUploadedWorkerDocuments } from '@/services/workerDocuments';
+import { getWorkerServices } from '@/services/workerServices';
 import { getReviewsForWorker } from '@/services/reviews';
 import {
   getUserNotifications,
@@ -40,15 +45,101 @@ import {
   markNotificationRead,
   subscribeToUserNotifications,
 } from '@/services/notifications';
-import { AppNotification, ServiceRequest, WorkerProfile, WorkerRatingSummary } from '@/types';
+import {
+  AppNotification,
+  ServiceRequest,
+  ServiceRequestStatus,
+  WorkerProfile,
+  WorkerRatingSummary,
+} from '@/types';
+
+function getCategoryAccent(categoryName?: string | null): {
+  stripe: string;
+  bg: string;
+  border: string;
+  text: string;
+} {
+  const lower = (categoryName || '').toLowerCase();
+  if (lower.includes('plumb')) {
+    return {
+      stripe: Colors.categoryPlumbingText,
+      bg: Colors.categoryPlumbingBg,
+      border: Colors.categoryPlumbingBorder,
+      text: Colors.categoryPlumbingText,
+    };
+  }
+  if (lower.includes('electr')) {
+    return {
+      stripe: Colors.categoryElectricalText,
+      bg: Colors.categoryElectricalBg,
+      border: Colors.categoryElectricalBorder,
+      text: Colors.categoryElectricalText,
+    };
+  }
+  if (lower.includes('carpent') || lower.includes('wood')) {
+    return {
+      stripe: Colors.categoryCarpentryText,
+      bg: Colors.categoryCarpentryBg,
+      border: Colors.categoryCarpentryBorder,
+      text: Colors.categoryCarpentryText,
+    };
+  }
+  if (lower.includes('applianc') || lower.includes('aircon') || lower.includes('ac')) {
+    return {
+      stripe: Colors.categoryApplianceText,
+      bg: Colors.categoryApplianceBg,
+      border: Colors.categoryApplianceBorder,
+      text: Colors.categoryApplianceText,
+    };
+  }
+  return {
+    stripe: Colors.categoryGeneralText,
+    bg: Colors.categoryGeneralBg,
+    border: Colors.categoryGeneralBorder,
+    text: Colors.categoryGeneralText,
+  };
+}
+
+function getActiveJobProgress(status: ServiceRequestStatus): number {
+  switch (status) {
+    case 'accepted':
+      return 0.5;
+    case 'on_the_way':
+      return 0.62;
+    case 'arrived':
+      return 0.7;
+    case 'in_service':
+      return 0.75;
+    case 'completed':
+      return 1;
+    default:
+      return 0.25;
+  }
+}
+
+function formatShortSchedule(isoString?: string | null): string | null {
+  if (!isoString) return null;
+  try {
+    const d = new Date(isoString);
+    if (isNaN(d.getTime())) return isoString;
+    return d.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return isoString;
+  }
+}
 
 export default function WorkerDashboardScreen() {
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const bottomClearance = useFloatingTabClearance({ hasFabOverhang: false });
   const { user, profile } = useAuth();
 
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
+  const [servicesCount, setServicesCount] = useState<number>(0);
   const [isAvailable, setIsAvailable] = useState(true);
   const [togglingAvailability, setTogglingAvailability] = useState(false);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
@@ -87,10 +178,11 @@ export default function WorkerDashboardScreen() {
     if (!userId) return;
     setLoading(true);
     try {
-      const [reqRes, wpRes, revRes] = await Promise.all([
+      const [reqRes, wpRes, revRes, svcRes] = await Promise.all([
         getWorkerServiceRequests(userId),
         getWorkerProfile(userId),
         getReviewsForWorker(userId),
+        getWorkerServices(userId),
       ]);
       if (reqRes.data) {
         setRequests(reqRes.data);
@@ -103,6 +195,9 @@ export default function WorkerDashboardScreen() {
       }
       if (!revRes.error) {
         setRatingSummary(revRes.summary);
+      }
+      if (!svcRes.error) {
+        setServicesCount(svcRes.data.length);
       }
       void loadNotifications();
     } catch {
@@ -131,7 +226,7 @@ export default function WorkerDashboardScreen() {
         setToastMessage(
           nextAvailable
             ? 'You are now Online — accepting Tinago jobs'
-            : 'You are now Offline'
+            : 'You are now Offline — dispatch paused'
         );
       }
     } catch (err: unknown) {
@@ -163,14 +258,14 @@ export default function WorkerDashboardScreen() {
   const completedJobs = requests.filter((r) => r.status === 'completed');
   const unreadNotifCount = notifications.filter((n) => !n.read_at).length;
 
-  const latestLead = pendingLeads.length > 0 ? pendingLeads[0] : null;
+  const avatarSource = profile?.avatar_url ? { uri: profile.avatar_url } : undefined;
 
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 24 }]}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -179,171 +274,293 @@ export default function WorkerDashboardScreen() {
           />
         }
       >
-        {/* Inset-Safe Decluttered 2-Row Worker Hero Header */}
-        <View
-          style={[
-            styles.heroBanner,
-            { paddingTop: Math.max(insets.top + 12, Spacing.xl) },
-          ]}
+        {/* V3 Atmospheric Hero Header with Floating Live Dispatch Bridge */}
+        <AtmosphericHeader
+          tone={isAvailable ? 'emerald' : 'navy'}
+          overlapSlot={
+            <View style={styles.dispatchBridgeWrap}>
+              <View
+                style={[
+                  styles.dispatchCard,
+                  isAvailable ? styles.dispatchCardOnline : styles.dispatchCardOffline,
+                ]}
+              >
+                <View style={styles.dispatchLeft}>
+                  <PulseBeacon
+                    tone={isAvailable ? 'success' : 'error'}
+                    size={9}
+                    active={isAvailable}
+                    accessibilityLabel={isAvailable ? 'Online status active' : 'Offline status'}
+                  />
+                  <View style={styles.dispatchTextWrap}>
+                    <Text style={styles.dispatchTitle} numberOfLines={1}>
+                      {isAvailable ? 'Online — Accepting Tinago Jobs' : 'Offline — Paused'}
+                    </Text>
+                    <Text style={styles.dispatchSubtitle} numberOfLines={1}>
+                      {isAvailable
+                        ? 'Visible to residents searching nearby'
+                        : 'Switch online to receive new leads'}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScalePressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
+                  accessibilityLabel={isAvailable ? 'Switch to Offline' : 'Switch to Online'}
+                  disabled={togglingAvailability}
+                  haptic="light"
+                  onPress={() => void handleToggleAvailability()}
+                  contentStyle={[
+                    styles.dispatchToggleBtn,
+                    isAvailable ? styles.dispatchToggleBtnOnline : styles.dispatchToggleBtnOffline,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.dispatchToggleText,
+                      isAvailable
+                        ? styles.dispatchToggleTextOnline
+                        : styles.dispatchToggleTextOffline,
+                    ]}
+                  >
+                    {isAvailable ? 'Go Offline' : 'Go Online'}
+                  </Text>
+                </ScalePressable>
+              </View>
+              {availabilityError ? (
+                <Text style={styles.availabilityErrorText}>{availabilityError}</Text>
+              ) : null}
+            </View>
+          }
         >
-          {/* Row 1: Avatar + Name + Rating/Area Left, Verification Pill + Bell Right */}
           <View style={styles.heroHeaderRow}>
-            <View style={styles.workerProfileLeft}>
-              <Avatar name={workerDisplayName} size="md" isVerified={isVerified} />
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Open worker profile"
+              haptic="selection"
+              onPress={() => router.push('/(worker)/profile')}
+              style={styles.workerProfileTouch}
+              contentStyle={styles.workerProfileLeft}
+            >
+              <Avatar
+                name={workerDisplayName}
+                source={avatarSource}
+                size="md"
+                isVerified={isVerified}
+              />
               <View style={styles.workerProfileText}>
                 <Text style={styles.workerName} numberOfLines={1}>
                   {workerDisplayName}
                 </Text>
                 <View style={styles.workerMetaRow}>
-                  {ratingSummary.averageRating !== null ? (
-                    <>
-                      <Ionicons name="star" size={12} color={Colors.warning} />
-                      <Text style={styles.workerMetaText}>
-                        {ratingSummary.averageRating.toFixed(1)} ({ratingSummary.reviewCount}) •{' '}
-                      </Text>
-                    </>
-                  ) : null}
+                  <Ionicons name="location-outline" size={12} color={Colors.heroTextMuted} />
                   <Text style={styles.workerMetaText} numberOfLines={1}>
                     {workerProfile?.service_area || 'Barangay Tinago'}
                   </Text>
                 </View>
               </View>
-            </View>
+            </ScalePressable>
 
-            <View style={styles.heroActionsRight}>
-              <View
-                style={[
-                  styles.verificationPill,
-                  isVerified ? styles.verificationPillVerified : styles.verificationPillPending,
-                ]}
-              >
-                <Ionicons
-                  name={isVerified ? 'shield-checkmark' : 'time-outline'}
-                  size={12}
-                  color={isVerified ? Colors.successDark : Colors.warningDark}
-                />
-                <Text
-                  style={[
-                    styles.verificationPillText,
-                    isVerified
-                      ? styles.verificationPillTextVerified
-                      : styles.verificationPillTextPending,
-                  ]}
-                >
-                  {isVerified
-                    ? 'Verified'
-                    : verificationStatus === 'rejected'
-                    ? 'Rejected'
-                    : verificationStatus === 'suspended'
-                    ? 'Suspended'
-                    : 'Pending'}
-                </Text>
-              </View>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open worker notifications"
-                hitSlop={6}
-                onPress={() => {
-                  hapticSelection();
-                  void loadNotifications();
-                  setNotifSheetVisible(true);
-                }}
-                style={({ pressed }) => [styles.heroBellBtn, pressed && styles.pressedFade]}
-              >
-                <Ionicons name="notifications-outline" size={18} color={Colors.textInverse} />
-                {unreadNotifCount > 0 ? (
-                  <View style={styles.heroBellBadge}>
-                    <Text style={styles.heroBellBadgeText}>
-                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open worker notifications"
+              hitSlop={8}
+              onPress={() => {
+                hapticSelection();
+                void loadNotifications();
+                setNotifSheetVisible(true);
+              }}
+              style={({ pressed }) => [styles.heroBellBtn, pressed && styles.pressedFade]}
+            >
+              <Ionicons name="notifications-outline" size={19} color={Colors.textInverse} />
+              {unreadNotifCount > 0 ? (
+                <View style={styles.heroBellBadge}>
+                  <Text style={styles.heroBellBadgeText}>
+                    {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
           </View>
 
-          {/* Row 2: Single Clean Online/Offline Dispatch Switch Bar */}
-          <Pressable
-            accessibilityRole="switch"
-            accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
-            disabled={togglingAvailability}
-            onPress={() => void handleToggleAvailability()}
-            style={({ pressed }) => [
-              styles.availabilityToggleBar,
-              isAvailable ? styles.availabilityOnline : styles.availabilityOffline,
-              pressed && styles.pressedFade,
-            ]}
-          >
-            <View style={styles.toggleLeft}>
-              <View
-                style={[
-                  styles.statusDot,
-                  isAvailable ? styles.statusDotOnline : styles.statusDotOffline,
-                ]}
-              />
-              <Text style={styles.toggleTitle}>
-                {isAvailable ? 'Online — Accepting Tinago Jobs' : 'Offline — Not Receiving Leads'}
-              </Text>
-            </View>
+          {/* Status & Rating Pills Row */}
+          <View style={styles.heroPillsRow}>
             <View
               style={[
-                styles.toggleActionPill,
-                isAvailable ? styles.toggleActionPillOnline : styles.toggleActionPillOffline,
+                styles.heroPill,
+                isVerified ? styles.heroPillVerified : styles.heroPillPending,
               ]}
             >
-              <Text style={styles.toggleActionText}>
-                {isAvailable ? 'Go Offline' : 'Go Online'}
+              <Ionicons
+                name={isVerified ? 'shield-checkmark' : 'time-outline'}
+                size={12}
+                color={isVerified ? '#6CE9A6' : '#FDE68A'}
+              />
+              <Text
+                style={[
+                  styles.heroPillText,
+                  isVerified ? styles.heroPillTextVerified : styles.heroPillTextPending,
+                ]}
+              >
+                {isVerified
+                  ? 'Verified Pro'
+                  : verificationStatus === 'rejected'
+                  ? 'Action Needed'
+                  : verificationStatus === 'suspended'
+                  ? 'Suspended'
+                  : 'Pending Review'}
               </Text>
             </View>
-          </Pressable>
 
-          {availabilityError ? (
-            <Text style={styles.availabilityErrorText}>{availabilityError}</Text>
-          ) : null}
+            <View style={styles.heroRatingPill}>
+              <Ionicons name="star" size={12} color={Colors.warning} />
+              <Text style={styles.heroRatingText}>
+                {ratingSummary.averageRating !== null
+                  ? `★ ${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
+                  : 'New Pro'}
+              </Text>
+            </View>
+          </View>
+        </AtmosphericHeader>
+
+        {/* Icon-Backed Bento KPI Grid (3 Responsive Tiles) */}
+        <View style={styles.statsSection}>
+          <StaggerReveal index={0} style={styles.kpiCell}>
+            <ScalePressable
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() =>
+                router.push({ pathname: '/(worker)/requests', params: { tab: 'completed' } })
+              }
+              contentStyle={styles.kpiCard}
+            >
+              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.successLight }]}>
+                <Ionicons name="checkmark-done-outline" size={18} color={Colors.successDark} />
+              </View>
+              <Text style={styles.kpiValue} numberOfLines={1}>
+                {completedJobs.length}
+              </Text>
+              <Text style={styles.kpiLabel} numberOfLines={1}>
+                Completed
+              </Text>
+            </ScalePressable>
+          </StaggerReveal>
+
+          <StaggerReveal index={1} style={styles.kpiCell}>
+            <ScalePressable
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() =>
+                router.push({ pathname: '/(worker)/requests', params: { tab: 'assigned' } })
+              }
+              contentStyle={styles.kpiCard}
+            >
+              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.accentLight }]}>
+                <Ionicons name="construct-outline" size={18} color={Colors.accent} />
+              </View>
+              <Text style={[styles.kpiValue, { color: Colors.accent }]} numberOfLines={1}>
+                {activeAssigned.length}
+              </Text>
+              <Text style={styles.kpiLabel} numberOfLines={1}>
+                Assigned
+              </Text>
+            </ScalePressable>
+          </StaggerReveal>
+
+          <StaggerReveal index={2} style={styles.kpiCell}>
+            <ScalePressable
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() =>
+                router.push({ pathname: '/(worker)/requests', params: { tab: 'leads' } })
+              }
+              contentStyle={styles.kpiCard}
+            >
+              <View style={[styles.kpiIconBadge, { backgroundColor: Colors.warningLight }]}>
+                <Ionicons name="flash-outline" size={18} color={Colors.warningDark} />
+              </View>
+              <Text style={[styles.kpiValue, { color: Colors.warningDark }]} numberOfLines={1}>
+                {pendingLeads.length}
+              </Text>
+              <Text style={styles.kpiLabel} numberOfLines={1}>
+                New Leads
+              </Text>
+            </ScalePressable>
+          </StaggerReveal>
         </View>
 
-        {/* 3 Clean KPI Tiles (Cleanly Separated Below Hero, Tabular Nums) */}
-        <View style={styles.statsSection}>
-          <Pressable
-            style={({ pressed }) => [styles.statCard, pressed && styles.pressedFade]}
-            onPress={() => {
-              hapticSelection();
-              router.push('/(worker)/requests');
-            }}
-          >
-            <Text style={styles.statValue}>{completedJobs.length}</Text>
-            <Text style={styles.statLabel}>Completed</Text>
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.statCard, pressed && styles.pressedFade]}
-            onPress={() => {
-              hapticSelection();
-              router.push('/(worker)/requests');
-            }}
-          >
-            <Text style={[styles.statValue, { color: Colors.successDark }]}>
-              {activeAssigned.length}
-            </Text>
-            <Text style={styles.statLabel}>Assigned</Text>
-          </Pressable>
-          <Pressable
-            style={({ pressed }) => [styles.statCard, pressed && styles.pressedFade]}
-            onPress={() => {
-              hapticSelection();
-              router.push('/(worker)/requests');
-            }}
-          >
-            <Text style={[styles.statValue, { color: Colors.accent }]}>
-              {pendingLeads.length}
-            </Text>
-            <Text style={styles.statLabel}>New Leads</Text>
-          </Pressable>
+        {/* Technician Quick Tools Bento Row (2 Compact Cards) */}
+        <View style={styles.toolsRow}>
+          <StaggerReveal index={3} style={styles.toolCell}>
+            <ScalePressable
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() => router.push('/(worker)/profile')}
+              contentStyle={styles.toolCard}
+            >
+              <View style={styles.toolTopRow}>
+                <View style={[styles.toolIconBadge, { backgroundColor: Colors.accentLight }]}>
+                  <Ionicons name="briefcase-outline" size={18} color={Colors.accent} />
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+              </View>
+              <Text style={styles.toolTitle} numberOfLines={1}>
+                My Services
+              </Text>
+              <Text style={styles.toolSubtitle} numberOfLines={1}>
+                {servicesCount === 0
+                  ? 'Add your trades'
+                  : `${servicesCount} Active ${servicesCount === 1 ? 'Trade' : 'Trades'}`}
+              </Text>
+            </ScalePressable>
+          </StaggerReveal>
+
+          <StaggerReveal index={4} style={styles.toolCell}>
+            <ScalePressable
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() => router.push('/(worker)/documents')}
+              contentStyle={styles.toolCard}
+            >
+              <View style={styles.toolTopRow}>
+                <View
+                  style={[
+                    styles.toolIconBadge,
+                    {
+                      backgroundColor: docProgress.allUploaded
+                        ? Colors.successLight
+                        : Colors.warningLight,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={18}
+                    color={docProgress.allUploaded ? Colors.successDark : Colors.warningDark}
+                  />
+                </View>
+                <Text style={styles.toolCountPill}>
+                  {docProgress.uploaded}/{docProgress.total} Docs
+                </Text>
+              </View>
+              <Text style={styles.toolTitle} numberOfLines={1}>
+                Verification
+              </Text>
+              <AnimatedProgressBar
+                progress={docProgress.uploaded / docProgress.total}
+                height={6}
+                fillColor={docProgress.allUploaded ? Colors.success : Colors.accent}
+                style={styles.toolProgress}
+                accessibilityLabel={`Verification documents ${docProgress.uploaded} of ${docProgress.total}`}
+              />
+            </ScalePressable>
+          </StaggerReveal>
         </View>
 
         {/* Pending Verification Notice Banner */}
         {!isVerified ? (
-          <View style={styles.sectionContainer}>
+          <StaggerReveal index={5} style={styles.sectionContainer}>
             <View style={styles.pendingBannerCard}>
               <View style={styles.pendingBannerHeader}>
                 <Ionicons name="shield-half-outline" size={18} color={Colors.warningDark} />
@@ -376,67 +593,131 @@ export default function WorkerDashboardScreen() {
                 style={styles.pendingBannerBtn}
               />
             </View>
-          </View>
+          </StaggerReveal>
         ) : null}
 
-        {/* Flattened Incoming Job Requests Section */}
+        {/* Rich Actionable Incoming Leads Feed */}
         <View style={styles.sectionContainer}>
           <SectionHeader
             title="Incoming Job Requests"
+            actionLabel={pendingLeads.length > 1 ? 'See All' : undefined}
+            onActionPress={
+              pendingLeads.length > 1
+                ? () =>
+                    router.push({ pathname: '/(worker)/requests', params: { tab: 'leads' } })
+                : undefined
+            }
             rightElement={
-              <StatusBadge
-                label={`${pendingLeads.length} New`}
-                status={pendingLeads.length > 0 ? 'accent' : 'neutral'}
-                size="sm"
-              />
+              pendingLeads.length <= 1 ? (
+                <StatusBadge
+                  label={`${pendingLeads.length} New`}
+                  status={pendingLeads.length > 0 ? 'accent' : 'neutral'}
+                  size="sm"
+                />
+              ) : undefined
             }
           />
 
-          {latestLead ? (
-            <Card variant="elevated" padding="lg" style={styles.incomingJobCard}>
-              <View style={styles.jobBadgeRow}>
-                <StatusBadge
-                  label={latestLead.category?.name || 'Service Request'}
-                  status="accent"
-                  size="sm"
-                  showDot
-                />
-                <Text style={styles.jobAreaText}>Barangay Tinago</Text>
-              </View>
+          {pendingLeads.length > 0 ? (
+            <View style={styles.cardsStack}>
+              {pendingLeads.slice(0, 3).map((lead, idx) => {
+                const catAccent = getCategoryAccent(lead.category?.name);
+                const seekerName =
+                  lead.seeker?.full_name || lead.seeker?.username || 'Barangay Resident';
+                const scheduleLabel = formatShortSchedule(lead.preferred_schedule);
 
-              <Text style={styles.jobTitle} numberOfLines={2}>
-                {latestLead.description}
-              </Text>
+                return (
+                  <StaggerReveal key={lead.id} index={idx}>
+                    <ScalePressable
+                      pressedScale={MotionScalePress.cardPressedScale}
+                      haptic="selection"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(worker)/request-details',
+                          params: { requestId: lead.id },
+                        })
+                      }
+                      contentStyle={styles.leadCard}
+                    >
+                      <View
+                        style={[styles.leadAccentStripe, { backgroundColor: catAccent.stripe }]}
+                      />
+                      <View style={styles.leadBody}>
+                        <View style={styles.leadTopRow}>
+                          <View
+                            style={[
+                              styles.categoryPill,
+                              {
+                                backgroundColor: catAccent.bg,
+                                borderColor: catAccent.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[styles.categoryPillText, { color: catAccent.text }]}
+                              numberOfLines={1}
+                            >
+                              {lead.category?.name || 'Service Request'}
+                            </Text>
+                          </View>
 
-              <View style={styles.jobMetaLine}>
-                <Ionicons name="location-outline" size={14} color={Colors.textSecondary} />
-                <Text style={styles.jobMetaText} numberOfLines={1}>
-                  {latestLead.service_address}
-                </Text>
-              </View>
+                          {lead.image_path ? (
+                            <View style={styles.photoAttachBadge}>
+                              <Ionicons name="image-outline" size={12} color={Colors.accent} />
+                              <Text style={styles.photoAttachText}>Photo</Text>
+                            </View>
+                          ) : null}
+                        </View>
 
-              <View style={styles.jobMetaLine}>
-                <Ionicons name="person-outline" size={14} color={Colors.textSecondary} />
-                <Text style={styles.jobMetaText} numberOfLines={1}>
-                  {latestLead.seeker?.full_name || latestLead.seeker?.username || 'Barangay Resident'}
-                </Text>
-              </View>
+                        <Text style={styles.leadDescription} numberOfLines={2}>
+                          {lead.description}
+                        </Text>
 
-              <Divider spacing={Spacing.md} />
+                        <View style={styles.leadSeekerRow}>
+                          <Avatar
+                            name={seekerName}
+                            source={
+                              lead.seeker?.avatar_url
+                                ? { uri: lead.seeker.avatar_url }
+                                : undefined
+                            }
+                            size="sm"
+                          />
+                          <View style={styles.leadSeekerMeta}>
+                            <Text style={styles.leadSeekerName} numberOfLines={1}>
+                              {seekerName}
+                            </Text>
+                            <Text style={styles.leadAddressText} numberOfLines={1}>
+                              {lead.service_address}, Barangay Tinago
+                            </Text>
+                          </View>
+                        </View>
 
-              <Button
-                title="Review Lead Details"
-                variant="primary"
-                size="sm"
-                fullWidth
-                onPress={() =>
-                  router.push({
-                    pathname: '/(worker)/request-details',
-                    params: { requestId: latestLead.id },
-                  })
-                }
-              />
-            </Card>
+                        {scheduleLabel ? (
+                          <View style={styles.leadScheduleRow}>
+                            <Ionicons
+                              name="calendar-outline"
+                              size={13}
+                              color={Colors.textSecondary}
+                            />
+                            <Text style={styles.leadScheduleText} numberOfLines={1}>
+                              Preferred: {scheduleLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+
+                        <Divider spacing={Spacing.sm} />
+
+                        <View style={styles.leadCtaRow}>
+                          <Text style={styles.leadCtaText}>Review Lead Details</Text>
+                          <Ionicons name="chevron-forward" size={16} color={Colors.accent} />
+                        </View>
+                      </View>
+                    </ScalePressable>
+                  </StaggerReveal>
+                );
+              })}
+            </View>
           ) : (
             <EmptyState
               compact
@@ -449,59 +730,99 @@ export default function WorkerDashboardScreen() {
           )}
         </View>
 
-        {/* Active & Scheduled Jobs (Flat Grouped List) */}
+        {/* Active & Scheduled Jobs Section */}
         <View style={styles.sectionContainer}>
           <SectionHeader
             title="Active & Scheduled Jobs"
             actionLabel={activeAssigned.length > 0 ? 'View All' : undefined}
             onActionPress={
-              activeAssigned.length > 0 ? () => router.push('/(worker)/requests') : undefined
+              activeAssigned.length > 0
+                ? () =>
+                    router.push({ pathname: '/(worker)/requests', params: { tab: 'assigned' } })
+                : undefined
             }
           />
 
           {activeAssigned.length > 0 ? (
-            <Card variant="grouped" padding="none">
-              {activeAssigned.slice(0, 3).map((job, idx, list) => (
-                <View key={job.id}>
-                  <Pressable
-                    onPress={() => {
-                      hapticSelection();
-                      router.push({
-                        pathname: '/(worker)/request-details',
-                        params: { requestId: job.id },
-                      });
-                    }}
-                    style={({ pressed }) => [
-                      styles.scheduleRow,
-                      pressed && styles.scheduleRowPressed,
-                    ]}
-                  >
-                    <View style={styles.scheduleInfo}>
-                      <View style={styles.scheduleTopRow}>
-                        <Text style={styles.scheduleClient} numberOfLines={1}>
-                          {job.category?.name || 'Service'} •{' '}
-                          {job.seeker?.full_name || job.seeker?.username || 'Resident'}
-                        </Text>
-                        <StatusBadge
-                          label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
-                          status="accent"
-                          size="sm"
+            <View style={styles.cardsStack}>
+              {activeAssigned.slice(0, 3).map((job, idx) => {
+                const seekerName =
+                  job.seeker?.full_name || job.seeker?.username || 'Resident';
+                const progress = getActiveJobProgress(job.status);
+
+                return (
+                  <StaggerReveal key={job.id} index={idx}>
+                    <ScalePressable
+                      pressedScale={MotionScalePress.cardPressedScale}
+                      haptic="selection"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(worker)/request-details',
+                          params: { requestId: job.id },
+                        })
+                      }
+                      contentStyle={styles.activeJobCard}
+                    >
+                      <View style={styles.activeJobTopRow}>
+                        <View style={styles.activeJobSeekerLeft}>
+                          <Avatar
+                            name={seekerName}
+                            source={
+                              job.seeker?.avatar_url
+                                ? { uri: job.seeker.avatar_url }
+                                : undefined
+                            }
+                            size="sm"
+                          />
+                          <View style={styles.activeJobTextWrap}>
+                            <Text style={styles.activeJobClient} numberOfLines={1}>
+                              {job.category?.name || 'Service'} • {seekerName}
+                            </Text>
+                            <Text style={styles.activeJobDesc} numberOfLines={1}>
+                              {job.description}
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.activeStatusWrap}>
+                          <PulseBeacon tone="accent" size={7} active />
+                          <StatusBadge
+                            label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
+                            status="accent"
+                            size="sm"
+                          />
+                        </View>
+                      </View>
+
+                      <View style={styles.activeJobProgressWrap}>
+                        <AnimatedProgressBar
+                          progress={progress}
+                          height={6}
+                          fillColor={
+                            job.status === 'in_service' ? Colors.success : Colors.accent
+                          }
+                          accessibilityLabel={`Job progress ${Math.round(progress * 100)}%`}
                         />
                       </View>
-                      <Text style={styles.scheduleJob} numberOfLines={1}>
-                        {job.description}
-                      </Text>
-                      <Text style={styles.scheduleAddress} numberOfLines={1}>
-                        {job.service_address}, Tinago
-                        {job.preferred_schedule ? ` • ${job.preferred_schedule}` : ''}
-                      </Text>
-                    </View>
-                    <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
-                  </Pressable>
-                  {idx < list.length - 1 ? <Divider insetLeft={Spacing.lg} /> : null}
-                </View>
-              ))}
-            </Card>
+
+                      <View style={styles.activeJobBottomRow}>
+                        <View style={styles.activeJobAddressWrap}>
+                          <Ionicons
+                            name="location-outline"
+                            size={13}
+                            color={Colors.textTertiary}
+                          />
+                          <Text style={styles.activeJobAddress} numberOfLines={1}>
+                            {job.service_address}, Tinago
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+                      </View>
+                    </ScalePressable>
+                  </StaggerReveal>
+                );
+              })}
+            </View>
           ) : (
             <EmptyState
               compact
@@ -565,16 +886,7 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
   },
   pressedFade: {
-    opacity: 0.85,
-  },
-  heroBanner: {
-    backgroundColor: Colors.heroDark,
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.xl,
-    borderBottomLeftRadius: BorderRadius.xxl,
-    borderBottomRightRadius: BorderRadius.xxl,
-    borderCurve: 'continuous',
-    gap: Spacing.md,
+    opacity: 0.82,
   },
   heroHeaderRow: {
     flexDirection: 'row',
@@ -582,14 +894,18 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: Spacing.sm,
   },
-  workerProfileLeft: {
+  workerProfileTouch: {
     flex: 1,
+    minWidth: 0,
+  },
+  workerProfileLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
   },
   workerProfileText: {
     flex: 1,
+    minWidth: 0,
   },
   workerName: {
     color: Colors.textInverse,
@@ -599,65 +915,39 @@ const styles = StyleSheet.create({
   workerMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
     marginTop: 2,
   },
   workerMetaText: {
-    color: '#CBD5E1',
+    color: Colors.heroTextMuted,
     fontSize: Typography.sizes.xs,
     flexShrink: 1,
   },
-  heroActionsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs + 2,
-  },
-  verificationPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-  },
-  verificationPillVerified: {
-    backgroundColor: Colors.successLight,
-  },
-  verificationPillPending: {
-    backgroundColor: Colors.warningLight,
-  },
-  verificationPillText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.bold,
-  },
-  verificationPillTextVerified: {
-    color: Colors.successDark,
-  },
-  verificationPillTextPending: {
-    color: Colors.warningDark,
-  },
   heroBellBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.12)',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
+    flexShrink: 0,
   },
   heroBellBadge: {
     position: 'absolute',
     top: -2,
     right: -2,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 8.5,
     backgroundColor: Colors.error,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: Colors.heroDark,
+    borderColor: Colors.heroNavy,
   },
   heroBellBadgeText: {
     fontSize: 9,
@@ -666,95 +956,218 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
-  availabilityToggleBar: {
+  heroPillsRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 2,
+    gap: Spacing.xs + 2,
+    marginTop: Spacing.xs,
+  },
+  heroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
     borderWidth: 1,
   },
-  availabilityOnline: {
-    borderColor: 'rgba(18, 183, 106, 0.45)',
+  heroPillVerified: {
+    backgroundColor: 'rgba(18, 183, 106, 0.16)',
+    borderColor: 'rgba(18, 183, 106, 0.35)',
   },
-  availabilityOffline: {
-    borderColor: 'rgba(240, 68, 56, 0.35)',
+  heroPillPending: {
+    backgroundColor: 'rgba(247, 144, 9, 0.16)',
+    borderColor: 'rgba(247, 144, 9, 0.35)',
   },
-  toggleLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  statusDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-  },
-  statusDotOnline: {
-    backgroundColor: Colors.success,
-  },
-  statusDotOffline: {
-    backgroundColor: Colors.error,
-  },
-  toggleTitle: {
-    flex: 1,
-    color: Colors.textInverse,
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-  },
-  toggleActionPill: {
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm + 4,
-    paddingVertical: 5,
-  },
-  toggleActionPillOnline: {
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
-  },
-  toggleActionPillOffline: {
-    backgroundColor: Colors.accent,
-  },
-  toggleActionText: {
-    color: Colors.textInverse,
+  heroPillText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
   },
-  availabilityErrorText: {
-    color: '#FCA5A5',
+  heroPillTextVerified: {
+    color: '#A6F4C5',
+  },
+  heroPillTextPending: {
+    color: '#FEDF89',
+  },
+  heroRatingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+  },
+  heroRatingText: {
     fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
+    fontVariant: ['tabular-nums'],
+  },
+  dispatchBridgeWrap: {
+    gap: Spacing.xs,
+  },
+  dispatchCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 4,
+    borderWidth: 1,
+    ...Shadows.elevated,
+  },
+  dispatchCardOnline: {
+    borderColor: Colors.successBorder,
+  },
+  dispatchCardOffline: {
+    borderColor: Colors.bentoBorder,
+  },
+  dispatchLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+  },
+  dispatchTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  dispatchTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  dispatchSubtitle: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  dispatchToggleBtn: {
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 4,
+    flexShrink: 0,
+  },
+  dispatchToggleBtnOnline: {
+    backgroundColor: Colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  dispatchToggleBtnOffline: {
+    backgroundColor: Colors.accent,
+  },
+  dispatchToggleText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+  },
+  dispatchToggleTextOnline: {
+    color: Colors.textPrimary,
+  },
+  dispatchToggleTextOffline: {
+    color: Colors.textInverse,
+  },
+  availabilityErrorText: {
+    color: Colors.errorDark,
+    fontSize: Typography.sizes.xxs,
+    paddingHorizontal: Spacing.xs,
   },
   statsSection: {
     flexDirection: 'row',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.lg,
   },
-  statCard: {
+  kpiCell: {
     flex: 1,
-    backgroundColor: Colors.surface,
-    borderRadius: BorderRadius.xl,
+    minWidth: 0,
+  },
+  kpiCard: {
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.sm,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
     ...Shadows.subtle,
+    gap: 4,
   },
-  statValue: {
+  kpiIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  kpiValue: {
     fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  statLabel: {
+  kpiLabel: {
     fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.medium,
+    fontWeight: Typography.weights.semibold,
     color: Colors.textSecondary,
-    marginTop: 2,
+  },
+  toolsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+  },
+  toolCell: {
+    flex: 1,
+    minWidth: 0,
+  },
+  toolCard: {
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    ...Shadows.subtle,
+    gap: Spacing.xs,
+  },
+  toolTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 2,
+  },
+  toolIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toolCountPill: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+  toolTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  toolSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+  },
+  toolProgress: {
+    marginTop: 4,
   },
   sectionContainer: {
     paddingHorizontal: Spacing.lg,
@@ -763,7 +1176,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.warningLight,
     borderWidth: 1,
     borderColor: Colors.warningBorder,
-    borderRadius: BorderRadius.xl,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.xs + 2,
@@ -777,6 +1190,7 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
     color: Colors.warningDark,
+    flexShrink: 1,
   },
   pendingBannerBody: {
     fontSize: Typography.sizes.xs,
@@ -787,73 +1201,168 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: Spacing.xs,
   },
-  incomingJobCard: {
-    borderColor: Colors.accentBorder,
-  },
-  jobBadgeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: Spacing.sm,
-  },
-  jobAreaText: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textSecondary,
-    fontWeight: Typography.weights.semibold,
-  },
-  jobTitle: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    lineHeight: Typography.lineHeights.md,
-    marginBottom: Spacing.xs,
-  },
-  jobMetaLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs + 2,
-    marginTop: 3,
-  },
-  jobMetaText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-  },
-  scheduleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  cardsStack: {
     gap: Spacing.md,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    backgroundColor: Colors.surface,
   },
-  scheduleRowPressed: {
-    backgroundColor: Colors.surfaceHover,
+  leadCard: {
+    flexDirection: 'row',
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    overflow: 'hidden',
+    ...Shadows.card,
   },
-  scheduleInfo: {
+  leadAccentStripe: {
+    width: 4,
+  },
+  leadBody: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
+    padding: Spacing.md,
+    gap: Spacing.xs + 2,
   },
-  scheduleTopRow: {
+  leadTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
-    marginBottom: 2,
   },
-  scheduleClient: {
+  categoryPill: {
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+    borderRadius: BorderRadius.full,
+    borderWidth: 1,
+    flexShrink: 1,
+  },
+  categoryPillText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+  },
+  photoAttachBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.accentLight,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: BorderRadius.full,
+  },
+  photoAttachText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
+  leadDescription: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+    lineHeight: Typography.lineHeights.md,
+  },
+  leadSeekerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    marginTop: 2,
+  },
+  leadSeekerMeta: {
     flex: 1,
+    minWidth: 0,
+  },
+  leadSeekerName: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
+  },
+  leadAddressText: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  leadScheduleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  leadScheduleText: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    fontWeight: Typography.weights.medium,
+    flexShrink: 1,
+  },
+  leadCtaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  leadCtaText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  activeJobCard: {
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+    ...Shadows.subtle,
+  },
+  activeJobTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  activeJobSeekerLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  activeJobTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  activeJobClient: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  scheduleJob: {
+  activeJobDesc: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-  },
-  scheduleAddress: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
     marginTop: 1,
+  },
+  activeStatusWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  activeJobProgressWrap: {
+    paddingVertical: 2,
+  },
+  activeJobBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  activeJobAddressWrap: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  activeJobAddress: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textTertiary,
+    flexShrink: 1,
   },
 });

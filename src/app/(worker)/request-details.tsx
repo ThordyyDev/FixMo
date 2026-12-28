@@ -19,7 +19,9 @@ import {
   Typography,
   Shadows,
 } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AnimatedProgressBar,
   Avatar,
   BadgeStatus,
   Button,
@@ -30,7 +32,9 @@ import {
   Header,
   ImageLightboxModal,
   LoadingIndicator,
+  PulseBeacon,
   RouteMetrics,
+  ScalePressable,
   StatusBadge,
   TinagoMapView,
   ToastBanner,
@@ -317,9 +321,16 @@ export default function WorkerRequestDetailsScreen() {
     request?.seeker?.full_name || request?.seeker?.username || 'Barangay Resident';
   const clientUsername = request?.seeker?.username ? `@${request.seeker.username}` : null;
   const clientPhone = request?.seeker?.phone || null;
+  const clientAvatarSource = request?.seeker?.avatar_url
+    ? { uri: request.seeker.avatar_url }
+    : undefined;
   const diagnosticImageUri = resolveDiagnosticImageUri(request?.image_path);
   const nextTransition = request ? getPrimaryNextWorkerTransition(request.status) : null;
   const activeStepIdx = request ? getWorkerStepIndex(request.status) : -1;
+  const isLiveProgress = Boolean(
+    request &&
+      ['accepted', 'on_the_way', 'arrived', 'in_service'].includes(request.status)
+  );
   const isTerminated = request?.status === 'rejected' || request?.status === 'cancelled';
   const showActiveMapLayout = Boolean(request && !isTerminated && request.status !== 'completed');
 
@@ -355,36 +366,42 @@ export default function WorkerRequestDetailsScreen() {
     void Linking.openURL(url).catch(() => {});
   };
 
-  const renderProgressBar = () => (
-    <View style={styles.progressBarGrid}>
-      {WORKER_STEPS.map((step, index) => {
-        const isCompleted = index <= activeStepIdx;
-        const isCurrent = index === activeStepIdx;
-        return (
-          <View key={step.id} style={styles.progressBarCol}>
-            <View
-              style={[
-                styles.progressSegment,
-                isCompleted && styles.progressSegmentActive,
-                isCurrent && styles.progressSegmentCurrent,
-              ]}
-            />
-            <Text
-              style={[
-                styles.progressBarLabel,
-                isCompleted && styles.progressBarLabelActive,
-              ]}
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.8}
-            >
-              {step.label}
-            </Text>
-          </View>
-        );
-      })}
-    </View>
-  );
+  const renderProgressBar = () => {
+    const progressValue =
+      activeStepIdx >= 0 ? (activeStepIdx + 1) / WORKER_STEPS.length : 0.12;
+    const isCompletedJob = request?.status === 'completed';
+
+    return (
+      <View style={styles.progressBarWrap}>
+        <AnimatedProgressBar
+          progress={progressValue}
+          height={8}
+          fillColor={isCompletedJob ? Colors.success : Colors.accent}
+          accessibilityLabel={`Job progress ${Math.round(progressValue * 100)}%`}
+        />
+        <View style={styles.progressBarGrid}>
+          {WORKER_STEPS.map((step, index) => {
+            const isCompleted = index <= activeStepIdx;
+            return (
+              <View key={step.id} style={styles.progressBarCol}>
+                <Text
+                  style={[
+                    styles.progressBarLabel,
+                    isCompleted && styles.progressBarLabelActive,
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                >
+                  {step.label}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      </View>
+    );
+  };
 
   const renderDiagnosticSection = () => {
     if (diagnosticImageUri) {
@@ -395,14 +412,13 @@ export default function WorkerRequestDetailsScreen() {
             <Ionicons name="image-outline" size={16} color={Colors.accent} />
             <Text style={styles.sectionTitle}>Diagnostic Photo</Text>
           </View>
-          <Pressable
+          <ScalePressable
+            pressedScale={MotionScalePress.cardPressedScale}
+            haptic="selection"
             accessibilityRole="button"
             accessibilityLabel="Enlarge diagnostic photo"
-            onPress={() => {
-              hapticSelection();
-              setIsPhotoModalVisible(true);
-            }}
-            style={({ pressed }) => [styles.photoPreviewWrapper, pressed && styles.pressedFade]}
+            onPress={() => setIsPhotoModalVisible(true)}
+            contentStyle={styles.photoPreviewWrapper}
           >
             <Image
               source={{ uri: diagnosticImageUri }}
@@ -413,7 +429,7 @@ export default function WorkerRequestDetailsScreen() {
               <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
               <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
             </View>
-          </Pressable>
+          </ScalePressable>
         </>
       );
     }
@@ -676,12 +692,15 @@ export default function WorkerRequestDetailsScreen() {
                   {request.id.slice(0, 8).toUpperCase()}
                 </Text>
               </View>
-              <StatusBadge
-                label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-                status={getBadgeVariant(request.status)}
-                size="sm"
-                showDot
-              />
+              <View style={styles.liveStatusPillRow}>
+                {isLiveProgress ? <PulseBeacon tone="accent" size={8} active /> : null}
+                <StatusBadge
+                  label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+                  status={getBadgeVariant(request.status)}
+                  size="sm"
+                  showDot={!isLiveProgress}
+                />
+              </View>
             </View>
 
             <Text style={styles.statusDescription}>
@@ -691,7 +710,7 @@ export default function WorkerRequestDetailsScreen() {
             {/* Flat Inline Client Row + 46x46 Circular Message & Call Buttons */}
             <View style={styles.quickActionRow}>
               <View style={styles.quickClientLeft}>
-                <Avatar name={clientName} size="lg" />
+                <Avatar name={clientName} source={clientAvatarSource} size="lg" />
                 <View style={styles.flexOne}>
                   <Text style={styles.clientName} numberOfLines={1}>
                     {clientName}
@@ -704,31 +723,35 @@ export default function WorkerRequestDetailsScreen() {
 
               <View style={styles.circleActionsGroup}>
                 {isRequestChatVisible(request.status) ? (
-                  <Pressable
+                  <ScalePressable
+                    pressedScale={MotionScalePress.fabPressedScale}
+                    haptic="selection"
                     accessibilityRole="button"
                     accessibilityLabel={`Message ${clientName}`}
                     onPress={handleMessageClient}
-                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
+                    contentStyle={styles.circleActionItem}
                   >
                     <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
                       <Ionicons name="chatbubble-ellipses" size={20} color={Colors.textInverse} />
                     </View>
                     <Text style={styles.circleActionLabel}>Message</Text>
-                  </Pressable>
+                  </ScalePressable>
                 ) : null}
 
                 {clientPhone ? (
-                  <Pressable
+                  <ScalePressable
+                    pressedScale={MotionScalePress.fabPressedScale}
+                    haptic="selection"
                     accessibilityRole="button"
                     accessibilityLabel={`Call ${clientName}`}
                     onPress={handleCallClient}
-                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
+                    contentStyle={styles.circleActionItem}
                   >
                     <View style={styles.circleActionBtn}>
                       <Ionicons name="call-outline" size={20} color={Colors.textPrimary} />
                     </View>
                     <Text style={styles.circleActionLabel}>Call</Text>
-                  </Pressable>
+                  </ScalePressable>
                 ) : null}
               </View>
             </View>
@@ -888,7 +911,7 @@ export default function WorkerRequestDetailsScreen() {
 
             {/* Flat Inline Client Row */}
             <View style={styles.completedClientRow}>
-              <Avatar name={clientName} size="md" />
+              <Avatar name={clientName} source={clientAvatarSource} size="md" />
               <View style={styles.flexOne}>
                 <Text style={styles.clientName} numberOfLines={1}>
                   {clientName}
@@ -1055,6 +1078,15 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 2,
+  },
+  liveStatusPillRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  progressBarWrap: {
+    gap: Spacing.xs + 2,
   },
   quickActionRow: {
     flexDirection: 'row',

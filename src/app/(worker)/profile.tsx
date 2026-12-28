@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -11,20 +12,26 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
+import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, BorderRadius, Typography } from '@/constants/theme';
+import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AtmosphericHeader,
   Avatar,
   Button,
   Card,
   ConfirmBottomSheet,
-  Divider,
   EmptyState,
   ErrorMessage,
+  FormBottomSheet,
   Header,
   ListItem,
   LoadingIndicator,
+  ScalePressable,
   SecondaryButton,
+  StaggerReveal,
   StatusBadge,
   SupabaseConnectionCard,
   TextInput,
@@ -32,7 +39,7 @@ import {
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
-import { hapticSelection, hapticSuccess } from '@/utils/haptics';
+import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import {
   getWorkerProfile,
   createWorkerProfile,
@@ -45,6 +52,12 @@ import {
   deleteWorkerService,
   getServiceCategories,
   getCategoryIconName,
+  getWorkerServiceRequests,
+  getReviewsForWorker,
+  updateProfile,
+  uploadProfileAvatar,
+  validateAge,
+  validatePhoneNumber,
 } from '@/services';
 import {
   WorkerProfile,
@@ -52,6 +65,7 @@ import {
   WorkerVerificationStatus,
   WorkerService,
   ServiceCategory,
+  WorkerRatingSummary,
 } from '@/types';
 
 const getVerificationBadge = (status?: WorkerVerificationStatus) => {
@@ -70,9 +84,23 @@ const getVerificationBadge = (status?: WorkerVerificationStatus) => {
 
 export default function WorkerProfileScreen() {
   const router = useRouter();
-  const { user, profile, signOut } = useAuth();
+  const { user, profile, signOut, refreshProfile } = useAuth();
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
   const [signingOut, setSigningOut] = useState(false);
+  const [showSignOutSheet, setShowSignOutSheet] = useState(false);
+
+  // Avatar upload & picker sheet state
+  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+
+  // Personal account info FormBottomSheet state (full_name, age, phone)
+  const [showAccountSheet, setShowAccountSheet] = useState(false);
+  const [fullNameInput, setFullNameInput] = useState('');
+  const [ageInput, setAgeInput] = useState('');
+  const [phoneInput, setPhoneInput] = useState('');
+  const [savingAccount, setSavingAccount] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
 
   // Modal & toast states
   const [showWorkerProfileModal, setShowWorkerProfileModal] = useState<boolean>(false);
@@ -81,12 +109,19 @@ export default function WorkerProfileScreen() {
   const [showDevTools, setShowDevTools] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  // Metrics state for V3 bento overlap strip
+  const [completedJobsCount, setCompletedJobsCount] = useState<number>(0);
+  const [ratingSummary, setRatingSummary] = useState<WorkerRatingSummary>({
+    averageRating: null,
+    reviewCount: 0,
+  });
+
   // Worker profile state
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Editable profile form state
+  // Editable worker profile form state
   const [bio, setBio] = useState<string>('');
   const [experienceYears, setExperienceYears] = useState<string>('');
   const [serviceArea, setServiceArea] = useState<string>('');
@@ -127,7 +162,7 @@ export default function WorkerProfileScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [servicesToast, setServicesToast] = useState<string | null>(null);
 
-  // Load Worker Profile
+  // Load Worker Profile + Metrics
   const loadProfile = useCallback(async () => {
     const userId = user?.id;
     if (!userId) {
@@ -138,27 +173,38 @@ export default function WorkerProfileScreen() {
     setLoading(true);
     setLoadError(null);
 
-    const { data, error } = await getWorkerProfile(userId);
+    const [wpRes, reqRes, revRes] = await Promise.all([
+      getWorkerProfile(userId),
+      getWorkerServiceRequests(userId),
+      getReviewsForWorker(userId),
+    ]);
 
-    if (error) {
-      setLoadError(error.message);
+    if (wpRes.error) {
+      setLoadError(wpRes.error.message);
     } else {
-      setWorkerProfile(data);
-      if (data) {
-        setBio(data.bio || '');
+      setWorkerProfile(wpRes.data);
+      if (wpRes.data) {
+        setBio(wpRes.data.bio || '');
         setExperienceYears(
-          data.experience_years !== null && data.experience_years !== undefined
-            ? String(data.experience_years)
+          wpRes.data.experience_years !== null && wpRes.data.experience_years !== undefined
+            ? String(wpRes.data.experience_years)
             : ''
         );
-        setServiceArea(data.service_area || '');
-        setAvailabilityStatus(data.availability_status || 'available');
+        setServiceArea(wpRes.data.service_area || '');
+        setAvailabilityStatus(wpRes.data.availability_status || 'available');
       } else {
         setBio('');
         setExperienceYears('');
         setServiceArea('Barangay Tinago, Cebu City');
         setAvailabilityStatus('available');
       }
+    }
+
+    if (reqRes.data) {
+      setCompletedJobsCount(reqRes.data.filter((r) => r.status === 'completed').length);
+    }
+    if (!revRes.error) {
+      setRatingSummary(revRes.summary);
     }
 
     setLoading(false);
@@ -205,6 +251,130 @@ export default function WorkerProfileScreen() {
     }, 0);
     return () => clearTimeout(timer);
   }, [loadProfile, loadServices, loadAvailableCategories]);
+
+  // Avatar Photo Pick & Upload
+  const handlePickAvatar = async (source: 'camera' | 'gallery') => {
+    if (!user?.id || uploadingAvatar) return;
+    hapticLight();
+    setAvatarError(null);
+
+    try {
+      if (source === 'camera') {
+        if (Platform.OS === 'web') {
+          setAvatarError('Camera capture is only available on mobile devices. Please choose from gallery.');
+          return;
+        }
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setAvatarError('Camera permission is required to take a profile photo.');
+          return;
+        }
+      } else if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setAvatarError('Photo library permission is required to choose a profile photo.');
+          return;
+        }
+      }
+
+      const pickerOptions: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      };
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync(pickerOptions)
+          : await ImagePicker.launchImageLibraryAsync(pickerOptions);
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      const asset = result.assets[0];
+      if (!asset?.uri) return;
+
+      setShowAvatarSheet(false);
+      setUploadingAvatar(true);
+
+      const { error } = await uploadProfileAvatar(user.id, asset.uri);
+      if (error) {
+        setAvatarError(error.message);
+        setShowAvatarSheet(true);
+        return;
+      }
+
+      await refreshProfile();
+      hapticSuccess();
+      setToastMessage('Profile photo updated!');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unable to update profile photo.';
+      setAvatarError(msg);
+      setShowAvatarSheet(true);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  // Open Personal Account Details Sheet
+  const handleOpenAccountSheet = () => {
+    hapticSelection();
+    setFullNameInput(profile?.full_name || '');
+    setAgeInput(
+      profile?.age !== null && profile?.age !== undefined ? String(profile.age) : ''
+    );
+    setPhoneInput(profile?.phone || '');
+    setAccountError(null);
+    setShowAccountSheet(true);
+  };
+
+  // Save Personal Account Details (Full Name, Age, Phone)
+  const handleSaveAccountDetails = async () => {
+    if (!user?.id || savingAccount) return;
+
+    const cleanName = fullNameInput.trim();
+    if (cleanName.length < 2) {
+      setAccountError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    const ageCheck = validateAge(ageInput);
+    if (!ageCheck.isValid || ageCheck.value === null) {
+      setAccountError(ageCheck.error || 'Please enter a valid age.');
+      return;
+    }
+
+    const phoneCheck = validatePhoneNumber(phoneInput);
+    if (!phoneCheck.isValid) {
+      setAccountError(phoneCheck.error || 'Please enter a valid PH mobile number.');
+      return;
+    }
+
+    setAccountError(null);
+    setSavingAccount(true);
+
+    try {
+      const { error } = await updateProfile(user.id, {
+        full_name: cleanName,
+        age: ageCheck.value,
+        phone: phoneCheck.normalized,
+      });
+
+      if (error) {
+        setAccountError(error.message);
+        return;
+      }
+
+      await refreshProfile();
+      hapticSuccess();
+      setShowAccountSheet(false);
+      setToastMessage('Personal details updated.');
+    } finally {
+      setSavingAccount(false);
+    }
+  };
 
   // Save / Update Worker Profile
   const handleSaveProfile = async () => {
@@ -274,7 +444,6 @@ export default function WorkerProfileScreen() {
       return;
     }
 
-    // Local check for duplicate category
     const alreadyExists = workerServices.some((s) => s.category_id === newServiceCategoryId);
     if (alreadyExists) {
       setAddServiceError('You already added this service.');
@@ -299,7 +468,6 @@ export default function WorkerProfileScreen() {
         setNewServiceDescription('');
         hapticSuccess();
         setServicesToast(`${data.category?.name || 'Service'} added.`);
-        // Select next available category if any
         const nextAvail = availableCategories.find(
           (c) => c.id !== data.category_id && !workerServices.some((s) => s.category_id === c.id)
         );
@@ -367,12 +535,13 @@ export default function WorkerProfileScreen() {
     }
   };
 
-  const handleSignOut = async () => {
+  const handleConfirmSignOut = async () => {
     setSigningOut(true);
     try {
       await signOut();
     } finally {
       setSigningOut(false);
+      setShowSignOutSheet(false);
     }
   };
 
@@ -389,31 +558,127 @@ export default function WorkerProfileScreen() {
     (user?.email ? user.email.split('@')[0] : 'FixMo Worker');
 
   const displayEmail = user?.email || '';
+  const isVerified = workerProfile?.verification_status === 'verified';
   const docStats = countUploadedWorkerDocuments(workerProfile);
   const verificationBadge = getVerificationBadge(workerProfile?.verification_status);
+  const avatarSource = profile?.avatar_url ? { uri: profile.avatar_url } : undefined;
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+    <View style={styles.screen}>
+      <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.pageTitle}>Profile</Text>
+        {/* V3 Atmospheric Profile Hero + 3-Tile Technician Bento Metrics Overlap */}
+        <AtmosphericHeader
+          tone="navy"
+          overlapSlot={
+            <View style={styles.bentoMetricsRow}>
+              <StaggerReveal index={0} style={styles.metricCell}>
+                <View style={styles.metricTile}>
+                  <View style={[styles.metricIconDot, { backgroundColor: Colors.warningLight }]}>
+                    <Ionicons name="star" size={14} color={Colors.warningDark} />
+                  </View>
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {ratingSummary.averageRating !== null
+                      ? ratingSummary.averageRating.toFixed(1)
+                      : 'New'}
+                  </Text>
+                  <Text style={styles.metricLabel} numberOfLines={1}>
+                    Rating
+                  </Text>
+                </View>
+              </StaggerReveal>
 
-        {/* Simplified Grouped Profile Header Card */}
-        <Card variant="grouped" padding="lg" style={styles.headerCard}>
-          <View style={styles.profileRow}>
-            <Avatar
-              name={displayName}
-              size="xl"
-              isVerified={workerProfile?.verification_status === 'verified'}
-            />
-            <View style={styles.profileInfo}>
-              <View style={styles.nameBadgeRow}>
-                <Text style={styles.userName} numberOfLines={1}>
-                  {displayName}
-                </Text>
+              <StaggerReveal index={1} style={styles.metricCell}>
+                <View style={styles.metricTile}>
+                  <View style={[styles.metricIconDot, { backgroundColor: Colors.successLight }]}>
+                    <Ionicons name="checkmark-done" size={14} color={Colors.successDark} />
+                  </View>
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {completedJobsCount}
+                  </Text>
+                  <Text style={styles.metricLabel} numberOfLines={1}>
+                    Jobs Done
+                  </Text>
+                </View>
+              </StaggerReveal>
+
+              <StaggerReveal index={2} style={styles.metricCell}>
+                <ScalePressable
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  haptic="selection"
+                  onPress={() => router.push('/(worker)/documents')}
+                  contentStyle={styles.metricTile}
+                >
+                  <View
+                    style={[
+                      styles.metricIconDot,
+                      {
+                        backgroundColor: docStats.allUploaded
+                          ? Colors.successLight
+                          : Colors.accentLight,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={14}
+                      color={docStats.allUploaded ? Colors.successDark : Colors.accent}
+                    />
+                  </View>
+                  <Text style={styles.metricValue} numberOfLines={1}>
+                    {docStats.uploaded}/{docStats.total}
+                  </Text>
+                  <Text style={styles.metricLabel} numberOfLines={1}>
+                    Docs
+                  </Text>
+                </ScalePressable>
+              </StaggerReveal>
+            </View>
+          }
+        >
+          <View style={styles.heroProfileRow}>
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Update profile photo"
+              disabled={uploadingAvatar}
+              haptic="selection"
+              onPress={() => {
+                setAvatarError(null);
+                setShowAvatarSheet(true);
+              }}
+              contentStyle={styles.avatarTouchWrap}
+            >
+              <Avatar
+                name={displayName}
+                source={avatarSource}
+                size="xl"
+                isVerified={isVerified}
+              />
+              <View style={styles.cameraEditBadge}>
+                {uploadingAvatar ? (
+                  <ActivityIndicator size="small" color={Colors.textInverse} />
+                ) : (
+                  <Ionicons name="camera" size={13} color={Colors.textInverse} />
+                )}
+              </View>
+            </ScalePressable>
+
+            <View style={styles.heroIdentity}>
+              <Text style={styles.heroName} numberOfLines={1}>
+                {displayName}
+              </Text>
+              <Text style={styles.heroHandle} numberOfLines={1}>
+                {usernameHandle}
+                {workerProfile?.experience_years !== null &&
+                workerProfile?.experience_years !== undefined
+                  ? ` • ${workerProfile.experience_years} yrs exp`
+                  : ''}
+              </Text>
+              <View style={styles.heroBadgeRow}>
                 <StatusBadge
                   label={verificationBadge.label}
                   status={verificationBadge.status}
@@ -421,212 +686,336 @@ export default function WorkerProfileScreen() {
                   showDot
                 />
               </View>
-              <Text style={styles.userHandle}>{usernameHandle}</Text>
-              <Text style={styles.userRole} numberOfLines={2}>
-                Skilled Worker
-                {workerProfile?.service_area ? ` • ${workerProfile.service_area}` : ''}
-                {workerProfile?.experience_years !== null &&
-                workerProfile?.experience_years !== undefined
-                  ? ` • ${workerProfile.experience_years} yrs exp`
-                  : ''}
-              </Text>
               {displayEmail ? (
-                <Text style={styles.userEmail} numberOfLines={1}>
+                <Text style={styles.heroEmail} numberOfLines={1}>
                   {displayEmail}
                 </Text>
               ) : null}
             </View>
           </View>
+        </AtmosphericHeader>
 
+        <View style={styles.bodyContainer}>
+          {/* Active Trades Strip */}
           {workerServices.length > 0 ? (
-            <>
-              <Divider spacing={Spacing.md} />
-              <View style={styles.skillsSummaryRow}>
-                {workerServices.map((ws) => (
-                  <View key={ws.id} style={styles.skillSummaryPill}>
-                    <Ionicons
-                      name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
-                      size={13}
-                      color={Colors.accent}
-                    />
-                    <Text style={styles.skillSummaryPillText}>
-                      {ws.category?.name || 'Service'}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </>
-          ) : null}
-        </Card>
-
-        {/* Section: Worker Management */}
-        <Text style={styles.sectionHeading}>Worker Management</Text>
-        <Card variant="grouped" padding="none" style={styles.groupedSection}>
-          <ListItem
-            leftIcon="person-circle-outline"
-            tone="accent"
-            title="Worker Profile"
-            subtitle="Bio, experience, area & availability"
-            rightElement={
-              <StatusBadge
-                label={
-                  loading
-                    ? 'Loading'
-                    : workerProfile
-                    ? workerProfile.availability_status === 'available'
-                      ? 'Available'
-                      : 'Unavailable'
-                    : 'Set Up'
-                }
-                status={
-                  loading
-                    ? 'neutral'
-                    : workerProfile
-                    ? workerProfile.availability_status === 'available'
-                      ? 'success'
-                      : 'neutral'
-                    : 'warning'
-                }
-                size="sm"
-              />
-            }
-            showChevron
-            onPress={() => {
-              hapticSelection();
-              setFormError(null);
-              setExperienceError('');
-              setShowWorkerProfileModal(true);
-            }}
-          />
-
-          <ListItem
-            leftIcon="document-text-outline"
-            tone={docStats.allUploaded ? 'success' : 'warning'}
-            title="Verification Documents"
-            subtitle="Barangay Tinago worker clearances"
-            rightElement={
-              <StatusBadge
-                label={loading ? 'Loading' : `${docStats.uploaded}/4`}
-                status={docStats.allUploaded ? 'success' : 'warning'}
-                size="sm"
-              />
-            }
-            showChevron
-            onPress={() => {
-              hapticSelection();
-              router.push('/(worker)/documents');
-            }}
-          />
-
-          <ListItem
-            leftIcon="construct-outline"
-            tone={workerServices.length > 0 ? 'success' : 'warning'}
-            title="My Services"
-            subtitle="Trades and repair categories offered"
-            rightElement={
-              <StatusBadge
-                label={
-                  loadingServices
-                    ? 'Loading'
-                    : workerServices.length > 0
-                    ? `${workerServices.length} Active`
-                    : 'Add'
-                }
-                status={
-                  loadingServices
-                    ? 'neutral'
-                    : workerServices.length > 0
-                    ? 'success'
-                    : 'warning'
-                }
-                size="sm"
-              />
-            }
-            showChevron
-            isLast
-            onPress={() => {
-              hapticSelection();
-              setIsAddingService(false);
-              setAddServiceError(null);
-              setShowServicesModal(true);
-            }}
-          />
-        </Card>
-
-        {/* Section: Support & Info */}
-        <Text style={styles.sectionHeading}>Support & Info</Text>
-        <Card variant="grouped" padding="none" style={styles.groupedSection}>
-          <ListItem
-            leftIcon="help-circle-outline"
-            title="Worker Community Hotline"
-            subtitle="Barangay Tinago Hall Support Desk"
-            showChevron
-            onPress={() => {
-              hapticSelection();
-              setInfoModal('hotline');
-            }}
-          />
-          <ListItem
-            leftIcon="information-circle-outline"
-            title="About FixMo"
-            subtitle="Barangay Tinago service network"
-            showChevron
-            isLast
-            onPress={() => {
-              hapticSelection();
-              setInfoModal('about');
-            }}
-          />
-        </Card>
-
-        {/* Sign Out Button */}
-        <View style={styles.signOutContainer}>
-          <Button
-            title={signingOut ? 'Signing Out...' : 'Sign Out'}
-            variant="outline"
-            size="md"
-            loading={signingOut}
-            onPress={handleSignOut}
-            fullWidth
-            leftIcon={<Ionicons name="log-out-outline" size={18} color={Colors.error} />}
-            textStyle={{ color: Colors.error }}
-            style={{ borderColor: Colors.errorBorder, backgroundColor: Colors.surface }}
-          />
-        </View>
-
-        {/* Footer + Collapsible Dev Tools (only in __DEV__) */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>FixMo • Skilled Worker</Text>
-          <Text style={styles.footerSubtext}>Barangay Tinago Skilled Worker Network</Text>
-
-          {__DEV__ ? (
-            <View style={styles.devToolsWrap}>
-              <Pressable
-                onPress={() => setShowDevTools((prev) => !prev)}
-                style={styles.devToggleBtn}
-              >
-                <Text style={styles.devToggleText}>
-                  {showDevTools ? 'Hide Developer Tools' : 'Developer Tools'}
-                </Text>
-              </Pressable>
-
-              {showDevTools ? (
-                <View style={styles.devToolsPanel}>
-                  <SupabaseConnectionCard />
-                  <Button
-                    title="Open Design System Showcase"
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    onPress={() => router.push('/design-system')}
-                    style={{ marginTop: Spacing.sm }}
-                  />
+            <StaggerReveal index={2}>
+              <Card variant="grouped" padding="md" style={styles.skillsCard}>
+                <View style={styles.skillsHeaderRow}>
+                  <Text style={styles.skillsHeaderLabel}>Active Trades</Text>
+                  <Pressable
+                    hitSlop={8}
+                    onPress={() => {
+                      hapticSelection();
+                      setIsAddingService(false);
+                      setAddServiceError(null);
+                      setShowServicesModal(true);
+                    }}
+                  >
+                    <Text style={styles.skillsManageLink}>Manage</Text>
+                  </Pressable>
                 </View>
-              ) : null}
-            </View>
+                <View style={styles.skillsSummaryRow}>
+                  {workerServices.map((ws) => (
+                    <View key={ws.id} style={styles.skillSummaryPill}>
+                      <Ionicons
+                        name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
+                        size={13}
+                        color={Colors.accent}
+                      />
+                      <Text style={styles.skillSummaryPillText}>
+                        {ws.category?.name || 'Service'}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </Card>
+            </StaggerReveal>
           ) : null}
+
+          {/* Section: Worker Management */}
+          <StaggerReveal index={3}>
+            <Text style={styles.sectionHeading}>Worker Management</Text>
+            <Card variant="grouped" padding="none" style={styles.groupedSection}>
+              <ListItem
+                leftIcon="person-outline"
+                tone="accent"
+                title="Personal Details"
+                subtitle={
+                  profile?.phone
+                    ? `${profile.phone}${profile.age ? ` • ${profile.age} yrs old` : ''}`
+                    : 'Full name, age & mobile number'
+                }
+                showChevron
+                onPress={handleOpenAccountSheet}
+              />
+
+              <ListItem
+                leftIcon="briefcase-outline"
+                tone="accent"
+                title="Worker Profile"
+                subtitle="Bio, experience, area & availability"
+                rightElement={
+                  <StatusBadge
+                    label={
+                      loading
+                        ? 'Loading'
+                        : workerProfile
+                        ? workerProfile.availability_status === 'available'
+                          ? 'Available'
+                          : 'Unavailable'
+                        : 'Set Up'
+                    }
+                    status={
+                      loading
+                        ? 'neutral'
+                        : workerProfile
+                        ? workerProfile.availability_status === 'available'
+                          ? 'success'
+                          : 'neutral'
+                        : 'warning'
+                    }
+                    size="sm"
+                  />
+                }
+                showChevron
+                onPress={() => {
+                  hapticSelection();
+                  setFormError(null);
+                  setExperienceError('');
+                  setShowWorkerProfileModal(true);
+                }}
+              />
+
+              <ListItem
+                leftIcon="document-text-outline"
+                tone={docStats.allUploaded ? 'success' : 'warning'}
+                title="Verification Center"
+                subtitle="Barangay Tinago worker clearances"
+                rightElement={
+                  <StatusBadge
+                    label={loading ? 'Loading' : `${docStats.uploaded}/4`}
+                    status={docStats.allUploaded ? 'success' : 'warning'}
+                    size="sm"
+                  />
+                }
+                showChevron
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(worker)/documents');
+                }}
+              />
+
+              <ListItem
+                leftIcon="construct-outline"
+                tone={workerServices.length > 0 ? 'success' : 'warning'}
+                title="My Services"
+                subtitle="Trades and repair categories offered"
+                rightElement={
+                  <StatusBadge
+                    label={
+                      loadingServices
+                        ? 'Loading'
+                        : workerServices.length > 0
+                        ? `${workerServices.length} Active`
+                        : 'Add'
+                    }
+                    status={
+                      loadingServices
+                        ? 'neutral'
+                        : workerServices.length > 0
+                        ? 'success'
+                        : 'warning'
+                    }
+                    size="sm"
+                  />
+                }
+                showChevron
+                isLast
+                onPress={() => {
+                  hapticSelection();
+                  setIsAddingService(false);
+                  setAddServiceError(null);
+                  setShowServicesModal(true);
+                }}
+              />
+            </Card>
+          </StaggerReveal>
+
+          {/* Section: Support & Info */}
+          <StaggerReveal index={4}>
+            <Text style={styles.sectionHeading}>Support & Info</Text>
+            <Card variant="grouped" padding="none" style={styles.groupedSection}>
+              <ListItem
+                leftIcon="help-circle-outline"
+                title="Worker Community Hotline"
+                subtitle="Barangay Tinago Hall Support Desk"
+                showChevron
+                onPress={() => {
+                  hapticSelection();
+                  setInfoModal('hotline');
+                }}
+              />
+              <ListItem
+                leftIcon="information-circle-outline"
+                title="About FixMo"
+                subtitle="Barangay Tinago service network"
+                showChevron
+                isLast
+                onPress={() => {
+                  hapticSelection();
+                  setInfoModal('about');
+                }}
+              />
+            </Card>
+          </StaggerReveal>
+
+          {/* Sign Out Button */}
+          <StaggerReveal index={5} style={styles.signOutContainer}>
+            <Button
+              title={signingOut ? 'Signing Out...' : 'Sign Out'}
+              variant="outline"
+              size="md"
+              loading={signingOut}
+              onPress={() => {
+                hapticSelection();
+                setShowSignOutSheet(true);
+              }}
+              fullWidth
+              leftIcon={<Ionicons name="log-out-outline" size={18} color={Colors.error} />}
+              textStyle={{ color: Colors.error }}
+              style={{ borderColor: Colors.errorBorder, backgroundColor: Colors.surface }}
+            />
+          </StaggerReveal>
+
+          {/* Footer + Collapsible Dev Tools (only in __DEV__) */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>FixMo • Skilled Worker</Text>
+            <Text style={styles.footerSubtext}>Barangay Tinago Skilled Worker Network</Text>
+
+            {__DEV__ ? (
+              <View style={styles.devToolsWrap}>
+                <Pressable
+                  onPress={() => setShowDevTools((prev) => !prev)}
+                  style={styles.devToggleBtn}
+                >
+                  <Text style={styles.devToggleText}>
+                    {showDevTools ? 'Hide Developer Tools' : 'Developer Tools'}
+                  </Text>
+                </Pressable>
+
+                {showDevTools ? (
+                  <View style={styles.devToolsPanel}>
+                    <SupabaseConnectionCard />
+                    <Button
+                      title="Open Design System Showcase"
+                      variant="secondary"
+                      size="sm"
+                      fullWidth
+                      onPress={() => router.push('/design-system')}
+                      style={{ marginTop: Spacing.sm }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         </View>
       </ScrollView>
+
+      {/* ==================== AVATAR PHOTO PICKER SHEET ==================== */}
+      <FormBottomSheet
+        visible={showAvatarSheet}
+        onClose={() => setShowAvatarSheet(false)}
+        title="Profile Photo"
+        subtitle="Use a clear photo so Barangay Tinago residents can recognize you."
+      >
+        {avatarError ? (
+          <ErrorMessage message={avatarError} style={styles.messageBanner} />
+        ) : null}
+
+        <View style={styles.avatarSheetActions}>
+          {Platform.OS !== 'web' ? (
+            <ScalePressable
+              haptic="selection"
+              onPress={() => void handlePickAvatar('camera')}
+              contentStyle={styles.avatarOptionBtn}
+            >
+              <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.accentLight }]}>
+                <Ionicons name="camera-outline" size={20} color={Colors.accent} />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.avatarOptionTitle}>Take Photo</Text>
+                <Text style={styles.avatarOptionSub}>Use your camera for a fresh headshot</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </ScalePressable>
+          ) : null}
+
+          <ScalePressable
+            haptic="selection"
+            onPress={() => void handlePickAvatar('gallery')}
+            contentStyle={styles.avatarOptionBtn}
+          >
+            <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.successLight }]}>
+              <Ionicons name="images-outline" size={20} color={Colors.successDark} />
+            </View>
+            <View style={styles.flexOne}>
+              <Text style={styles.avatarOptionTitle}>Choose from Gallery</Text>
+              <Text style={styles.avatarOptionSub}>Select an existing photo from your device</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+          </ScalePressable>
+        </View>
+      </FormBottomSheet>
+
+      {/* ==================== PERSONAL ACCOUNT DETAILS SHEET ==================== */}
+      <FormBottomSheet
+        visible={showAccountSheet}
+        onClose={() => {
+          if (!savingAccount) setShowAccountSheet(false);
+        }}
+        title="Personal Details"
+        subtitle="Keep your contact details accurate for Barangay Tinago residents."
+        primaryLabel={savingAccount ? 'Saving...' : 'Save Changes'}
+        primaryLoading={savingAccount}
+        onPrimaryPress={() => void handleSaveAccountDetails()}
+        secondaryLabel="Cancel"
+        onSecondaryPress={() => setShowAccountSheet(false)}
+      >
+        {accountError ? (
+          <ErrorMessage message={accountError} style={styles.messageBanner} />
+        ) : null}
+
+        <TextInput
+          label="Full Name"
+          surface="subtle"
+          placeholder="e.g. Juan Dela Cruz"
+          value={fullNameInput}
+          onChangeText={setFullNameInput}
+          containerStyle={styles.fieldSpacing}
+        />
+
+        <TextInput
+          label="Age"
+          surface="subtle"
+          placeholder="e.g. 32"
+          value={ageInput}
+          onChangeText={setAgeInput}
+          keyboardType="numeric"
+          containerStyle={styles.fieldSpacing}
+        />
+
+        <TextInput
+          label="Phone Number"
+          surface="subtle"
+          placeholder="e.g. 0917 123 4567"
+          value={phoneInput}
+          onChangeText={setPhoneInput}
+          keyboardType="phone-pad"
+          helperText="Philippine mobile number (+63 or 09 format)"
+          containerStyle={styles.fieldSpacing}
+        />
+      </FormBottomSheet>
 
       {/* ==================== WORKER PROFILE CUSTOMIZATION MODAL ==================== */}
       <Modal
@@ -651,14 +1040,12 @@ export default function WorkerProfileScreen() {
               contentContainerStyle={styles.modalScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              {/* Loading State */}
               {loading && (
                 <Card variant="grouped" style={styles.stateCard}>
                   <LoadingIndicator size="small" message="Loading worker profile..." />
                 </Card>
               )}
 
-              {/* Load Error State */}
               {!loading && loadError && (
                 <Card variant="grouped" style={styles.stateCard}>
                   <ErrorMessage
@@ -669,7 +1056,6 @@ export default function WorkerProfileScreen() {
                 </Card>
               )}
 
-              {/* Empty / Initial Setup State */}
               {!loading && !loadError && !workerProfile && (
                 <Card variant="grouped" style={styles.formCard}>
                   <Text style={styles.cardHeaderTitle}>Create Worker Profile</Text>
@@ -715,7 +1101,6 @@ export default function WorkerProfileScreen() {
                     containerStyle={styles.fieldSpacing}
                   />
 
-                  {/* Availability Control */}
                   <View style={styles.fieldSpacing}>
                     <Text style={styles.controlLabel}>Availability Status</Text>
                     <View style={styles.availabilityRow}>
@@ -787,7 +1172,6 @@ export default function WorkerProfileScreen() {
                     </View>
                   </View>
 
-                  {/* Read-Only Pending Notice */}
                   <View style={styles.pendingNoticeBox}>
                     <Ionicons
                       name="information-circle-outline"
@@ -811,7 +1195,6 @@ export default function WorkerProfileScreen() {
                 </Card>
               )}
 
-              {/* Active Worker Profile Edit Card */}
               {!loading && !loadError && workerProfile && (
                 <Card variant="grouped" style={styles.formCard}>
                   <View style={styles.verificationBanner}>
@@ -870,7 +1253,6 @@ export default function WorkerProfileScreen() {
                     containerStyle={styles.fieldSpacing}
                   />
 
-                  {/* Availability Control */}
                   <View style={styles.fieldSpacing}>
                     <Text style={styles.controlLabel}>Availability Status</Text>
                     <View style={styles.availabilityRow}>
@@ -1005,14 +1387,12 @@ export default function WorkerProfileScreen() {
               contentContainerStyle={styles.modalScrollContent}
               keyboardShouldPersistTaps="handled"
             >
-              {/* Loading Services State */}
               {loadingServices && (
                 <Card variant="grouped" style={styles.stateCard}>
                   <LoadingIndicator size="small" message="Loading services..." />
                 </Card>
               )}
 
-              {/* Services Load Error */}
               {!loadingServices && servicesError && (
                 <Card variant="grouped" style={styles.stateCard}>
                   <ErrorMessage
@@ -1023,7 +1403,6 @@ export default function WorkerProfileScreen() {
                 </Card>
               )}
 
-              {/* Add Service Form Card */}
               {isAddingService && (
                 <Card variant="grouped" style={styles.formCard}>
                   <Text style={styles.cardHeaderTitle}>Add Service Category</Text>
@@ -1035,7 +1414,6 @@ export default function WorkerProfileScreen() {
                     <ErrorMessage message={addServiceError} style={styles.messageBanner} />
                   )}
 
-                  {/* Dynamic Category Selector */}
                   <View style={styles.fieldSpacing}>
                     <Text style={styles.controlLabel}>Select Category</Text>
                     {loadingCategories ? (
@@ -1097,7 +1475,6 @@ export default function WorkerProfileScreen() {
                     )}
                   </View>
 
-                  {/* Service Description Input */}
                   <TextInput
                     label="Service Description (Optional)"
                     surface="subtle"
@@ -1130,7 +1507,6 @@ export default function WorkerProfileScreen() {
                 </Card>
               )}
 
-              {/* Empty Services State */}
               {!loadingServices &&
                 !servicesError &&
                 workerServices.length === 0 &&
@@ -1146,7 +1522,6 @@ export default function WorkerProfileScreen() {
                   </Card>
                 )}
 
-              {/* Services List */}
               {!loadingServices && !servicesError && workerServices.length > 0 && (
                 <View style={styles.servicesList}>
                   {deleteError && (
@@ -1160,7 +1535,6 @@ export default function WorkerProfileScreen() {
 
                     return (
                       <Card key={service.id} variant="grouped" style={styles.serviceItemCard}>
-                        {/* Top Row: Category Info & Actions */}
                         <View style={styles.serviceCardTopRow}>
                           <View style={styles.serviceCategoryHeader}>
                             <View style={styles.serviceIconCircle}>
@@ -1220,7 +1594,6 @@ export default function WorkerProfileScreen() {
                           )}
                         </View>
 
-                        {/* Display Description (When not editing) */}
                         {!isEditing && service.service_description ? (
                           <View style={styles.serviceDescriptionBox}>
                             <Text style={styles.serviceDescriptionLabel}>Worker Notes</Text>
@@ -1230,7 +1603,6 @@ export default function WorkerProfileScreen() {
                           </View>
                         ) : null}
 
-                        {/* Inline Edit Form */}
                         {isEditing && (
                           <View style={styles.inlineEditContainer}>
                             <Text style={styles.inlineEditNotice}>
@@ -1272,7 +1644,6 @@ export default function WorkerProfileScreen() {
                           </View>
                         )}
 
-                        {/* Inline Delete Confirmation */}
                         {isPendingDelete && (
                           <View style={styles.deleteConfirmBanner}>
                             <View style={styles.deleteConfirmTextRow}>
@@ -1318,6 +1689,23 @@ export default function WorkerProfileScreen() {
         </SafeAreaView>
       </Modal>
 
+      {/* Sign Out Confirmation Bottom Sheet */}
+      <ConfirmBottomSheet
+        visible={showSignOutSheet}
+        onClose={() => {
+          if (!signingOut) setShowSignOutSheet(false);
+        }}
+        title="Sign Out of FixMo?"
+        subtitle="You can sign back in anytime to manage your Barangay Tinago job orders."
+        iconName="log-out-outline"
+        iconTone="error"
+        cancelLabel="Cancel"
+        confirmLabel={signingOut ? 'Signing Out...' : 'Sign Out'}
+        confirmVariant="danger"
+        confirmLoading={signingOut}
+        onConfirm={() => void handleConfirmSignOut()}
+      />
+
       {/* Hotline / About Info Bottom Sheet */}
       <ConfirmBottomSheet
         visible={infoModal !== null}
@@ -1340,67 +1728,130 @@ export default function WorkerProfileScreen() {
         tone="success"
         onHide={() => setToastMessage(null)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
+    minWidth: 0,
   },
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
+    gap: Spacing.lg,
   },
-  pageTitle: {
-    fontSize: Typography.sizes.xxl,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: Spacing.md,
-  },
-  headerCard: {
-    marginBottom: Spacing.lg,
-  },
-  profileRow: {
+  heroProfileRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
   },
-  profileInfo: {
-    flex: 1,
+  avatarTouchWrap: {
+    position: 'relative',
   },
-  nameBadgeRow: {
+  cameraEditBadge: {
+    position: 'absolute',
+    bottom: -2,
+    left: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Colors.accent,
+    borderWidth: 2,
+    borderColor: Colors.heroNavy,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroIdentity: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  heroName: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  heroHandle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.heroTextSubtle,
+  },
+  heroBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.xs,
+    marginTop: 4,
+  },
+  heroEmail: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.heroTextMuted,
+    marginTop: 2,
+  },
+  bentoMetricsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  metricCell: {
+    flex: 1,
+    minWidth: 0,
+  },
+  metricTile: {
+    backgroundColor: Colors.bentoBase,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    paddingVertical: Spacing.sm + 4,
+    paddingHorizontal: Spacing.xs + 2,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    ...Shadows.elevated,
+    gap: 3,
+  },
+  metricIconDot: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 2,
   },
-  userName: {
-    flex: 1,
+  metricValue: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
-  userHandle: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
-    marginBottom: 2,
-  },
-  userRole: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.xs,
-  },
-  userEmail: {
+  metricLabel: {
     fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
-    marginTop: 2,
+    fontWeight: Typography.weights.medium,
+    color: Colors.textSecondary,
+  },
+  bodyContainer: {
+    paddingHorizontal: Spacing.lg,
+  },
+  skillsCard: {
+    marginBottom: Spacing.lg,
+  },
+  skillsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: Spacing.sm,
+  },
+  skillsHeaderLabel: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textSecondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  skillsManageLink: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
   },
   skillsSummaryRow: {
     flexDirection: 'row',
@@ -1411,12 +1862,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.background,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
+    backgroundColor: Colors.bentoTinted,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
     borderRadius: BorderRadius.full,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorderActive,
   },
   skillSummaryPillText: {
     fontSize: Typography.sizes.xxs,
@@ -1435,6 +1886,37 @@ const styles = StyleSheet.create({
   groupedSection: {
     marginBottom: Spacing.lg,
     overflow: 'hidden',
+  },
+  avatarSheetActions: {
+    gap: Spacing.sm,
+  },
+  avatarOptionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.bentoSubtle,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+  },
+  avatarOptionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarOptionTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  avatarOptionSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 1,
   },
   addServicePill: {
     flexDirection: 'row',
