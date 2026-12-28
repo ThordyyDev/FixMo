@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'expo-router';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -169,11 +169,18 @@ export default function WorkerProfileScreen() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [servicesToast, setServicesToast] = useState<string | null>(null);
 
+  // Focus mount guard & synchronous double-tap locks
+  const isMountedRef = useRef<boolean>(true);
+  const savingProfileLockRef = useRef<boolean>(false);
+  const addingServiceLockRef = useRef<boolean>(false);
+  const savingEditLockRef = useRef<boolean>(false);
+  const deletingServiceLockRef = useRef<boolean>(false);
+
   // Load Worker Profile + Metrics
   const loadProfile = useCallback(async () => {
     const userId = user?.id;
     if (!userId) {
-      setLoading(false);
+      if (isMountedRef.current) setLoading(false);
       return;
     }
 
@@ -185,6 +192,8 @@ export default function WorkerProfileScreen() {
       getWorkerServiceRequests(userId),
       getReviewsForWorker(userId),
     ]);
+
+    if (!isMountedRef.current) return;
 
     if (wpRes.error) {
       setLoadError(wpRes.error.message);
@@ -221,7 +230,7 @@ export default function WorkerProfileScreen() {
   const loadServices = useCallback(async () => {
     const userId = user?.id;
     if (!userId) {
-      setLoadingServices(false);
+      if (isMountedRef.current) setLoadingServices(false);
       return;
     }
 
@@ -229,6 +238,7 @@ export default function WorkerProfileScreen() {
     setServicesError(null);
 
     const { data, error } = await getWorkerServices(userId);
+    if (!isMountedRef.current) return;
 
     if (error) {
       setServicesError(error.message);
@@ -243,6 +253,7 @@ export default function WorkerProfileScreen() {
   const loadAvailableCategories = useCallback(async () => {
     setLoadingCategories(true);
     const { data } = await getServiceCategories();
+    if (!isMountedRef.current) return;
     if (data && data.length > 0) {
       setAvailableCategories(data);
       setNewServiceCategoryId(data[0].id);
@@ -250,14 +261,23 @@ export default function WorkerProfileScreen() {
     setLoadingCategories(false);
   }, []);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
+  useFocusEffect(
+    useCallback(() => {
+      isMountedRef.current = true;
       void loadProfile();
       void loadServices();
+      return () => {
+        isMountedRef.current = false;
+      };
+    }, [loadProfile, loadServices])
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
       void loadAvailableCategories();
     }, 0);
     return () => clearTimeout(timer);
-  }, [loadProfile, loadServices, loadAvailableCategories]);
+  }, [loadAvailableCategories]);
 
   // Avatar Photo Pick & Upload
   const handlePickAvatar = async (source: 'camera' | 'gallery') => {
@@ -413,6 +433,7 @@ export default function WorkerProfileScreen() {
 
   // Save / Update Worker Profile
   const handleSaveProfile = async () => {
+    if (savingProfileLockRef.current) return;
     if (!user?.id) {
       setFormError('Authentication required. Please sign in again.');
       return;
@@ -424,6 +445,7 @@ export default function WorkerProfileScreen() {
       return;
     }
 
+    savingProfileLockRef.current = true;
     setExperienceError('');
     setFormError(null);
     setSaving(true);
@@ -463,12 +485,14 @@ export default function WorkerProfileScreen() {
         }
       }
     } finally {
+      savingProfileLockRef.current = false;
       setSaving(false);
     }
   };
 
   // Add Worker Service
   const handleAddService = async () => {
+    if (addingServiceLockRef.current) return;
     if (!user?.id) {
       setAddServiceError('Authentication required. Please sign in again.');
       return;
@@ -485,6 +509,7 @@ export default function WorkerProfileScreen() {
       return;
     }
 
+    addingServiceLockRef.current = true;
     setAddingService(true);
     setAddServiceError(null);
 
@@ -511,6 +536,7 @@ export default function WorkerProfileScreen() {
         }
       }
     } finally {
+      addingServiceLockRef.current = false;
       setAddingService(false);
     }
   };
@@ -525,7 +551,8 @@ export default function WorkerProfileScreen() {
 
   // Save Service Edit
   const handleSaveEdit = async (serviceId: string) => {
-    if (!user?.id) return;
+    if (savingEditLockRef.current || !user?.id) return;
+    savingEditLockRef.current = true;
     setSavingEdit(true);
     setEditServiceError(null);
 
@@ -545,13 +572,15 @@ export default function WorkerProfileScreen() {
         setServicesToast('Service description updated.');
       }
     } finally {
+      savingEditLockRef.current = false;
       setSavingEdit(false);
     }
   };
 
   // Delete Worker Service
   const handleDeleteService = async (serviceId: string) => {
-    if (!user?.id) return;
+    if (deletingServiceLockRef.current || !user?.id) return;
+    deletingServiceLockRef.current = true;
     setIsDeleting(true);
     setDeleteError(null);
 
@@ -566,6 +595,7 @@ export default function WorkerProfileScreen() {
         setServicesToast('Service removed.');
       }
     } finally {
+      deletingServiceLockRef.current = false;
       setIsDeleting(false);
     }
   };
@@ -602,7 +632,7 @@ export default function WorkerProfileScreen() {
       <StatusBar style="dark" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 28 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance }]}
         keyboardShouldPersistTaps="handled"
       >
         {/* V3.6 Bright Operational Top Title Bar */}
@@ -619,6 +649,7 @@ export default function WorkerProfileScreen() {
           <StatusBadge
             label={verificationBadge.label}
             status={verificationBadge.status}
+            accentScheme="worker"
             size="sm"
             showDot
           />
@@ -780,6 +811,7 @@ export default function WorkerProfileScreen() {
               <ListItem
                 leftIcon="person-outline"
                 tone="accent"
+                accentScheme="worker"
                 title="Personal Details"
                 subtitle={
                   profile?.phone
@@ -793,6 +825,7 @@ export default function WorkerProfileScreen() {
               <ListItem
                 leftIcon="briefcase-outline"
                 tone="accent"
+                accentScheme="worker"
                 title="Worker Profile"
                 subtitle="Bio, experience, area & availability"
                 rightElement={
@@ -815,6 +848,7 @@ export default function WorkerProfileScreen() {
                           : 'neutral'
                         : 'warning'
                     }
+                    accentScheme="worker"
                     size="sm"
                   />
                 }
@@ -830,12 +864,14 @@ export default function WorkerProfileScreen() {
               <ListItem
                 leftIcon="document-text-outline"
                 tone={docStats.allUploaded ? 'success' : 'warning'}
+                accentScheme="worker"
                 title="Verification Center"
                 subtitle="Barangay Tinago worker clearances"
                 rightElement={
                   <StatusBadge
                     label={loading ? 'Loading' : `${docStats.uploaded}/4`}
                     status={docStats.allUploaded ? 'success' : 'warning'}
+                    accentScheme="worker"
                     size="sm"
                   />
                 }
@@ -849,6 +885,7 @@ export default function WorkerProfileScreen() {
               <ListItem
                 leftIcon="construct-outline"
                 tone={workerServices.length > 0 ? 'success' : 'warning'}
+                accentScheme="worker"
                 title="My Services"
                 subtitle="Trades and repair categories offered"
                 rightElement={
@@ -867,6 +904,7 @@ export default function WorkerProfileScreen() {
                         ? 'success'
                         : 'warning'
                     }
+                    accentScheme="worker"
                     size="sm"
                   />
                 }
@@ -888,6 +926,7 @@ export default function WorkerProfileScreen() {
             <Card variant="grouped" padding="none" style={styles.groupedSection}>
               <ListItem
                 leftIcon="help-circle-outline"
+                accentScheme="worker"
                 title="Worker Community Hotline"
                 subtitle="Barangay Tinago Hall Support Desk"
                 showChevron
@@ -898,6 +937,7 @@ export default function WorkerProfileScreen() {
               />
               <ListItem
                 leftIcon="information-circle-outline"
+                accentScheme="worker"
                 title="About FixMo"
                 subtitle="Barangay Tinago service network"
                 showChevron
@@ -915,6 +955,7 @@ export default function WorkerProfileScreen() {
             <Button
               title={signingOut ? 'Signing Out...' : 'Sign Out'}
               variant="outline"
+              accentScheme="worker"
               size="md"
               loading={signingOut}
               onPress={() => {
@@ -950,6 +991,7 @@ export default function WorkerProfileScreen() {
                     <Button
                       title="Open Design System Showcase"
                       variant="secondary"
+                      accentScheme="worker"
                       size="sm"
                       fullWidth
                       onPress={() => router.push('/design-system')}
@@ -966,11 +1008,16 @@ export default function WorkerProfileScreen() {
       {/* ==================== AVATAR PHOTO PICKER SHEET ==================== */}
       <FormBottomSheet
         visible={showAvatarSheet}
-        onClose={() => setShowAvatarSheet(false)}
+        accentScheme="worker"
+        onClose={() => {
+          if (!uploadingAvatar) setShowAvatarSheet(false);
+        }}
         title="Profile Photo"
         subtitle="Use a clear photo so Barangay Tinago residents can recognize you."
         secondaryLabel="Cancel"
-        onSecondaryPress={() => setShowAvatarSheet(false)}
+        onSecondaryPress={() => {
+          if (!uploadingAvatar) setShowAvatarSheet(false);
+        }}
       >
         {avatarError ? (
           <ErrorMessage message={avatarError} style={styles.messageBanner} />
@@ -1033,6 +1080,7 @@ export default function WorkerProfileScreen() {
       {/* ==================== PERSONAL ACCOUNT DETAILS SHEET ==================== */}
       <FormBottomSheet
         visible={showAccountSheet}
+        accentScheme="worker"
         onClose={() => {
           if (!savingAccount) setShowAccountSheet(false);
         }}
@@ -1042,7 +1090,9 @@ export default function WorkerProfileScreen() {
         primaryLoading={savingAccount}
         onPrimaryPress={() => void handleSaveAccountDetails()}
         secondaryLabel="Cancel"
-        onSecondaryPress={() => setShowAccountSheet(false)}
+        onSecondaryPress={() => {
+          if (!savingAccount) setShowAccountSheet(false);
+        }}
       >
         {accountError ? (
           <ErrorMessage message={accountError} style={styles.messageBanner} />
@@ -1051,6 +1101,7 @@ export default function WorkerProfileScreen() {
         <TextInput
           label="Full Name"
           surface="subtle"
+          accentScheme="worker"
           placeholder="e.g. Juan Dela Cruz"
           value={fullNameInput}
           onChangeText={setFullNameInput}
@@ -1060,9 +1111,11 @@ export default function WorkerProfileScreen() {
         <TextInput
           label="Age"
           surface="subtle"
+          accentScheme="worker"
           placeholder="e.g. 32"
           value={ageInput}
-          onChangeText={setAgeInput}
+          onChangeText={(val) => setAgeInput(val.replace(/[^0-9]/g, ''))}
+          maxLength={3}
           keyboardType="numeric"
           containerStyle={styles.fieldSpacing}
         />
@@ -1070,6 +1123,7 @@ export default function WorkerProfileScreen() {
         <TextInput
           label="Phone Number"
           surface="subtle"
+          accentScheme="worker"
           placeholder="e.g. 0917 123 4567"
           value={phoneInput}
           onChangeText={setPhoneInput}
@@ -1130,6 +1184,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Bio"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="Describe your specialties, background, and trades..."
                     value={bio}
                     onChangeText={setBio}
@@ -1141,6 +1196,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Years of Experience"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="e.g. 5"
                     value={experienceYears}
                     onChangeText={(val) => {
@@ -1156,6 +1212,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Service Area"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="e.g. Barangay Tinago, Purok 1-4"
                     value={serviceArea}
                     onChangeText={setServiceArea}
@@ -1249,6 +1306,7 @@ export default function WorkerProfileScreen() {
 
                   <Button
                     title={saving ? 'Creating...' : 'Create Worker Profile'}
+                    accentScheme="worker"
                     loading={saving}
                     onPress={handleSaveProfile}
                     fullWidth
@@ -1262,12 +1320,13 @@ export default function WorkerProfileScreen() {
                   <View style={styles.verificationBanner}>
                     <View style={styles.verificationTopRow}>
                       <View style={styles.verificationTitleGroup}>
-                        <Ionicons name="shield-checkmark" size={18} color={Colors.accent} />
+                        <Ionicons name="shield-checkmark" size={18} color={WorkerTheme.accent} />
                         <Text style={styles.verificationTitle}>Verification Status</Text>
                       </View>
                       <StatusBadge
                         label={verificationBadge.label}
                         status={verificationBadge.status}
+                        accentScheme="worker"
                         size="sm"
                         showDot
                       />
@@ -1282,6 +1341,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Bio"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="Describe your specialties, background, and trades..."
                     value={bio}
                     onChangeText={setBio}
@@ -1293,6 +1353,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Years of Experience"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="e.g. 5"
                     value={experienceYears}
                     onChangeText={(val) => {
@@ -1308,6 +1369,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Service Area"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="e.g. Barangay Tinago, Purok 1-4"
                     value={serviceArea}
                     onChangeText={setServiceArea}
@@ -1388,6 +1450,7 @@ export default function WorkerProfileScreen() {
 
                   <Button
                     title={saving ? 'Saving...' : 'Update Worker Profile'}
+                    accentScheme="worker"
                     loading={saving}
                     onPress={handleSaveProfile}
                     fullWidth
@@ -1433,7 +1496,7 @@ export default function WorkerProfileScreen() {
                     pressed && styles.addServicePillPressed,
                   ]}
                 >
-                  <Ionicons name="add" size={16} color={Colors.accent} />
+                  <Ionicons name="add" size={16} color={WorkerTheme.accent} />
                   <Text style={styles.addServicePillText}>Add</Text>
                 </Pressable>
               ) : undefined
@@ -1509,7 +1572,7 @@ export default function WorkerProfileScreen() {
                                 size={16}
                                 color={
                                   isSelected
-                                    ? Colors.accent
+                                    ? WorkerTheme.accent
                                     : isAlreadyAdded
                                     ? Colors.textTertiary
                                     : Colors.textPrimary
@@ -1540,6 +1603,7 @@ export default function WorkerProfileScreen() {
                   <TextInput
                     label="Service Description (Optional)"
                     surface="subtle"
+                    accentScheme="worker"
                     placeholder="e.g. Household plumbing repairs, leak fixes, fixture installs..."
                     value={newServiceDescription}
                     onChangeText={setNewServiceDescription}
@@ -1550,20 +1614,22 @@ export default function WorkerProfileScreen() {
                   />
 
                   <View style={styles.formButtonRow}>
-                    <Button
-                      title={addingService ? 'Adding...' : 'Add Service'}
-                      loading={addingService}
-                      onPress={handleAddService}
-                      style={styles.flexButton}
-                    />
                     <SecondaryButton
                       title="Cancel"
+                      accentScheme="worker"
                       disabled={addingService}
                       onPress={() => {
                         setIsAddingService(false);
                         setAddServiceError(null);
                       }}
                       style={styles.cancelButton}
+                    />
+                    <Button
+                      title={addingService ? 'Adding...' : 'Add Service'}
+                      accentScheme="worker"
+                      loading={addingService}
+                      onPress={handleAddService}
+                      style={styles.flexButton}
                     />
                   </View>
                 </Card>
@@ -1575,6 +1641,7 @@ export default function WorkerProfileScreen() {
                 !isAddingService && (
                   <Card variant="grouped" style={styles.emptyCard}>
                     <EmptyState
+                      accentScheme="worker"
                       iconName="construct-outline"
                       title="No services added yet."
                       description="Add the trade categories and skills you offer to connect with repair requests in Barangay Tinago."
@@ -1603,7 +1670,7 @@ export default function WorkerProfileScreen() {
                               <Ionicons
                                 name={getCategoryIconName(category?.icon, category?.name)}
                                 size={20}
-                                color={Colors.accent}
+                                color={WorkerTheme.accent}
                               />
                             </View>
                             <View style={styles.serviceNameGroup}>
@@ -1679,6 +1746,7 @@ export default function WorkerProfileScreen() {
                             <TextInput
                               label="Service Description"
                               surface="subtle"
+                              accentScheme="worker"
                               placeholder="e.g. Specializing in emergency leak fixing and pipe work..."
                               value={editingDescription}
                               onChangeText={setEditingDescription}
@@ -1688,19 +1756,21 @@ export default function WorkerProfileScreen() {
                             />
 
                             <View style={styles.formButtonRow}>
-                              <Button
-                                title={savingEdit ? 'Saving...' : 'Save Description'}
-                                loading={savingEdit}
-                                onPress={() => handleSaveEdit(service.id)}
-                                size="sm"
-                                style={styles.flexButton}
-                              />
                               <SecondaryButton
                                 title="Cancel"
+                                accentScheme="worker"
                                 disabled={savingEdit}
                                 onPress={() => setEditingServiceId(null)}
                                 size="sm"
                                 style={styles.cancelButton}
+                              />
+                              <Button
+                                title={savingEdit ? 'Saving...' : 'Save Description'}
+                                accentScheme="worker"
+                                loading={savingEdit}
+                                onPress={() => handleSaveEdit(service.id)}
+                                size="sm"
+                                style={styles.flexButton}
                               />
                             </View>
                           </View>
@@ -1719,6 +1789,7 @@ export default function WorkerProfileScreen() {
                             <View style={styles.deleteConfirmButtons}>
                               <SecondaryButton
                                 title="Cancel"
+                                accentScheme="worker"
                                 disabled={isDeleting}
                                 onPress={() => setDeletingServiceId(null)}
                                 size="sm"
@@ -1726,6 +1797,7 @@ export default function WorkerProfileScreen() {
                               />
                               <Button
                                 title={isDeleting ? 'Removing...' : 'Remove'}
+                                accentScheme="worker"
                                 loading={isDeleting}
                                 onPress={() => handleDeleteService(service.id)}
                                 variant="danger"
@@ -1754,6 +1826,7 @@ export default function WorkerProfileScreen() {
       {/* Sign Out Confirmation Bottom Sheet */}
       <ConfirmBottomSheet
         visible={showSignOutSheet}
+        accentScheme="worker"
         onClose={() => {
           if (!signingOut) setShowSignOutSheet(false);
         }}
@@ -1771,6 +1844,7 @@ export default function WorkerProfileScreen() {
       {/* Hotline / About Info Bottom Sheet */}
       <ConfirmBottomSheet
         visible={infoModal !== null}
+        accentScheme="worker"
         onClose={() => setInfoModal(null)}
         title={infoModal === 'hotline' ? 'Worker Community Hotline' : 'About FixMo'}
         subtitle={
@@ -1852,7 +1926,7 @@ const styles = StyleSheet.create({
   cameraEditBadge: {
     position: 'absolute',
     bottom: -2,
-    left: -2,
+    right: -2,
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -2028,7 +2102,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 6,
     borderRadius: BorderRadius.full,
@@ -2039,7 +2115,7 @@ const styles = StyleSheet.create({
   addServicePillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
-    color: Colors.accent,
+    color: WorkerTheme.accent,
   },
   stateCard: {
     padding: Spacing.xl,
@@ -2093,8 +2169,8 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   categorySelectChipSelected: {
-    borderColor: Colors.accent,
-    backgroundColor: Colors.accentLight,
+    borderColor: WorkerTheme.accent,
+    backgroundColor: WorkerTheme.accentLight,
   },
   categorySelectChipAdded: {
     opacity: 0.65,
@@ -2105,7 +2181,7 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
   },
   categorySelectChipTextSelected: {
-    color: Colors.accent,
+    color: WorkerTheme.accent,
     fontWeight: Typography.weights.bold,
   },
   categorySelectChipTextAdded: {
@@ -2213,7 +2289,7 @@ const styles = StyleSheet.create({
     marginTop: Spacing.xs,
   },
   flexButton: {
-    flex: 2,
+    flex: 1.5,
   },
   cancelButton: {
     flex: 1,
@@ -2243,7 +2319,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: Colors.accentLight,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2342,7 +2420,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   deleteConfirmBtn: {
-    flex: 1,
+    flex: 1.5,
   },
   signOutContainer: {
     marginTop: Spacing.xs,

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -9,8 +9,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -26,6 +26,7 @@ import {
   AnimatedProgressBar,
   Button,
   ErrorMessage,
+  FormBottomSheet,
   Header,
   ImageLightboxModal,
   LoadingIndicator,
@@ -35,7 +36,6 @@ import {
   ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
-import { useFloatingTabClearance } from '@/hooks';
 import {
   countUploadedWorkerDocuments,
   getSignedWorkerDocumentUrl,
@@ -44,13 +44,13 @@ import {
   uploadWorkerVerificationDocument,
   WORKER_DOCUMENT_DEFINITIONS,
 } from '@/services';
-import { hapticLight, hapticSuccess } from '@/utils/haptics';
+import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { WorkerDocumentKey, WorkerProfile } from '@/types';
 
 export default function WorkerDocumentsScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const bottomClearance = useFloatingTabClearance({ hasFabOverhang: false });
 
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
   const [signedUrls, setSignedUrls] = useState<Partial<Record<WorkerDocumentKey, string>>>({});
@@ -61,6 +61,12 @@ export default function WorkerDocumentsScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string } | null>(null);
+  const [replaceDoc, setReplaceDoc] = useState<{
+    key: WorkerDocumentKey;
+    title: string;
+  } | null>(null);
+
+  const isMountedRef = useRef(true);
 
   const loadSignedPreviews = useCallback(async (wp: WorkerProfile) => {
     const entries = await Promise.all(
@@ -72,6 +78,7 @@ export default function WorkerDocumentsScreen() {
       })
     );
 
+    if (!isMountedRef.current) return;
     const nextMap: Partial<Record<WorkerDocumentKey, string>> = {};
     for (const [key, url] of entries) {
       if (url) nextMap[key] = url;
@@ -83,7 +90,7 @@ export default function WorkerDocumentsScreen() {
     async (isPull = false) => {
       const userId = user?.id;
       if (!userId) {
-        setLoading(false);
+        if (isMountedRef.current) setLoading(false);
         return;
       }
 
@@ -92,6 +99,7 @@ export default function WorkerDocumentsScreen() {
 
       try {
         const { data, error } = await getWorkerProfile(userId);
+        if (!isMountedRef.current) return;
         if (error) {
           setErrorMessage(error.message);
         } else if (data) {
@@ -101,19 +109,24 @@ export default function WorkerDocumentsScreen() {
           setWorkerProfile(null);
         }
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (isMountedRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [user, loadSignedPreviews]
   );
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
+  useFocusEffect(
+    useCallback(() => {
+      isMountedRef.current = true;
       void loadData(false);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [loadData]);
+      return () => {
+        isMountedRef.current = false;
+      };
+    }, [loadData])
+  );
 
   const handlePickAndUpload = async (
     docKey: WorkerDocumentKey,
@@ -216,7 +229,7 @@ export default function WorkerDocumentsScreen() {
   const status = workerProfile?.verification_status || 'pending';
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.screen}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
       <Header
         title="Verification Documents"
         subtitle="Barangay Tinago Worker Clearances"
@@ -239,6 +252,7 @@ export default function WorkerDocumentsScreen() {
           <Button
             title="Go to Worker Profile"
             variant="primary"
+            accentScheme="worker"
             onPress={() => router.replace('/(worker)/profile')}
             style={{ marginTop: Spacing.md }}
           />
@@ -246,7 +260,10 @@ export default function WorkerDocumentsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 28 }]}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom, Spacing.lg) + Spacing.lg },
+          ]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -288,6 +305,7 @@ export default function WorkerDocumentsScreen() {
                       ? 'error'
                       : 'warning'
                   }
+                  accentScheme="worker"
                   size="sm"
                   showDot
                 />
@@ -327,53 +345,99 @@ export default function WorkerDocumentsScreen() {
             const previewUrl = signedUrls[doc.key];
             const isUploading = uploadingKey === doc.key;
 
+            if (isUploaded) {
+              return (
+                <StaggerReveal key={doc.key} index={idx + 1}>
+                  <View style={styles.compactDocCard}>
+                    <ScalePressable
+                      pressedScale={MotionScalePress.cardPressedScale}
+                      haptic="selection"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Preview ${doc.title}`}
+                      disabled={!previewUrl}
+                      onPress={() => {
+                        if (previewUrl) {
+                          setPreviewDoc({ title: doc.title, url: previewUrl });
+                        }
+                      }}
+                      contentStyle={styles.compactThumbWrap}
+                    >
+                      {previewUrl ? (
+                        <Image
+                          source={{ uri: previewUrl }}
+                          style={styles.compactThumbImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.compactThumbPlaceholder}>
+                          <Ionicons name="checkmark" size={18} color={WorkerTheme.accent} />
+                        </View>
+                      )}
+                    </ScalePressable>
+
+                    <View style={styles.compactDocInfo}>
+                      <Text style={styles.docTitle} numberOfLines={1}>
+                        {doc.title}
+                      </Text>
+                      <View style={styles.compactMetaRow}>
+                        <StatusBadge
+                          label="Uploaded"
+                          status="success"
+                          accentScheme="worker"
+                          size="sm"
+                        />
+                        {previewUrl ? (
+                          <Text style={styles.compactTapHint} numberOfLines={1}>
+                            Tap photo to view
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+
+                    <ScalePressable
+                      pressedScale={MotionScalePress.pressedScale}
+                      haptic="selection"
+                      accessibilityRole="button"
+                      accessibilityLabel={`Replace ${doc.title}`}
+                      disabled={Boolean(uploadingKey)}
+                      onPress={() => {
+                        hapticSelection();
+                        setReplaceDoc({ key: doc.key, title: doc.title });
+                      }}
+                      contentStyle={[
+                        styles.compactReplaceBtn,
+                        Boolean(uploadingKey) && styles.disabled,
+                      ]}
+                    >
+                      {isUploading ? (
+                        <ActivityIndicator size="small" color={WorkerTheme.accent} />
+                      ) : (
+                        <Text style={styles.compactReplaceText}>Replace</Text>
+                      )}
+                    </ScalePressable>
+                  </View>
+                </StaggerReveal>
+              );
+            }
+
             return (
               <StaggerReveal key={doc.key} index={idx + 1}>
                 <View style={styles.docCard}>
                   <View style={styles.docHeader}>
-                    <View
-                      style={[
-                        styles.docIndexBadge,
-                        isUploaded ? styles.docIndexUploaded : styles.docIndexPending,
-                      ]}
-                    >
-                      {isUploaded ? (
-                        <Ionicons name="checkmark" size={16} color={Colors.textInverse} />
-                      ) : (
-                        <Text style={styles.docIndexText}>{idx + 1}</Text>
-                      )}
+                    <View style={[styles.docIndexBadge, styles.docIndexPending]}>
+                      <Text style={styles.docIndexText}>{idx + 1}</Text>
                     </View>
                     <View style={styles.docHeaderText}>
                       <Text style={styles.docTitle}>{doc.title}</Text>
                       <Text style={styles.docSubtitle}>{doc.subtitle}</Text>
                     </View>
                     <StatusBadge
-                      label={isUploaded ? 'Uploaded' : 'Required'}
-                      status={isUploaded ? 'success' : 'neutral'}
+                      label="Required"
+                      status="neutral"
+                      accentScheme="worker"
                       size="sm"
                     />
                   </View>
-
-                  {previewUrl ? (
-                    <ScalePressable
-                      pressedScale={MotionScalePress.cardPressedScale}
-                      haptic="selection"
-                      accessibilityRole="button"
-                      accessibilityLabel={`Preview ${doc.title}`}
-                      onPress={() => setPreviewDoc({ title: doc.title, url: previewUrl })}
-                      contentStyle={styles.previewWrap}
-                    >
-                      <Image
-                        source={{ uri: previewUrl }}
-                        style={styles.previewImage}
-                        resizeMode="cover"
-                      />
-                      <View style={styles.previewBadge}>
-                        <Ionicons name="expand-outline" size={13} color={Colors.textInverse} />
-                        <Text style={styles.previewBadgeText}>Tap to inspect</Text>
-                      </View>
-                    </ScalePressable>
-                  ) : null}
 
                   <View style={styles.docActionsRow}>
                     {Platform.OS !== 'web' ? (
@@ -396,7 +460,7 @@ export default function WorkerDocumentsScreen() {
                           <Ionicons name="camera-outline" size={16} color={Colors.textInverse} />
                         )}
                         <Text style={styles.uploadBtnPrimaryText}>
-                          {isUploading ? 'Uploading...' : isUploaded ? 'Retake Photo' : 'Take Photo'}
+                          {isUploading ? 'Uploading...' : 'Take Photo'}
                         </Text>
                       </ScalePressable>
                     ) : null}
@@ -415,9 +479,7 @@ export default function WorkerDocumentsScreen() {
                       ]}
                     >
                       <Ionicons name="images-outline" size={16} color={WorkerTheme.accent} />
-                      <Text style={styles.uploadBtnOutlineText}>
-                        {isUploaded ? 'Replace File' : 'Upload Photo'}
-                      </Text>
+                      <Text style={styles.uploadBtnOutlineText}>Upload Photo</Text>
                     </ScalePressable>
                   </View>
                 </View>
@@ -436,6 +498,7 @@ export default function WorkerDocumentsScreen() {
                   : `Upload All 4 Documents to Resubmit (${docStats.uploaded}/4)`
               }
               variant="primary"
+              accentScheme="worker"
               size="lg"
               fullWidth
               loading={resubmitting}
@@ -453,6 +516,71 @@ export default function WorkerDocumentsScreen() {
           </View>
         </ScrollView>
       )}
+
+      {/* Replace Document Source Picker Sheet */}
+      <FormBottomSheet
+        visible={replaceDoc !== null}
+        accentScheme="worker"
+        onClose={() => {
+          if (!uploadingKey) setReplaceDoc(null);
+        }}
+        title={replaceDoc ? `Replace ${replaceDoc.title}` : 'Replace Document'}
+        subtitle="Choose how you would like to upload an updated clearance photo."
+        secondaryLabel="Cancel"
+        onSecondaryPress={() => {
+          if (!uploadingKey) setReplaceDoc(null);
+        }}
+      >
+        <View style={styles.replaceSheetActions}>
+          {Platform.OS !== 'web' ? (
+            <ScalePressable
+              haptic="selection"
+              disabled={Boolean(uploadingKey)}
+              onPress={() => {
+                if (!replaceDoc) return;
+                const key = replaceDoc.key;
+                setReplaceDoc(null);
+                void handlePickAndUpload(key, 'camera');
+              }}
+              contentStyle={styles.replaceOptionBtn}
+            >
+              <View style={[styles.replaceOptionIcon, { backgroundColor: WorkerTheme.headerBg }]}>
+                <Ionicons name="camera-outline" size={20} color={WorkerTheme.accentBright} />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.replaceOptionTitle}>Take Photo</Text>
+                <Text style={styles.replaceOptionSub}>
+                  Capture a fresh photo of your document
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+            </ScalePressable>
+          ) : null}
+
+          <ScalePressable
+            haptic="selection"
+            disabled={Boolean(uploadingKey)}
+            onPress={() => {
+              if (!replaceDoc) return;
+              const key = replaceDoc.key;
+              setReplaceDoc(null);
+              void handlePickAndUpload(key, 'gallery');
+            }}
+            contentStyle={styles.replaceOptionBtn}
+          >
+            <View style={[styles.replaceOptionIcon, { backgroundColor: WorkerTheme.accentLight }]}>
+              <Ionicons name="images-outline" size={20} color={WorkerTheme.accent} />
+            </View>
+            <View style={styles.flexOne}>
+              <Text style={styles.replaceOptionTitle}>Upload Photo</Text>
+              <Text style={styles.replaceOptionSub}>
+                Select an existing image from your device
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
+          </ScalePressable>
+        </View>
+      </FormBottomSheet>
 
       <ImageLightboxModal
         visible={previewDoc !== null}
@@ -530,20 +658,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
     lineHeight: 18,
   },
-  progressTrack: {
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 4,
-    backgroundColor: Colors.accent,
-  },
-  progressFillComplete: {
-    backgroundColor: Colors.success,
-  },
   rejectionCard: {
     backgroundColor: Colors.errorLight,
     borderWidth: 1,
@@ -572,6 +686,107 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.errorDark,
   },
+  flexOne: {
+    flex: 1,
+    minWidth: 0,
+  },
+  compactDocCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: WorkerTheme.surface,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusCard,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+    ...Shadows.subtle,
+  },
+  compactThumbWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    backgroundColor: WorkerTheme.canvas,
+    flexShrink: 0,
+  },
+  compactThumbImage: {
+    width: '100%',
+    height: '100%',
+  },
+  compactThumbPlaceholder: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: WorkerTheme.accentLight,
+  },
+  compactDocInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 5,
+  },
+  compactMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  compactTapHint: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textTertiary,
+    flexShrink: 1,
+  },
+  compactReplaceBtn: {
+    minHeight: 36,
+    paddingHorizontal: Spacing.md,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  compactReplaceText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.accent,
+  },
+  replaceSheetActions: {
+    gap: Spacing.sm,
+  },
+  replaceOptionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: WorkerTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusTile,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+  },
+  replaceOptionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replaceOptionTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  replaceOptionSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
   docCard: {
     backgroundColor: WorkerTheme.surface,
     borderWidth: 1,
@@ -593,9 +808,6 @@ const styles = StyleSheet.create({
     borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  docIndexUploaded: {
-    backgroundColor: WorkerTheme.accent,
   },
   docIndexPending: {
     backgroundColor: WorkerTheme.leadLight,
@@ -620,37 +832,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 1,
-  },
-  previewWrap: {
-    position: 'relative',
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Colors.border,
-    backgroundColor: Colors.surfaceSecondary,
-    height: 150,
-  },
-  previewImage: {
-    width: '100%',
-    height: '100%',
-  },
-  previewBadge: {
-    position: 'absolute',
-    right: Spacing.sm,
-    bottom: Spacing.sm,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(11, 21, 40, 0.75)',
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
-  },
-  previewBadgeText: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textInverse,
-    fontWeight: Typography.weights.semibold,
   },
   docActionsRow: {
     flexDirection: 'row',
@@ -687,9 +868,6 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: WorkerTheme.accent,
-  },
-  pressed: {
-    opacity: 0.85,
   },
   disabled: {
     opacity: 0.5,

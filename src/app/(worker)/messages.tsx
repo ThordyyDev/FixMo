@@ -134,6 +134,7 @@ export default function WorkerMessagesScreen() {
         <SegmentedControl<MessageTab>
           value={activeTab}
           onChange={setActiveTab}
+          accentScheme="worker"
           options={[
             { key: 'active', label: 'Active Clients', count: activeChats.length },
             { key: 'completed', label: 'Completed', count: completedChats.length },
@@ -143,7 +144,7 @@ export default function WorkerMessagesScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollList, { paddingBottom: tabClearance + 28 }]}
+        contentContainerStyle={[styles.scrollList, { paddingBottom: tabClearance }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -167,6 +168,7 @@ export default function WorkerMessagesScreen() {
         ) : visibleChats.length === 0 ? (
           <View style={styles.padWrap}>
             <EmptyState
+              accentScheme="worker"
               iconName="chatbubble-ellipses-outline"
               title={activeTab === 'active' ? 'No Active Client Chats' : 'No Completed Chats'}
               description={
@@ -229,6 +231,7 @@ export default function WorkerMessagesScreen() {
                           SERVICE_REQUEST_STATUS_LABELS[chat.requestStatus] || chat.requestStatus
                         }
                         status={chat.requestStatus === 'completed' ? 'success' : 'accent'}
+                        accentScheme="worker"
                         size="sm"
                       />
                     </View>
@@ -297,12 +300,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
   },
-  headerUnreadDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: WorkerTheme.leadAccent,
-  },
   headerUnreadText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
@@ -345,9 +342,6 @@ const styles = StyleSheet.create({
   },
   chatRowUnread: {
     backgroundColor: WorkerTheme.accentLight,
-  },
-  chatRowPressed: {
-    backgroundColor: Colors.surfaceHover,
   },
   avatarSpacing: {
     marginRight: Spacing.md,

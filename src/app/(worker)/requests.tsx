@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -37,6 +37,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
 import {
+  formatTinagoAddress,
   getWorkerServiceRequests,
   getPrimaryNextWorkerTransition,
   updateWorkerServiceRequestStatus,
@@ -169,18 +170,27 @@ export default function WorkerRequestsScreen() {
     [user]
   );
 
+  // Sync tab ONLY when the route param itself changes (prevents tab snap-back on back navigation)
+  useEffect(() => {
+    if (params.tab === 'leads' || params.tab === 'assigned' || params.tab === 'completed') {
+      const nextTab = params.tab;
+      const timer = setTimeout(() => {
+        setActiveTab(nextTab);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+    return undefined;
+  }, [params.tab]);
+
   // Reload data whenever screen comes into focus
   useFocusEffect(
     useCallback(() => {
       isMountedRef.current = true;
-      if (params.tab === 'leads' || params.tab === 'assigned' || params.tab === 'completed') {
-        setActiveTab(params.tab);
-      }
       void fetchRequests();
       return () => {
         isMountedRef.current = false;
       };
-    }, [fetchRequests, params.tab])
+    }, [fetchRequests])
   );
 
   const handleSelectTab = (tab: TabType) => {
@@ -268,15 +278,17 @@ export default function WorkerRequestsScreen() {
 
   const handlePrimaryNextStep = useCallback(
     (job: ServiceRequest) => {
-      const next = getPrimaryNextWorkerTransition(job.status);
+      const next = getPrimaryNextWorkerTransition(job.status, job.service_mode);
       if (!next) return;
       if (next.confirmRequired) {
         setConfirmModal({
           job,
           nextStatus: next.nextStatus,
-          title: 'Complete This Job?',
-          body: 'Confirm that the repair service has been finished for this resident.',
-          confirmLabel: 'Complete Job',
+          title: next.confirmTitle || 'Complete This Job?',
+          body:
+            next.confirmMessage ||
+            'Confirm that the repair service has been finished for this resident.',
+          confirmLabel: next.buttonLabel,
           variant: 'primary',
         });
       } else {
@@ -305,6 +317,7 @@ export default function WorkerRequestsScreen() {
         <SegmentedControl<TabType>
           value={activeTab}
           onChange={handleSelectTab}
+          accentScheme="worker"
           options={[
             { key: 'leads', label: 'New Leads', count: leads.length },
             { key: 'assigned', label: 'Assigned', count: assigned.length },
@@ -329,7 +342,7 @@ export default function WorkerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 28 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -356,7 +369,7 @@ export default function WorkerRequestsScreen() {
               const categoryName = job.category?.name || 'General Service';
               const formattedDate = formatRequestDate(job.created_at);
               const formattedSchedule = formatRequestDate(job.preferred_schedule);
-              const nextStep = getPrimaryNextWorkerTransition(job.status);
+              const nextStep = getPrimaryNextWorkerTransition(job.status, job.service_mode);
               const isLiveAssigned =
                 job.status === 'accepted' ||
                 job.status === 'on_the_way' ||
@@ -379,7 +392,12 @@ export default function WorkerRequestsScreen() {
                       >
                         <View style={styles.cardHeader}>
                           <View style={styles.cardHeaderLeft}>
-                            <StatusBadge label={categoryName} status="neutral" size="sm" />
+                            <StatusBadge
+                              label={categoryName}
+                              status="neutral"
+                              accentScheme="worker"
+                              size="sm"
+                            />
                             <View style={styles.jobCodePill}>
                               <Text style={styles.jobCodeText}>{jobCode}</Text>
                             </View>
@@ -389,6 +407,7 @@ export default function WorkerRequestsScreen() {
                             <StatusBadge
                               label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
                               status={getBadgeVariant(job.status)}
+                              accentScheme="worker"
                               size="sm"
                               showDot={!isLiveAssigned}
                             />
@@ -443,7 +462,7 @@ export default function WorkerRequestsScreen() {
                               {clientName}
                             </Text>
                             <Text style={styles.clientMeta} numberOfLines={1}>
-                              {job.service_address}, Tinago • {formattedDate}
+                              {formatTinagoAddress(job.service_address)} • {formattedDate}
                             </Text>
                           </View>
                           <Ionicons
@@ -552,6 +571,7 @@ export default function WorkerRequestsScreen() {
           ) : (
             <View style={styles.emptyWrapper}>
               <EmptyState
+                accentScheme="worker"
                 title={
                   activeTab === 'leads'
                     ? 'No New Leads'
@@ -583,6 +603,7 @@ export default function WorkerRequestsScreen() {
 
       <ConfirmBottomSheet
         visible={confirmModal !== null}
+        accentScheme="worker"
         onClose={() => {
           if (!updatingId) setConfirmModal(null);
         }}

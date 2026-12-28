@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
   Platform,
   ScrollView,
@@ -37,6 +37,8 @@ import {
 import { useFloatingTabClearance } from '@/hooks';
 import { hapticLight, hapticSelection } from '@/utils/haptics';
 import {
+  formatTinagoAddress,
+  getServiceRequestProgress,
   getWorkerServiceRequests,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
@@ -53,7 +55,6 @@ import {
 import {
   AppNotification,
   ServiceRequest,
-  ServiceRequestStatus,
   WorkerProfile,
   WorkerRatingSummary,
 } from '@/types';
@@ -105,23 +106,6 @@ function getCategoryAccent(categoryName?: string | null): {
   };
 }
 
-function getActiveJobProgress(status: ServiceRequestStatus): number {
-  switch (status) {
-    case 'accepted':
-      return 0.5;
-    case 'on_the_way':
-      return 0.62;
-    case 'arrived':
-      return 0.7;
-    case 'in_service':
-      return 0.75;
-    case 'completed':
-      return 1;
-    default:
-      return 0.25;
-  }
-}
-
 function formatShortSchedule(isoString?: string | null): string | null {
   if (!isoString) return null;
   try {
@@ -158,11 +142,14 @@ export default function WorkerDashboardScreen() {
   const [notifSheetVisible, setNotifSheetVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const isMountedRef = useRef(true);
 
   const loadNotifications = useCallback(async () => {
     if (!user?.id) return;
     const { data } = await getUserNotifications(user.id);
-    setNotifications(data);
+    if (isMountedRef.current) {
+      setNotifications(data);
+    }
   }, [user]);
 
   useEffect(() => {
@@ -190,6 +177,7 @@ export default function WorkerDashboardScreen() {
         getReviewsForWorker(userId),
         getWorkerServices(userId),
       ]);
+      if (!isMountedRef.current) return;
       if (reqRes.data) {
         setRequests(reqRes.data);
       }
@@ -209,12 +197,14 @@ export default function WorkerDashboardScreen() {
     } catch {
       // non-fatal for dashboard overview
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [user, loadNotifications]);
 
   const handleToggleAvailability = async () => {
-    if (!user?.id || togglingAvailability) return;
+    if (!user?.id || togglingAvailability || !isVerified) return;
     hapticLight();
     setAvailabilityError(null);
     const nextAvailable = !isAvailable;
@@ -225,6 +215,7 @@ export default function WorkerDashboardScreen() {
       const { error } = await updateWorkerProfile(user.id, {
         availability_status: nextAvailable ? 'available' : 'unavailable',
       });
+      if (!isMountedRef.current) return;
       if (error) {
         setIsAvailable(!nextAvailable);
         setAvailabilityError(error.message);
@@ -236,17 +227,24 @@ export default function WorkerDashboardScreen() {
         );
       }
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       setIsAvailable(!nextAvailable);
       const msg = err instanceof Error ? err.message : 'Unable to update availability.';
       setAvailabilityError(msg);
     } finally {
-      setTogglingAvailability(false);
+      if (isMountedRef.current) {
+        setTogglingAvailability(false);
+      }
     }
   };
 
   useFocusEffect(
     useCallback(() => {
+      isMountedRef.current = true;
       void fetchStats();
+      return () => {
+        isMountedRef.current = false;
+      };
     }, [fetchStats])
   );
 
@@ -271,7 +269,7 @@ export default function WorkerDashboardScreen() {
       <StatusBar style="dark" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 28 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -341,45 +339,87 @@ export default function WorkerDashboardScreen() {
           <View
             style={[
               styles.dutyHeroCard,
-              isAvailable ? styles.dutyHeroCardOnline : styles.dutyHeroCardOffline,
+              isVerified && isAvailable ? styles.dutyHeroCardOnline : styles.dutyHeroCardOffline,
             ]}
           >
             <View style={styles.dutyTopRow}>
               <View style={styles.dutyStatusLeft}>
                 <PulseBeacon
-                  tone={isAvailable ? 'success' : 'error'}
+                  tone={
+                    !isVerified
+                      ? verificationStatus === 'rejected' || verificationStatus === 'suspended'
+                        ? 'error'
+                        : 'warning'
+                      : isAvailable
+                      ? 'success'
+                      : 'error'
+                  }
                   size={9}
-                  active={isAvailable}
-                  accessibilityLabel={isAvailable ? 'Online status active' : 'Offline status'}
+                  active={isVerified && isAvailable}
+                  accessibilityLabel={
+                    !isVerified
+                      ? 'Verification required before going live'
+                      : isAvailable
+                      ? 'Online status active'
+                      : 'Offline status'
+                  }
                 />
                 <View style={styles.dutyTextWrap}>
                   <Text style={styles.dutyTitle} numberOfLines={1}>
-                    {isAvailable ? 'Online — Accepting Jobs' : 'Offline — Paused'}
+                    {!isVerified
+                      ? verificationStatus === 'rejected'
+                        ? 'Verification Rejected'
+                        : verificationStatus === 'suspended'
+                        ? 'Account Suspended'
+                        : 'Hidden Until Verified'
+                      : isAvailable
+                      ? 'Online — Accepting Jobs'
+                      : 'Offline — Paused'}
                   </Text>
-                  <Text style={styles.dutySubtitle} numberOfLines={1}>
-                    {isAvailable
+                  <Text style={styles.dutySubtitle} numberOfLines={2}>
+                    {!isVerified
+                      ? verificationStatus === 'rejected'
+                        ? 'Review admin feedback and re-upload your clearances'
+                        : verificationStatus === 'suspended'
+                        ? 'Contact the Barangay Tinago Hall Helpdesk'
+                        : docProgress.allUploaded
+                        ? 'All 4 clearances uploaded • Waiting for Admin approval'
+                        : 'Complete your 4 Barangay clearances to receive jobs'
+                      : isAvailable
                       ? 'Dispatch live • Visible in Barangay Tinago'
                       : 'Switch online to receive new leads'}
                   </Text>
                 </View>
               </View>
 
-              <ScalePressable
-                accessibilityRole="switch"
-                accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
-                accessibilityLabel={isAvailable ? 'Switch to Offline' : 'Switch to Online'}
-                disabled={togglingAvailability}
-                haptic="light"
-                onPress={() => void handleToggleAvailability()}
-                contentStyle={[
-                  styles.dutyToggleBtn,
-                  isAvailable ? styles.dutyToggleBtnOnline : styles.dutyToggleBtnOffline,
-                ]}
-              >
-                <Text style={styles.dutyToggleText}>
-                  {isAvailable ? 'Go Offline' : 'Go Online'}
-                </Text>
-              </ScalePressable>
+              {isVerified ? (
+                <ScalePressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
+                  accessibilityLabel={isAvailable ? 'Switch to Offline' : 'Switch to Online'}
+                  disabled={togglingAvailability}
+                  haptic="light"
+                  onPress={() => void handleToggleAvailability()}
+                  contentStyle={[
+                    styles.dutyToggleBtn,
+                    isAvailable ? styles.dutyToggleBtnOnline : styles.dutyToggleBtnOffline,
+                  ]}
+                >
+                  <Text style={styles.dutyToggleText}>
+                    {isAvailable ? 'Go Offline' : 'Go Online'}
+                  </Text>
+                </ScalePressable>
+              ) : (
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Complete Verification"
+                  haptic="selection"
+                  onPress={() => router.push('/(worker)/documents')}
+                  contentStyle={[styles.dutyToggleBtn, styles.dutyToggleBtnOffline]}
+                >
+                  <Text style={styles.dutyToggleText}>Complete Verification</Text>
+                </ScalePressable>
+              )}
             </View>
 
             <View style={styles.dutyDivider} />
@@ -418,13 +458,6 @@ export default function WorkerDashboardScreen() {
                   {ratingSummary.averageRating !== null
                     ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
                     : 'New Worker'}
-                </Text>
-              </View>
-
-              <View style={styles.dutyZonePill}>
-                <Ionicons name="radio-outline" size={12} color={WorkerTheme.accentBright} />
-                <Text style={styles.dutyZoneText} numberOfLines={1}>
-                  Barangay Tinago
                 </Text>
               </View>
             </View>
@@ -619,6 +652,7 @@ export default function WorkerDashboardScreen() {
         <View style={styles.sectionContainer}>
           <SectionHeader
             title="Incoming Job Requests"
+            accentScheme="worker"
             actionLabel={pendingLeads.length > 1 ? 'See All' : undefined}
             onActionPress={
               pendingLeads.length > 1
@@ -631,6 +665,7 @@ export default function WorkerDashboardScreen() {
                 <StatusBadge
                   label={`${pendingLeads.length} New`}
                   status={pendingLeads.length > 0 ? 'warning' : 'neutral'}
+                  accentScheme="worker"
                   size="sm"
                 />
               ) : undefined
@@ -684,9 +719,6 @@ export default function WorkerDashboardScreen() {
                                 {lead.category?.name || 'Service Request'}
                               </Text>
                             </View>
-                            <View style={styles.jobCodeBadge}>
-                              <Text style={styles.jobCodeText}>{jobCode}</Text>
-                            </View>
                           </View>
 
                           {lead.image_path ? (
@@ -716,7 +748,7 @@ export default function WorkerDashboardScreen() {
                               {seekerName}
                             </Text>
                             <Text style={styles.leadAddressText} numberOfLines={1}>
-                              {lead.service_address}, Barangay Tinago
+                              {jobCode} • {formatTinagoAddress(lead.service_address)}
                             </Text>
                           </View>
                         </View>
@@ -746,6 +778,7 @@ export default function WorkerDashboardScreen() {
           ) : (
             <EmptyState
               compact
+              accentScheme="worker"
               iconName="mail-open-outline"
               title="No Pending Leads"
               description="New repair requests from Barangay Tinago residents matching your trades will appear here."
@@ -759,6 +792,7 @@ export default function WorkerDashboardScreen() {
         <View style={styles.sectionContainer}>
           <SectionHeader
             title="Active & Scheduled Jobs"
+            accentScheme="worker"
             actionLabel={activeAssigned.length > 0 ? 'View All' : undefined}
             onActionPress={
               activeAssigned.length > 0
@@ -773,7 +807,7 @@ export default function WorkerDashboardScreen() {
               {activeAssigned.slice(0, 3).map((job, idx) => {
                 const seekerName =
                   job.seeker?.full_name || job.seeker?.username || 'Resident';
-                const progress = getActiveJobProgress(job.status);
+                const progress = getServiceRequestProgress(job.status);
 
                 return (
                   <StaggerReveal key={job.id} index={idx}>
@@ -821,6 +855,7 @@ export default function WorkerDashboardScreen() {
                             <StatusBadge
                               label={SERVICE_REQUEST_STATUS_LABELS[job.status] || job.status}
                               status="success"
+                              accentScheme="worker"
                               size="sm"
                             />
                           </View>
@@ -843,7 +878,7 @@ export default function WorkerDashboardScreen() {
                               color={Colors.textTertiary}
                             />
                             <Text style={styles.activeJobAddress} numberOfLines={1}>
-                              {job.service_address}, Tinago
+                              {formatTinagoAddress(job.service_address)}
                             </Text>
                           </View>
                           <Ionicons name="chevron-forward" size={16} color={WorkerTheme.accent} />
@@ -857,6 +892,7 @@ export default function WorkerDashboardScreen() {
           ) : (
             <EmptyState
               compact
+              accentScheme="worker"
               iconName="calendar-outline"
               title="No Active Jobs Yet"
               description="Accepted jobs and ongoing repairs in Barangay Tinago will appear here."
@@ -867,6 +903,7 @@ export default function WorkerDashboardScreen() {
 
       <NotificationCenterSheet
         visible={notifSheetVisible}
+        accentScheme="worker"
         onClose={() => setNotifSheetVisible(false)}
         notifications={notifications}
         onMarkAllRead={() => {
@@ -1110,22 +1147,6 @@ const styles = StyleSheet.create({
     color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
   },
-  dutyZonePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
-    borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.24)',
-  },
-  dutyZoneText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-    color: '#CBD5E1',
-  },
   availabilityErrorText: {
     color: Colors.errorDark,
     fontSize: Typography.sizes.xxs,
@@ -1197,6 +1218,8 @@ const styles = StyleSheet.create({
     padding: Spacing.md,
     borderWidth: 1,
     borderColor: WorkerTheme.border,
+    minHeight: 110,
+    justifyContent: 'space-between',
     ...Shadows.subtle,
     gap: Spacing.xs,
   },
@@ -1324,21 +1347,6 @@ const styles = StyleSheet.create({
   categoryPillText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
-  },
-  jobCodeBadge: {
-    backgroundColor: WorkerTheme.canvas,
-    borderWidth: 1,
-    borderColor: WorkerTheme.border,
-    borderRadius: BorderRadius.sm,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    flexShrink: 0,
-  },
-  jobCodeText: {
-    fontSize: 10,
-    fontWeight: Typography.weights.bold,
-    color: WorkerTheme.headerBg,
-    fontVariant: ['tabular-nums'],
   },
   photoAttachBadge: {
     flexDirection: 'row',

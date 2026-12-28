@@ -7,11 +7,14 @@ import {
   Pressable,
   Image,
   Linking,
+  Platform,
 } from 'react-native';
+import * as Location from 'expo-location';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   Colors,
   Spacing,
@@ -43,23 +46,28 @@ import {
 } from '@/components';
 import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 import {
+  formatTinagoAddress,
   getServiceRequestById,
+  getServiceRequestProgress,
   updateWorkerServiceRequestStatus,
   getPrimaryNextWorkerTransition,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
 import { isRequestChatVisible } from '@/services/messages';
+import { getReviewForRequest } from '@/services/reviews';
 import {
   Coordinates,
   calculateDistanceKm,
   estimateArrivalMinutes,
   formatDistanceLabel,
+  hasForegroundLocationPermission,
   requestCurrentCoordinates,
   resolveFallbackTinagoCoords,
+  subscribeToRequestUpdates,
   updateWorkerLiveLocation,
 } from '@/services/location';
 import { resolveDiagnosticImageUri } from '@/utils';
-import { ServiceRequest, ServiceRequestStatus } from '@/types';
+import { ServiceMode, ServiceRequest, ServiceRequestStatus, WorkerReview } from '@/types';
 
 const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
   switch (status) {
@@ -84,19 +92,25 @@ const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
 const getWorkerStatusHeadline = (
   status: ServiceRequestStatus,
   clientName: string,
+  serviceMode?: ServiceMode | null,
   etaMins?: number
 ): string => {
+  const isShopVisit = serviceMode === 'visit_technician';
   switch (status) {
     case 'pending':
-      return `New lead from ${clientName}`;
+      return isShopVisit
+        ? `New shop visit lead from ${clientName}`
+        : `New lead from ${clientName}`;
     case 'accepted':
-      return `Accepted — ready to head out`;
+      return isShopVisit
+        ? 'Accepted — awaiting shop drop-off'
+        : 'Accepted — ready to head out';
     case 'on_the_way':
       return etaMins ? `En route • ~${etaMins} min away` : 'On the way to client';
     case 'arrived':
       return 'Arrived at service address';
     case 'in_service':
-      return 'Repair service in progress';
+      return isShopVisit ? 'Shop repair in progress' : 'Repair service in progress';
     case 'completed':
       return 'Job order completed';
     case 'rejected':
@@ -108,18 +122,28 @@ const getWorkerStatusHeadline = (
   }
 };
 
-const getWorkerStatusHint = (status: ServiceRequestStatus): string => {
+const getWorkerStatusHint = (
+  status: ServiceRequestStatus,
+  serviceMode?: ServiceMode | null
+): string => {
+  const isShopVisit = serviceMode === 'visit_technician';
   switch (status) {
     case 'pending':
-      return 'Review the resident request details and accept or decline this lead.';
+      return isShopVisit
+        ? 'The resident wants to bring the item to your shop. Review details and accept or decline.'
+        : 'Review the resident request details and accept or decline this lead.';
     case 'accepted':
-      return 'You accepted this job. Mark On the Way when heading to Barangay Tinago.';
+      return isShopVisit
+        ? 'The resident will visit your workshop. Tap Start Shop Service once they arrive.'
+        : 'You accepted this job. Mark On the Way when heading to Barangay Tinago.';
     case 'on_the_way':
       return 'Your live GPS is sharing with the resident. Mark Arrived once on site.';
     case 'arrived':
       return 'You have arrived on site. Tap Start Service when work begins.';
     case 'in_service':
-      return 'Repair work is underway. Tap Complete Job once finished.';
+      return isShopVisit
+        ? 'Workshop repair is underway. Tap Complete Job once ready for pickup.'
+        : 'Repair work is underway. Tap Complete Job once finished.';
     case 'completed':
       return 'This job order has been completed.';
     case 'rejected':
@@ -177,9 +201,11 @@ const getWorkerStepIndex = (status: ServiceRequestStatus): number => {
 export default function WorkerRequestDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
+  const [review, setReview] = useState<WorkerReview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
@@ -244,25 +270,145 @@ export default function WorkerRequestDetailsScreen() {
     }, [fetchDetails])
   );
 
-  // Share live GPS pin automatically every 6 seconds while worker is 'on_the_way'
+  // Subscribe to live status updates (e.g., resident cancellation)
   useEffect(() => {
-    if (!request || request.status !== 'on_the_way') return;
+    const activeRequestId = request?.id;
+    if (!activeRequestId) return;
 
-    const pushLocation = async () => {
-      const { coords } = await requestCurrentCoordinates();
-      if (coords) {
-        setWorkerLiveCoords(coords);
-        void updateWorkerLiveLocation(request.id, coords);
-      }
+    const unsubscribe = subscribeToRequestUpdates(activeRequestId, (partial) => {
+      if (!isMountedRef.current) return;
+      setRequest((prev) => {
+        if (!prev) return prev;
+        const nextStatus = (partial.status as ServiceRequestStatus | undefined) ?? prev.status;
+        return {
+          ...prev,
+          status: nextStatus,
+          worker_latitude:
+            partial.worker_latitude !== undefined ? partial.worker_latitude : prev.worker_latitude,
+          worker_longitude:
+            partial.worker_longitude !== undefined
+              ? partial.worker_longitude
+              : prev.worker_longitude,
+          worker_location_updated_at:
+            partial.worker_location_updated_at !== undefined
+              ? partial.worker_location_updated_at
+              : prev.worker_location_updated_at,
+        };
+      });
+    });
+
+    return () => {
+      unsubscribe();
     };
+  }, [request?.id]);
 
-    void pushLocation();
-    const interval = setInterval(() => {
-      void pushLocation();
-    }, 6000);
+  // Load resident review when job is completed
+  useEffect(() => {
+    const completedId = request?.status === 'completed' ? request.id : null;
+    if (!completedId) return;
 
-    return () => clearInterval(interval);
-  }, [request]);
+    let isActive = true;
+    void getReviewForRequest(completedId).then(({ data }) => {
+      if (isActive) {
+        setReview(data);
+      }
+    });
+
+    return () => {
+      isActive = false;
+    };
+  }, [request?.id, request?.status]);
+
+  // Share live GPS while worker is 'on_the_way' on a home_service job (stops cleanly on blur/unmount/status change)
+  useFocusEffect(
+    useCallback(() => {
+      const activeId = request?.id;
+      const activeStatus = request?.status;
+      const activeMode = request?.service_mode;
+      const workerId = user?.id;
+
+      if (!activeId || activeStatus !== 'on_the_way' || activeMode === 'visit_technician') {
+        return undefined;
+      }
+
+      let isActive = true;
+      let subscription: Location.LocationSubscription | null = null;
+      let webTimer: ReturnType<typeof setTimeout> | null = null;
+
+      const startTracking = async () => {
+        const alreadyGranted = await hasForegroundLocationPermission();
+        if (!isActive) return;
+
+        if (!alreadyGranted) {
+          if (Platform.OS === 'web') return;
+          try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted' || !isActive) return;
+          } catch {
+            return;
+          }
+        }
+
+        if (Platform.OS !== 'web') {
+          try {
+            const sub = await Location.watchPositionAsync(
+              {
+                accuracy: Location.Accuracy.Balanced,
+                timeInterval: 6000,
+                distanceInterval: 10,
+              },
+              (position) => {
+                if (!isActive) return;
+                const coords: Coordinates = {
+                  latitude: position.coords.latitude,
+                  longitude: position.coords.longitude,
+                };
+                setWorkerLiveCoords(coords);
+                void updateWorkerLiveLocation(activeId, coords, workerId);
+              }
+            );
+            if (!isActive) {
+              sub.remove();
+            } else {
+              subscription = sub;
+            }
+          } catch {
+            // non-fatal if GPS unavailable
+          }
+        } else {
+          const pollWeb = async () => {
+            if (!isActive) return;
+            const { coords } = await requestCurrentCoordinates();
+            if (!isActive) return;
+            if (coords) {
+              setWorkerLiveCoords(coords);
+              void updateWorkerLiveLocation(activeId, coords, workerId);
+            }
+            if (isActive) {
+              webTimer = setTimeout(() => {
+                void pollWeb();
+              }, 6000);
+            }
+          };
+          void pollWeb();
+        }
+      };
+
+      void startTracking();
+
+      return () => {
+        isActive = false;
+        if (subscription) {
+          subscription.remove();
+          subscription = null;
+        }
+        if (webTimer) {
+          clearTimeout(webTimer);
+          webTimer = null;
+        }
+      };
+    }, [request?.id, request?.status, request?.service_mode, user?.id])
+  );
 
   const applyTransition = async (nextStatus: ServiceRequestStatus) => {
     if (!request || updating) return;
@@ -325,7 +471,10 @@ export default function WorkerRequestDetailsScreen() {
     ? { uri: request.seeker.avatar_url }
     : undefined;
   const diagnosticImageUri = resolveDiagnosticImageUri(request?.image_path);
-  const nextTransition = request ? getPrimaryNextWorkerTransition(request.status) : null;
+  const isShopVisit = request?.service_mode === 'visit_technician';
+  const nextTransition = request
+    ? getPrimaryNextWorkerTransition(request.status, request.service_mode)
+    : null;
   const activeStepIdx = request ? getWorkerStepIndex(request.status) : -1;
   const isLiveProgress = Boolean(
     request &&
@@ -346,7 +495,7 @@ export default function WorkerRequestDetailsScreen() {
       ? { latitude: request.worker_latitude, longitude: request.worker_longitude }
       : null);
 
-  const isEnRoute = request?.status === 'on_the_way';
+  const isEnRoute = request?.status === 'on_the_way' && !isShopVisit;
   const distKm =
     clientPin && activeWorkerCoords
       ? routeMetrics
@@ -367,8 +516,7 @@ export default function WorkerRequestDetailsScreen() {
   };
 
   const renderProgressBar = () => {
-    const progressValue =
-      activeStepIdx >= 0 ? (activeStepIdx + 1) / WORKER_STEPS.length : 0.12;
+    const progressValue = getServiceRequestProgress(request?.status);
 
     return (
       <View style={styles.progressBarWrap}>
@@ -531,9 +679,11 @@ export default function WorkerRequestDetailsScreen() {
         onPress={() => {
           if (nextTransition.confirmRequired) {
             setConfirmModal({
-              title: 'Complete This Job?',
-              body: 'Confirm that the repair service has been finished for this resident.',
-              confirmLabel: 'Complete Job',
+              title: nextTransition.confirmTitle || 'Complete This Job?',
+              body:
+                nextTransition.confirmMessage ||
+                'Confirm that the repair service has been finished for this resident.',
+              confirmLabel: nextTransition.buttonLabel,
               variant: 'primary',
               nextStatus: nextTransition.nextStatus,
             });
@@ -564,6 +714,7 @@ export default function WorkerRequestDetailsScreen() {
     <>
       <ConfirmBottomSheet
         visible={confirmModal !== null}
+        accentScheme="worker"
         onClose={() => {
           if (!updating) setConfirmModal(null);
         }}
@@ -585,6 +736,7 @@ export default function WorkerRequestDetailsScreen() {
 
       <ConfirmBottomSheet
         visible={isDiagnosticSheetVisible}
+        accentScheme="worker"
         onClose={() => setIsDiagnosticSheetVisible(false)}
         title="Diagnostic Attachment Details"
         subtitle={request?.category?.name || 'Service Request'}
@@ -600,7 +752,7 @@ export default function WorkerRequestDetailsScreen() {
             <Text style={styles.diagSheetMeta}>{request.image_path}</Text>
             <Text style={styles.diagSheetLabel}>SERVICE LOCATION</Text>
             <Text style={styles.diagSheetValue}>
-              {request.service_address}, Barangay Tinago
+              {formatTinagoAddress(request.service_address)}
             </Text>
           </View>
         ) : null}
@@ -633,6 +785,7 @@ export default function WorkerRequestDetailsScreen() {
           mapContent={
             isEnRoute ? (
               <TinagoMapView
+                key={isEnRoute ? 'tracking' : 'directory'}
                 mode="tracking"
                 fullBleed
                 height="100%"
@@ -644,6 +797,7 @@ export default function WorkerRequestDetailsScreen() {
               />
             ) : (
               <TinagoMapView
+                key={isEnRoute ? 'tracking' : 'directory'}
                 mode="directory"
                 fullBleed
                 height="100%"
@@ -697,18 +851,32 @@ export default function WorkerRequestDetailsScreen() {
             <View style={styles.sheetHeaderRow}>
               <View style={styles.flexOne}>
                 <Text style={styles.sheetTitle} numberOfLines={1}>
-                  {getWorkerStatusHeadline(request.status, clientName, etaMins)}
+                  {getWorkerStatusHeadline(
+                    request.status,
+                    clientName,
+                    request.service_mode,
+                    etaMins
+                  )}
                 </Text>
-                <Text style={styles.sheetSubtitle} numberOfLines={1}>
-                  {request.category?.name || 'General Service'} • #REQ-
-                  {request.id.slice(0, 8).toUpperCase()}
-                </Text>
+                <View style={styles.sheetSubRow}>
+                  <Text style={styles.sheetSubtitle} numberOfLines={1}>
+                    {request.category?.name || 'General Service'} • #REQ-
+                    {request.id.slice(0, 8).toUpperCase()}
+                  </Text>
+                  {isShopVisit ? (
+                    <View style={styles.shopVisitPill}>
+                      <Ionicons name="storefront-outline" size={11} color={WorkerTheme.accent} />
+                      <Text style={styles.shopVisitPillText}>Shop Visit</Text>
+                    </View>
+                  ) : null}
+                </View>
               </View>
               <View style={styles.liveStatusPillRow}>
                 {isLiveProgress ? <PulseBeacon tone="success" size={8} active /> : null}
                 <StatusBadge
                   label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
                   status={getBadgeVariant(request.status)}
+                  accentScheme="worker"
                   size="sm"
                   showDot={!isLiveProgress}
                 />
@@ -728,7 +896,7 @@ export default function WorkerRequestDetailsScreen() {
           ) : null}
 
           <Text style={styles.statusDescription}>
-            {getWorkerStatusHint(request.status)}
+            {getWorkerStatusHint(request.status, request.service_mode)}
           </Text>
 
           {/* Client Contact Card with WorkerTheme Workbench Styling */}
@@ -802,10 +970,12 @@ export default function WorkerRequestDetailsScreen() {
           <View style={styles.summaryRow}>
             <View style={styles.sectionHeader}>
               <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
-              <Text style={styles.sectionTitle}>Service Address</Text>
+              <Text style={styles.sectionTitle}>
+                {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
+              </Text>
             </View>
             <Text style={styles.bodyText}>
-              {request.service_address}, Barangay Tinago
+              {formatTinagoAddress(request.service_address)}
             </Text>
           </View>
 
@@ -889,21 +1059,31 @@ export default function WorkerRequestDetailsScreen() {
 
           <Card variant="grouped" padding="lg" style={styles.completedSummaryCard}>
             <View style={styles.statusHeaderRow}>
-              <StatusBadge
-                label={request.category?.name || 'General Service'}
-                status="neutral"
-                size="sm"
-              />
+              <View style={styles.completedHeaderLeft}>
+                <StatusBadge
+                  label={request.category?.name || 'General Service'}
+                  status="neutral"
+                  accentScheme="worker"
+                  size="sm"
+                />
+                {isShopVisit ? (
+                  <View style={styles.shopVisitPill}>
+                    <Ionicons name="storefront-outline" size={11} color={WorkerTheme.accent} />
+                    <Text style={styles.shopVisitPillText}>Shop Visit</Text>
+                  </View>
+                ) : null}
+              </View>
               <StatusBadge
                 label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
                 status={getBadgeVariant(request.status)}
+                accentScheme="worker"
                 size="sm"
                 showDot
               />
             </View>
 
             <Text style={styles.statusDescription}>
-              {getWorkerStatusHint(request.status)}
+              {getWorkerStatusHint(request.status, request.service_mode)}
             </Text>
 
             <Divider spacing={Spacing.md} />
@@ -945,6 +1125,7 @@ export default function WorkerRequestDetailsScreen() {
                 <Button
                   title="Chat"
                   variant="outline"
+                  accentScheme="worker"
                   size="sm"
                   onPress={handleMessageClient}
                 />
@@ -966,10 +1147,12 @@ export default function WorkerRequestDetailsScreen() {
             <View style={styles.summaryRow}>
               <View style={styles.sectionHeader}>
                 <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
-                <Text style={styles.sectionTitle}>Service Address</Text>
+                <Text style={styles.sectionTitle}>
+                  {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
+                </Text>
               </View>
               <Text style={styles.bodyText}>
-                {request.service_address}, Barangay Tinago
+                {formatTinagoAddress(request.service_address)}
               </Text>
             </View>
 
@@ -985,6 +1168,45 @@ export default function WorkerRequestDetailsScreen() {
 
             {renderDiagnosticSection()}
           </Card>
+
+          {/* Resident Review Card for Completed Jobs */}
+          {request.status === 'completed' && review && review.request_id === request.id ? (
+            <Card variant="grouped" padding="lg" style={styles.reviewCard}>
+              <View style={styles.reviewHeaderRow}>
+                <View style={styles.sectionHeader}>
+                  <Ionicons name="star" size={16} color={Colors.warning} />
+                  <Text style={styles.sectionTitle}>Resident Review</Text>
+                </View>
+                <Text style={styles.reviewScoreText}>{review.rating.toFixed(1)} / 5</Text>
+              </View>
+
+              <View style={styles.reviewStarsRow}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <Ionicons
+                    key={star}
+                    name={star <= review.rating ? 'star' : 'star-outline'}
+                    size={18}
+                    color={star <= review.rating ? Colors.warning : Colors.borderStrong}
+                  />
+                ))}
+                <Text style={styles.reviewDateText}>{formatDateTime(review.created_at)}</Text>
+              </View>
+
+              {Array.isArray(review.tags) && review.tags.length > 0 ? (
+                <View style={styles.reviewTagsRow}>
+                  {review.tags.map((tag) => (
+                    <View key={tag} style={styles.reviewTagPill}>
+                      <Text style={styles.reviewTagText}>{tag}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {review.comment ? (
+                <Text style={styles.reviewCommentText}>&ldquo;{review.comment}&rdquo;</Text>
+              ) : null}
+            </Card>
+          ) : null}
 
           <View style={styles.metaList}>
             <Text style={styles.metaLine}>
@@ -1078,6 +1300,89 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     marginTop: 2,
     fontVariant: ['tabular-nums'],
+    flexShrink: 1,
+  },
+  sheetSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 2,
+  },
+  completedHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    flex: 1,
+  },
+  shopVisitPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.xs + 3,
+    paddingVertical: 2,
+  },
+  shopVisitPillText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.accent,
+  },
+  reviewCard: {
+    borderRadius: WorkerTheme.radiusCard,
+    borderColor: WorkerTheme.border,
+    gap: Spacing.sm,
+  },
+  reviewHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  reviewScoreText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.accent,
+    fontVariant: ['tabular-nums'],
+  },
+  reviewStarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  reviewDateText: {
+    marginLeft: Spacing.sm,
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textTertiary,
+    fontVariant: ['tabular-nums'],
+  },
+  reviewTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  reviewTagPill: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  reviewTagText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: WorkerTheme.accent,
+  },
+  reviewCommentText: {
+    fontSize: Typography.sizes.sm,
+    color: Colors.textPrimary,
+    lineHeight: Typography.lineHeights.md,
+    fontStyle: 'italic',
   },
   liveStatusPillRow: {
     flexDirection: 'row',
@@ -1226,18 +1531,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     gap: 6,
-  },
-  progressSegment: {
-    width: '100%',
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: Colors.border,
-  },
-  progressSegmentActive: {
-    backgroundColor: Colors.accent,
-  },
-  progressSegmentCurrent: {
-    backgroundColor: Colors.accentPressed,
   },
   progressBarLabel: {
     fontSize: Typography.sizes.xxs,
