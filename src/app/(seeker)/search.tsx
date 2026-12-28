@@ -34,6 +34,7 @@ import {
   getVerifiedWorkers,
   getServiceCategories,
   getCategoryIconName,
+  getWorkerAvailabilityDisplay,
   filterVerifiedWorkers,
   getWorkerRatingSummariesMap,
   resolveFallbackTinagoCoords,
@@ -55,6 +56,7 @@ export default function SeekerSearchScreen() {
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: true });
   const params = useLocalSearchParams<{
     categoryId?: string;
+    aiCategoryName?: string;
     imagePath?: string;
     aiSummary?: string;
   }>();
@@ -64,15 +66,7 @@ export default function SeekerSearchScreen() {
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [selectedMapWorkerId, setSelectedMapWorkerId] = useState<string | null>(null);
   const [mapCardDismissed, setMapCardDismissed] = useState(false);
-
-  // Synchronize categoryId param from Home or AI diagnostic navigation
-  useEffect(() => {
-    if (!params.categoryId) return;
-    const timer = setTimeout(() => {
-      setSelectedCategoryId(params.categoryId as string);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [params.categoryId]);
+  const [aiContextDismissed, setAiContextDismissed] = useState(false);
 
   // Supabase Data State
   const [workers, setWorkers] = useState<WorkerDiscoveryProfile[]>([]);
@@ -80,6 +74,38 @@ export default function SeekerSearchScreen() {
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Synchronize categoryId / aiCategoryName params and AI context on param or focus changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setAiContextDismissed(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [params.imagePath, params.aiSummary]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (params.categoryId) {
+        setSelectedCategoryId(params.categoryId);
+      } else if (params.aiCategoryName && categories.length > 0) {
+        const matched = categories.find(
+          (c) => c.name.toLowerCase() === params.aiCategoryName?.toLowerCase()
+        );
+        if (matched) {
+          setSelectedCategoryId(matched.id);
+        } else {
+          setSelectedCategoryId('All');
+        }
+      } else if (!params.aiCategoryName) {
+        setSelectedCategoryId('All');
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [params.categoryId, params.aiCategoryName, categories]);
+
+  const hasAiContext = !aiContextDismissed && Boolean(params.imagePath || params.aiSummary);
+  const activeImagePath = hasAiContext ? params.imagePath : undefined;
+  const activeAiSummary = hasAiContext ? params.aiSummary : undefined;
 
   // Load verified workers & categories
   const loadData = useCallback(async () => {
@@ -115,8 +141,13 @@ export default function SeekerSearchScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (params.categoryId) {
+        setSelectedCategoryId(params.categoryId);
+      } else if (!params.aiCategoryName) {
+        setSelectedCategoryId('All');
+      }
       loadData();
-    }, [loadData])
+    }, [loadData, params.categoryId, params.aiCategoryName])
   );
 
   // Fast, responsive client-side filtering without refetch flicker
@@ -143,8 +174,8 @@ export default function SeekerSearchScreen() {
       params: {
         workerId,
         categoryId: selectedCategoryId !== 'All' ? selectedCategoryId : undefined,
-        imagePath: params.imagePath || undefined,
-        aiSummary: params.aiSummary || undefined,
+        imagePath: activeImagePath || undefined,
+        aiSummary: activeAiSummary || undefined,
       },
     });
   };
@@ -159,8 +190,8 @@ export default function SeekerSearchScreen() {
           worker.services?.some((s) => s.category_id === selectedCategoryId)
             ? selectedCategoryId
             : undefined,
-        imagePath: params.imagePath || undefined,
-        aiSummary: params.aiSummary || undefined,
+        imagePath: activeImagePath || undefined,
+        aiSummary: activeAiSummary || undefined,
       },
     });
   };
@@ -219,6 +250,35 @@ export default function SeekerSearchScreen() {
           }
           containerStyle={styles.searchContainer}
         />
+
+        {/* Dismissible AI Scan Context Banner */}
+        {hasAiContext ? (
+          <View style={styles.aiContextBanner}>
+            <Ionicons name="sparkles" size={15} color={Colors.accent} />
+            <View style={styles.aiContextCopy}>
+              <Text style={styles.aiContextTitle} numberOfLines={1}>
+                AI Scan Attached
+              </Text>
+              {activeAiSummary ? (
+                <Text style={styles.aiContextSub} numberOfLines={1}>
+                  {activeAiSummary}
+                </Text>
+              ) : null}
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Discard attached AI scan context"
+              onPress={() => {
+                hapticSelection();
+                setAiContextDismissed(true);
+              }}
+              hitSlop={8}
+              style={styles.aiContextCloseBtn}
+            >
+              <Ionicons name="close" size={15} color={Colors.accent} />
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Dynamic Category Filter Chips */}
         <ScrollView
@@ -326,88 +386,93 @@ export default function SeekerSearchScreen() {
           </View>
 
           {/* Floating Bottom Worker Preview Card */}
-          {activeMapWorker && !mapCardDismissed ? (
-            <View
-              style={[
-                styles.floatingMapWorkerCard,
-                { bottom: tabClearance },
-              ]}
-            >
-              <View style={styles.floatingWorkerTop}>
-                <Avatar
-                  name={activeMapWorker.full_name || activeMapWorker.username}
-                  source={activeMapWorker.avatar_url ? { uri: activeMapWorker.avatar_url } : undefined}
-                  size="md"
-                  isVerified={activeMapWorker.verification_status === 'verified'}
-                />
-                <View style={styles.floatingWorkerInfo}>
-                  <Text style={styles.floatingWorkerName} numberOfLines={1}>
-                    {activeMapWorker.full_name || activeMapWorker.username}
-                  </Text>
-                  <Text style={styles.floatingWorkerSub} numberOfLines={1}>
-                    {activeMapWorker.services?.[0]?.category?.name || 'Skilled Technician'} ·{' '}
-                    {formatDistanceLabel(
-                      calculateDistanceKm(
-                        TINAGO_CENTER,
-                        resolveFallbackTinagoCoords(activeMapWorker.service_area)
-                      )
-                    )}
-                  </Text>
+          {activeMapWorker && !mapCardDismissed ? (() => {
+            const mapWorkerAvail = getWorkerAvailabilityDisplay(
+              activeMapWorker.availability_status
+            );
+            return (
+              <View
+                style={[
+                  styles.floatingMapWorkerCard,
+                  { bottom: tabClearance },
+                ]}
+              >
+                <View style={styles.floatingWorkerTop}>
+                  <Avatar
+                    name={activeMapWorker.full_name || activeMapWorker.username}
+                    source={
+                      activeMapWorker.avatar_url
+                        ? { uri: activeMapWorker.avatar_url }
+                        : undefined
+                    }
+                    size="md"
+                    isVerified={activeMapWorker.verification_status === 'verified'}
+                  />
+                  <View style={styles.floatingWorkerInfo}>
+                    <Text style={styles.floatingWorkerName} numberOfLines={1}>
+                      {activeMapWorker.full_name || activeMapWorker.username}
+                    </Text>
+                    <View style={styles.floatingWorkerSubRow}>
+                      <StatusBadge
+                        label={mapWorkerAvail.label}
+                        status={mapWorkerAvail.isAvailable ? 'success' : 'neutral'}
+                        size="sm"
+                        showDot
+                      />
+                      <Text style={styles.floatingWorkerSub} numberOfLines={1}>
+                        {activeMapWorker.services?.[0]?.category?.name || 'Technician'} ·{' '}
+                        {formatDistanceLabel(
+                          calculateDistanceKm(
+                            TINAGO_CENTER,
+                            resolveFallbackTinagoCoords(activeMapWorker.service_area)
+                          )
+                        )}
+                      </Text>
+                    </View>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss worker preview"
+                    hitSlop={8}
+                    onPress={() => {
+                      hapticSelection();
+                      setMapCardDismissed(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.floatingDismissBtn,
+                      pressed && { opacity: 0.7 },
+                    ]}
+                  >
+                    <Ionicons name="close" size={16} color={Colors.textSecondary} />
+                  </Pressable>
                 </View>
-                <StatusBadge
-                  label={
-                    activeMapWorker.availability_status === 'available' ? 'Available' : 'Busy'
-                  }
-                  status={
-                    activeMapWorker.availability_status === 'available' ? 'success' : 'neutral'
-                  }
-                  size="sm"
-                  showDot
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss worker preview"
-                  hitSlop={8}
-                  onPress={() => {
-                    hapticSelection();
-                    setMapCardDismissed(true);
-                  }}
-                  style={({ pressed }) => [
-                    styles.floatingDismissBtn,
-                    pressed && { opacity: 0.7 },
-                  ]}
-                >
-                  <Ionicons name="close" size={16} color={Colors.textSecondary} />
-                </Pressable>
-              </View>
 
-              <View style={styles.floatingWorkerActions}>
-                <Button
-                  title="View Profile"
-                  variant="outline"
-                  size="sm"
-                  onPress={() => navigateToProfile(activeMapWorker.worker_id)}
-                  style={styles.floatingActionBtn}
-                />
-                <Button
-                  title={
-                    activeMapWorker.availability_status === 'available' ? 'Book' : 'Unavailable'
-                  }
-                  variant="primary"
-                  size="sm"
-                  disabled={activeMapWorker.availability_status !== 'available'}
-                  onPress={() => navigateToBook(activeMapWorker)}
-                  style={styles.floatingActionBtn}
-                />
+                <View style={styles.floatingWorkerActions}>
+                  <Button
+                    title="View Profile"
+                    variant="outline"
+                    size="sm"
+                    onPress={() => navigateToProfile(activeMapWorker.worker_id)}
+                    style={styles.floatingActionBtn}
+                  />
+                  <Button
+                    title={mapWorkerAvail.isAvailable ? 'Book' : 'Offline'}
+                    variant="primary"
+                    size="sm"
+                    disabled={!mapWorkerAvail.isAvailable}
+                    onPress={() => navigateToBook(activeMapWorker)}
+                    style={styles.floatingActionBtn}
+                  />
+                </View>
               </View>
-            </View>
-          ) : null}
+            );
+          })() : null}
         </View>
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 28 }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance }]}
         >
           {/* Loading State */}
           {loading && (
@@ -476,7 +541,7 @@ export default function SeekerSearchScreen() {
 
               {filteredWorkers.map((worker, idx) => {
                 const displayName = worker.full_name || worker.username;
-                const isAvailable = worker.availability_status === 'available';
+                const availability = getWorkerAvailabilityDisplay(worker.availability_status);
                 const ratingSummary = ratingsMap[worker.worker_id];
                 const distanceLabel = formatDistanceLabel(
                   calculateDistanceKm(
@@ -509,8 +574,8 @@ export default function SeekerSearchScreen() {
                           </View>
 
                           <StatusBadge
-                            label={isAvailable ? 'Available' : 'Unavailable'}
-                            status={isAvailable ? 'success' : 'neutral'}
+                            label={availability.label}
+                            status={availability.isAvailable ? 'success' : 'neutral'}
                             size="sm"
                             showDot
                           />
@@ -605,12 +670,12 @@ export default function SeekerSearchScreen() {
 
                     {/* Full-Width Request Service CTA */}
                     <Button
-                      title={isAvailable ? 'Request Service' : 'Worker Unavailable'}
-                      variant={isAvailable ? 'primary' : 'outline'}
+                      title={availability.ctaLabel}
+                      variant={availability.isAvailable ? 'primary' : 'outline'}
                       size="md"
                       shape="pill"
                       fullWidth
-                      disabled={!isAvailable}
+                      disabled={!availability.isAvailable}
                       onPress={() => navigateToBook(worker)}
                     />
                     </Card>
@@ -658,7 +723,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   title: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
@@ -668,10 +733,45 @@ const styles = StyleSheet.create({
     marginTop: 1,
   },
   viewSegmented: {
-    width: 126,
+    width: 108,
   },
   searchContainer: {
     marginBottom: Spacing.sm,
+  },
+  aiContextBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 2,
+    marginBottom: Spacing.sm,
+  },
+  aiContextCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  aiContextTitle: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+  },
+  aiContextSub: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    marginTop: 1,
+  },
+  aiContextCloseBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Colors.surface,
   },
   filtersScroll: {
     paddingVertical: 2,
@@ -732,12 +832,6 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     ...Shadows.card,
   },
-  mapLiveDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.success,
-  },
   mapZoneBadgeText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
@@ -774,16 +868,23 @@ const styles = StyleSheet.create({
   },
   floatingWorkerInfo: {
     flex: 1,
+    minWidth: 0,
+    gap: 3,
   },
   floatingWorkerName: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
+  floatingWorkerSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
   floatingWorkerSub: {
+    flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    marginTop: 2,
     fontVariant: ['tabular-nums'],
   },
   floatingWorkerActions: {

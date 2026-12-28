@@ -37,13 +37,14 @@ import { useFloatingTabClearance } from '@/hooks';
 import { hapticSuccess } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import {
+  formatTinagoAddress,
   getSeekerServiceRequests,
   cancelSeekerServiceRequest,
   SERVICE_REQUEST_STATUS_LABELS,
-} from '@/services/serviceRequests';
-import { getWorkersByIds } from '@/services/workerDiscovery';
-import { isRequestChatVisible } from '@/services/messages';
-import { getReviewedRequestIdsForSeeker } from '@/services/reviews';
+  getWorkersByIds,
+  isRequestChatVisible,
+  getReviewedRequestIdsForSeeker,
+} from '@/services';
 import {
   ServiceRequest,
   ServiceRequestStatus,
@@ -286,7 +287,7 @@ export default function SeekerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 28 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -355,7 +356,7 @@ export default function SeekerRequestsScreen() {
                     </View>
 
                   {/* Problem Description */}
-                  <Text style={styles.issueTitle} numberOfLines={3}>
+                  <Text style={styles.issueTitle} numberOfLines={2}>
                     {req.description}
                   </Text>
 
@@ -370,7 +371,7 @@ export default function SeekerRequestsScreen() {
                   <View style={styles.metaLine}>
                     <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />
                     <Text style={styles.metaLocation} numberOfLines={2}>
-                      {req.service_address}, Barangay Tinago · {formattedDate}
+                      {formatTinagoAddress(req.service_address)} · {formattedDate}
                     </Text>
                   </View>
 
@@ -403,12 +404,14 @@ export default function SeekerRequestsScreen() {
                             {workerTrade}
                           </Text>
                         </View>
-                        <Button
-                          title="Message"
-                          variant="outline"
-                          size="sm"
-                          onPress={() => handleMessagePress(req, workerName)}
-                        />
+                        {req.status !== 'rejected' && req.status !== 'cancelled' ? (
+                          <Button
+                            title="Message"
+                            variant="outline"
+                            size="sm"
+                            onPress={() => handleMessagePress(req, workerName)}
+                          />
+                        ) : null}
                       </View>
                     </>
                   ) : null}
@@ -422,7 +425,7 @@ export default function SeekerRequestsScreen() {
                         <Button
                           title="Cancel"
                           variant="outline"
-                          size="sm"
+                          size="md"
                           disabled={cancellingId === req.id}
                           onPress={() => {
                             setActionError(null);
@@ -434,7 +437,7 @@ export default function SeekerRequestsScreen() {
                         <Button
                           title="View Details"
                           variant="secondary"
-                          size="sm"
+                          size="md"
                           onPress={() => handleDetailsPress(req.id)}
                           style={styles.halfAction}
                         />
@@ -443,10 +446,10 @@ export default function SeekerRequestsScreen() {
                       <Button
                         title="Track Live"
                         variant="primary"
-                        size="sm"
+                        size="md"
                         onPress={() => handleDetailsPress(req.id)}
                         leftIcon={
-                          <Ionicons name="locate-outline" size={14} color={Colors.textInverse} />
+                          <Ionicons name="locate-outline" size={15} color={Colors.textInverse} />
                         }
                         style={styles.fullAction}
                       />
@@ -462,7 +465,7 @@ export default function SeekerRequestsScreen() {
                           <Button
                             title="View Details"
                             variant="secondary"
-                            size="sm"
+                            size="md"
                             onPress={() => handleDetailsPress(req.id)}
                             style={styles.halfAction}
                           />
@@ -471,10 +474,10 @@ export default function SeekerRequestsScreen() {
                         <Button
                           title="Rate Service"
                           variant="primary"
-                          size="sm"
+                          size="md"
                           onPress={() => handleDetailsPress(req.id)}
                           leftIcon={
-                            <Ionicons name="star" size={14} color={Colors.textInverse} />
+                            <Ionicons name="star" size={15} color={Colors.textInverse} />
                           }
                           style={styles.fullAction}
                         />
@@ -483,7 +486,7 @@ export default function SeekerRequestsScreen() {
                       <Button
                         title="View Details"
                         variant="secondary"
-                        size="sm"
+                        size="md"
                         onPress={() => handleDetailsPress(req.id)}
                         style={styles.fullAction}
                       />
@@ -628,12 +631,12 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
   issueTitle: {
-    fontSize: Typography.sizes.md,
+    fontSize: 15,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
     marginTop: Spacing.xs,
     marginBottom: Spacing.xs,
-    lineHeight: Typography.lineHeights.md,
+    lineHeight: 21,
   },
   photoIndicatorRow: {
     flexDirection: 'row',

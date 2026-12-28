@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
   ActivityIndicator,
@@ -72,9 +72,18 @@ export default function SeekerProfileScreen() {
   const [infoSheet, setInfoSheet] = useState<'helpdesk' | 'about' | null>(null);
   const [showDevTools, setShowDevTools] = useState(false);
 
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const loadRequestStats = useCallback(async () => {
     const { data } = await getSeekerServiceRequests();
-    if (!data) return;
+    if (!isMountedRef.current || !data) return;
     const total = data.length;
     const completed = data.filter((r) => r.status === 'completed').length;
     const active = data.filter(
@@ -150,6 +159,7 @@ export default function SeekerProfileScreen() {
       setUploadingAvatar(true);
 
       const { error } = await uploadProfileAvatar(user.id, pickerResult.assets[0].uri);
+      if (!isMountedRef.current) return;
       if (error) {
         setAvatarError(error.message);
         setShowAvatarSheet(true);
@@ -157,15 +167,19 @@ export default function SeekerProfileScreen() {
       }
 
       await refreshProfile();
+      if (!isMountedRef.current) return;
       hapticSuccess();
       setToastMessage('Profile photo updated!');
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       setAvatarError(
         err instanceof Error ? err.message : 'Unable to update profile photo right now.'
       );
       setShowAvatarSheet(true);
     } finally {
-      setUploadingAvatar(false);
+      if (isMountedRef.current) {
+        setUploadingAvatar(false);
+      }
     }
   };
 
@@ -175,16 +189,20 @@ export default function SeekerProfileScreen() {
     setUploadingAvatar(true);
     try {
       const { error } = await updateProfile(user.id, { avatar_url: null });
+      if (!isMountedRef.current) return;
       if (error) {
         setAvatarError(error.message);
         setShowAvatarSheet(true);
         return;
       }
       await refreshProfile();
+      if (!isMountedRef.current) return;
       hapticSuccess();
       setToastMessage('Profile photo removed');
     } finally {
-      setUploadingAvatar(false);
+      if (isMountedRef.current) {
+        setUploadingAvatar(false);
+      }
     }
   };
 
@@ -192,8 +210,29 @@ export default function SeekerProfileScreen() {
     if (!user?.id || savingProfile) return;
     setProfileFormError(null);
 
-    const payload: { full_name?: string | null; age?: number | null; phone?: string | null } = {
-      full_name: fullNameInput.trim() || null,
+    const trimmedName = fullNameInput.trim();
+    if (!trimmedName || trimmedName.length < 2) {
+      setProfileFormError('Please enter your full name (at least 2 characters).');
+      return;
+    }
+
+    const trimmedPhone = phoneInput.trim();
+    if (!trimmedPhone) {
+      setProfileFormError(
+        'Please enter a valid PH mobile number so assigned workers can reach you.'
+      );
+      return;
+    }
+
+    const phoneCheck = validatePhoneNumber(trimmedPhone);
+    if (!phoneCheck.isValid) {
+      setProfileFormError(phoneCheck.error || 'Please enter a valid mobile number.');
+      return;
+    }
+
+    const payload: { full_name: string; age?: number | null; phone: string } = {
+      full_name: trimmedName,
+      phone: phoneCheck.normalized,
     };
 
     if (ageInput.trim() !== '') {
@@ -205,20 +244,10 @@ export default function SeekerProfileScreen() {
       payload.age = ageCheck.value;
     }
 
-    if (phoneInput.trim() !== '') {
-      const phoneCheck = validatePhoneNumber(phoneInput);
-      if (!phoneCheck.isValid) {
-        setProfileFormError(phoneCheck.error || 'Please enter a valid mobile number.');
-        return;
-      }
-      payload.phone = phoneCheck.normalized;
-    } else {
-      payload.phone = null;
-    }
-
     setSavingProfile(true);
     try {
       const { error } = await updateProfile(user.id, payload);
+      if (!isMountedRef.current) return;
 
       if (error) {
         setProfileFormError(error.message);
@@ -226,11 +255,14 @@ export default function SeekerProfileScreen() {
       }
 
       await refreshProfile();
+      if (!isMountedRef.current) return;
       hapticSuccess();
       setShowEditSheet(false);
       setToastMessage('Personal information updated');
     } finally {
-      setSavingProfile(false);
+      if (isMountedRef.current) {
+        setSavingProfile(false);
+      }
     }
   };
 
@@ -240,7 +272,9 @@ export default function SeekerProfileScreen() {
       setShowSignOutSheet(false);
       await signOut();
     } finally {
-      setSigningOut(false);
+      if (isMountedRef.current) {
+        setSigningOut(false);
+      }
     }
   };
 
@@ -276,7 +310,7 @@ export default function SeekerProfileScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: bottomClearance + 28 },
+          { paddingBottom: bottomClearance },
         ]}
       >
         {/* Atmospheric Indigo Profile Header + 3-Tile Resident Activity Strip */}
@@ -483,10 +517,14 @@ export default function SeekerProfileScreen() {
         }}
         title="Profile Photo"
         subtitle="Choose a clear photo so Barangay Tinago workers can easily recognize you."
-        secondaryLabel="Cancel"
-        onSecondaryPress={() => {
-          if (!uploadingAvatar) setShowAvatarSheet(false);
-        }}
+        secondaryLabel={uploadingAvatar ? undefined : 'Cancel'}
+        onSecondaryPress={
+          uploadingAvatar
+            ? undefined
+            : () => {
+                setShowAvatarSheet(false);
+              }
+        }
       >
         {avatarError ? (
           <View style={styles.errorBanner}>
@@ -568,10 +606,14 @@ export default function SeekerProfileScreen() {
         primaryLabel="Save Changes"
         onPrimaryPress={() => void handleSavePersonalInfo()}
         primaryLoading={savingProfile}
-        secondaryLabel="Cancel"
-        onSecondaryPress={() => {
-          if (!savingProfile) setShowEditSheet(false);
-        }}
+        secondaryLabel={savingProfile ? undefined : 'Cancel'}
+        onSecondaryPress={
+          savingProfile
+            ? undefined
+            : () => {
+                setShowEditSheet(false);
+              }
+        }
       >
         {profileFormError ? (
           <View style={styles.errorBanner}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Platform,
   Pressable,
@@ -38,13 +38,15 @@ import {
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
-import { hapticLight, hapticSelection } from '@/utils/haptics';
+import { hapticSelection } from '@/utils/haptics';
 import {
   getCategoryIconName,
   getSeekerServiceRequests,
   getServiceCategories,
+  getServiceRequestProgress,
   getUserNotifications,
   getVerifiedWorkers,
+  getWorkerAvailabilityDisplay,
   getWorkerRatingSummariesMap,
   markAllNotificationsRead,
   markNotificationRead,
@@ -55,7 +57,6 @@ import {
   AppNotification,
   ServiceCategory,
   ServiceRequest,
-  ServiceRequestStatus,
   WorkerDiscoveryProfile,
   WorkerRatingSummary,
 } from '@/types';
@@ -65,23 +66,6 @@ const getTimeOfDayGreeting = (): string => {
   if (hour < 12) return 'Good morning';
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
-};
-
-const getActiveJobProgress = (status: ServiceRequestStatus): number => {
-  switch (status) {
-    case 'pending':
-      return 0.25;
-    case 'accepted':
-      return 0.5;
-    case 'on_the_way':
-    case 'arrived':
-    case 'in_service':
-      return 0.75;
-    case 'completed':
-      return 1;
-    default:
-      return 0.25;
-  }
 };
 
 const getCategoryV3Style = (
@@ -139,10 +123,21 @@ export default function SeekerHomeScreen() {
   const [helpdeskModalVisible, setHelpdeskModalVisible] = useState<boolean>(false);
   const [notifSheetVisible, setNotifSheetVisible] = useState<boolean>(false);
 
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const loadNotifications = useCallback(async () => {
     if (!user?.id) return;
     const { data } = await getUserNotifications(user.id);
-    setNotifications(data);
+    if (isMountedRef.current) {
+      setNotifications(data);
+    }
   }, [user]);
 
   useEffect(() => {
@@ -163,11 +158,27 @@ export default function SeekerHomeScreen() {
 
   const loadActiveRequests = useCallback(async () => {
     const { data } = await getSeekerServiceRequests();
+    if (!isMountedRef.current) return;
     if (data) {
       const ongoing = data.filter(
         (r) => r.status !== 'completed' && r.status !== 'cancelled' && r.status !== 'rejected'
       );
       setActiveRequests(ongoing);
+    }
+  }, []);
+
+  const refreshWorkersSilently = useCallback(async () => {
+    const workersRes = await getVerifiedWorkers();
+    if (!isMountedRef.current) return;
+    if (!workersRes.error && workersRes.data) {
+      setVerifiedWorkers(workersRes.data);
+      const ids = workersRes.data.map((w) => w.worker_id);
+      if (ids.length > 0) {
+        const rMap = await getWorkerRatingSummariesMap(ids);
+        if (isMountedRef.current) {
+          setRatingsMap(rMap);
+        }
+      }
     }
   }, []);
 
@@ -181,6 +192,8 @@ export default function SeekerHomeScreen() {
         getVerifiedWorkers(),
       ]);
 
+      if (!isMountedRef.current) return;
+
       if (catRes.error) {
         setCategoriesError(catRes.error.message);
       } else {
@@ -192,13 +205,17 @@ export default function SeekerHomeScreen() {
         const ids = workersRes.data.map((w) => w.worker_id);
         if (ids.length > 0) {
           const rMap = await getWorkerRatingSummariesMap(ids);
-          setRatingsMap(rMap);
+          if (isMountedRef.current) {
+            setRatingsMap(rMap);
+          }
         }
       }
 
       await loadActiveRequests();
-      setLoadingCategories(false);
-      setRefreshing(false);
+      if (isMountedRef.current) {
+        setLoadingCategories(false);
+        setRefreshing(false);
+      }
     },
     [loadActiveRequests]
   );
@@ -206,7 +223,8 @@ export default function SeekerHomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadActiveRequests();
-    }, [loadActiveRequests])
+      void refreshWorkersSilently();
+    }, [loadActiveRequests, refreshWorkersSilently])
   );
 
   useEffect(() => {
@@ -266,7 +284,7 @@ export default function SeekerHomeScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: bottomClearance + 28 },
+          { paddingBottom: bottomClearance },
         ]}
         refreshControl={
           <RefreshControl
@@ -305,88 +323,48 @@ export default function SeekerHomeScreen() {
           title={greetingTitle}
           subtitle="Verified neighborhood technicians ready to help"
           rightAction={
-            <View style={styles.headerActions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open profile"
-                hitSlop={6}
-                onPress={() => {
-                  hapticSelection();
-                  router.push('/(seeker)/profile');
-                }}
-                style={({ pressed }) => [
-                  styles.avatarButton,
-                  pressed && styles.pillPressed,
-                ]}
-              >
-                <Avatar
-                  name={displayName}
-                  size="md"
-                  source={profile?.avatar_url ? { uri: profile.avatar_url } : undefined}
-                />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open notifications"
-                hitSlop={8}
-                onPress={() => {
-                  hapticSelection();
-                  void loadNotifications();
-                  setNotifSheetVisible(true);
-                }}
-                style={({ pressed }) => [
-                  styles.bellButton,
-                  pressed && styles.locationPillPressed,
-                ]}
-              >
-                <Ionicons name="notifications-outline" size={20} color={Colors.textInverse} />
-                {unreadNotifCount > 0 ? (
-                  <View style={styles.bellBadge}>
-                    <Text style={styles.bellBadgeText}>
-                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open notifications"
+              hitSlop={8}
+              onPress={() => {
+                hapticSelection();
+                void loadNotifications();
+                setNotifSheetVisible(true);
+              }}
+              style={({ pressed }) => [
+                styles.bellButton,
+                pressed && styles.locationPillPressed,
+              ]}
+            >
+              <Ionicons name="notifications-outline" size={20} color={Colors.textInverse} />
+              {unreadNotifCount > 0 ? (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>
+                    {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
           }
           overlapSlot={
-            <View style={styles.searchBridge}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Search verified plumbers, electricians, and carpenters"
-                onPress={() => {
-                  hapticSelection();
-                  router.push('/(seeker)/search');
-                }}
-                style={({ pressed }) => [
-                  styles.searchBridgeMain,
-                  pressed && styles.pillPressed,
-                ]}
-              >
-                <Ionicons name="search" size={18} color={Colors.accent} />
-                <Text style={styles.searchPlaceholder} numberOfLines={1}>
-                  Search verified plumbers, electricians...
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open AI Damage Scan"
-                hitSlop={6}
-                onPress={() => {
-                  hapticLight();
-                  router.push('/(seeker)/scan');
-                }}
-                style={({ pressed }) => [
-                  styles.searchScanBtn,
-                  pressed && styles.pillPressed,
-                ]}
-              >
-                <Ionicons name="camera" size={18} color={Colors.accent} />
-              </Pressable>
-            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Search verified plumbers, electricians, and carpenters"
+              onPress={() => {
+                hapticSelection();
+                router.push('/(seeker)/search');
+              }}
+              style={({ pressed }) => [
+                styles.searchBridge,
+                pressed && styles.pillPressed,
+              ]}
+            >
+              <Ionicons name="search" size={18} color={Colors.accent} />
+              <Text style={styles.searchPlaceholder} numberOfLines={1}>
+                Search verified plumbers, electricians...
+              </Text>
+            </Pressable>
           }
         />
 
@@ -410,7 +388,7 @@ export default function SeekerHomeScreen() {
                   AI Damage Scan
                 </Text>
                 <Text style={styles.aiBentoSubtitle} numberOfLines={2}>
-                  Snap a photo to auto-match a Tinago worker
+                  Snap a photo to diagnose & find verified workers
                 </Text>
               </View>
               <View style={styles.aiBentoPill}>
@@ -446,8 +424,26 @@ export default function SeekerHomeScreen() {
                       ).toUpperCase()}
                     </Text>
                   </View>
-                  <View style={styles.activeJobCta}>
-                    <Text style={styles.activeJobCtaText}>Track</Text>
+                  <View style={styles.activeJobCtaGroup}>
+                    {activeRequests.length > 1 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`View ${activeRequests.length - 1} more active requests`}
+                        hitSlop={6}
+                        onPress={() => {
+                          hapticSelection();
+                          router.push('/(seeker)/requests');
+                        }}
+                        style={styles.activeJobMorePill}
+                      >
+                        <Text style={styles.activeJobMoreText}>
+                          +{activeRequests.length - 1} more
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <View style={styles.activeJobCta}>
+                      <Text style={styles.activeJobCtaText}>Track</Text>
+                    </View>
                   </View>
                 </View>
 
@@ -457,7 +453,7 @@ export default function SeekerHomeScreen() {
                 </Text>
 
                 <AnimatedProgressBar
-                  progress={getActiveJobProgress(activeRequests[0].status)}
+                  progress={getServiceRequestProgress(activeRequests[0].status)}
                   height={6}
                   fillColor={Colors.success}
                   trackColor={Colors.heroSurface}
@@ -578,7 +574,7 @@ export default function SeekerHomeScreen() {
                   const primaryTrade =
                     worker.services?.[0]?.category?.name || 'Skilled Technician';
                   const ratingSummary = ratingsMap[worker.worker_id];
-                  const isAvailable = worker.availability_status === 'available';
+                  const availability = getWorkerAvailabilityDisplay(worker.availability_status);
 
                   return (
                     <ScalePressable
@@ -604,12 +600,12 @@ export default function SeekerHomeScreen() {
                         />
                         <View style={styles.proStatusPill}>
                           <PulseBeacon
-                            tone={isAvailable ? 'success' : 'accent'}
+                            tone={availability.isAvailable ? 'success' : 'accent'}
                             size={6}
-                            active={isAvailable}
+                            active={availability.isAvailable}
                           />
                           <Text style={styles.proStatusText} numberOfLines={1}>
-                            {isAvailable ? 'Online' : 'Busy'}
+                            {availability.label}
                           </Text>
                         </View>
                       </View>
@@ -777,16 +773,6 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.semibold,
     color: Colors.heroTextSubtle,
   },
-  headerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  avatarButton: {
-    borderRadius: BorderRadius.full,
-    borderWidth: 1.5,
-    borderColor: Colors.heroBorder,
-  },
   bellButton: {
     width: 42,
     height: 42,
@@ -830,36 +816,16 @@ const styles = StyleSheet.create({
     borderColor: Colors.bentoBorder,
     borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
-    paddingLeft: Spacing.md,
-    paddingRight: Spacing.xs + 2,
+    paddingHorizontal: Spacing.md,
     minHeight: 52,
-    gap: Spacing.xs,
-    ...Shadows.floating,
-  },
-  searchBridgeMain: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    ...Shadows.floating,
   },
   searchPlaceholder: {
     flex: 1,
     flexShrink: 1,
     fontSize: Typography.sizes.sm,
     color: Colors.textTertiary,
-  },
-  searchScanBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: BorderRadius.md + 2,
-    borderCurve: 'continuous',
-    backgroundColor: Colors.accentLight,
-    borderWidth: 1,
-    borderColor: Colors.accentBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   bodyContent: {
     paddingHorizontal: Spacing.lg,
@@ -951,6 +917,26 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
     color: Colors.textInverse,
+  },
+  activeJobCtaGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    flexShrink: 0,
+  },
+  activeJobMorePill: {
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 5,
+  },
+  activeJobMoreText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.heroTextSubtle,
+    fontVariant: ['tabular-nums'],
   },
   activeJobCta: {
     backgroundColor: Colors.accent,

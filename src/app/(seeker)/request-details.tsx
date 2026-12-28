@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -40,20 +40,20 @@ import {
 } from '@/components';
 import { hapticSelection } from '@/utils/haptics';
 import {
+  formatTinagoAddress,
   getServiceRequestById,
+  getServiceRequestProgress,
   cancelSeekerServiceRequest,
   SERVICE_REQUEST_STATUS_LABELS,
-} from '@/services/serviceRequests';
-import { getVerifiedWorkerById } from '@/services/workerDiscovery';
-import { isRequestChatVisible } from '@/services/messages';
-import { getReviewForRequest } from '@/services/reviews';
-import {
+  getVerifiedWorkerById,
+  isRequestChatVisible,
+  getReviewForRequest,
   calculateDistanceKm,
   estimateArrivalMinutes,
   formatDistanceLabel,
   resolveFallbackTinagoCoords,
   subscribeToRequestUpdates,
-} from '@/services/location';
+} from '@/services';
 import { resolveDiagnosticImageUri } from '@/utils';
 import {
   ServiceRequest,
@@ -129,12 +129,21 @@ interface StepItem {
   icon: keyof typeof Ionicons.glyphMap;
 }
 
-const PROGRESS_STEPS: StepItem[] = [
-  { id: 'submitted', label: 'Submitted', icon: 'document-text' },
-  { id: 'accepted', label: 'Accepted', icon: 'checkmark-circle' },
-  { id: 'in_service', label: 'In Service', icon: 'hammer' },
-  { id: 'completed', label: 'Completed', icon: 'shield-checkmark' },
-];
+const getProgressSteps = (status?: ServiceRequestStatus | null): StepItem[] => {
+  const activeStep: StepItem =
+    status === 'on_the_way'
+      ? { id: 'active', label: 'On the Way', icon: 'navigate' }
+      : status === 'arrived'
+      ? { id: 'active', label: 'Arrived', icon: 'location' }
+      : { id: 'active', label: 'In Service', icon: 'hammer' };
+
+  return [
+    { id: 'submitted', label: 'Submitted', icon: 'document-text' },
+    { id: 'accepted', label: 'Accepted', icon: 'checkmark-circle' },
+    activeStep,
+    { id: 'completed', label: 'Completed', icon: 'shield-checkmark' },
+  ];
+};
 
 const getStepIndex = (status: ServiceRequestStatus): number => {
   switch (status) {
@@ -151,23 +160,6 @@ const getStepIndex = (status: ServiceRequestStatus): number => {
     case 'rejected':
     case 'cancelled':
       return -1;
-    default:
-      return 0;
-  }
-};
-
-const getStepProgress = (status: ServiceRequestStatus): number => {
-  switch (status) {
-    case 'pending':
-      return 0.25;
-    case 'accepted':
-      return 0.5;
-    case 'on_the_way':
-    case 'arrived':
-    case 'in_service':
-      return 0.75;
-    case 'completed':
-      return 1;
     default:
       return 0;
   }
@@ -191,6 +183,15 @@ export default function SeekerRequestDetailsScreen() {
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
   const fetchDetails = useCallback(async () => {
     if (!requestId || typeof requestId !== 'string') {
       setError('Invalid or missing service request ID.');
@@ -200,9 +201,13 @@ export default function SeekerRequestDetailsScreen() {
 
     setLoading(true);
     setError(null);
+    setExistingReview(null);
+    setRouteMetrics(null);
+    setWorkerInfo(null);
 
     try {
       const { data, error: reqError } = await getServiceRequestById(requestId);
+      if (!isMountedRef.current) return;
 
       if (reqError) {
         setError(reqError.message);
@@ -220,21 +225,26 @@ export default function SeekerRequestDetailsScreen() {
 
       if (data.worker_id) {
         const { data: workerData } = await getVerifiedWorkerById(data.worker_id);
-        if (workerData) {
+        if (isMountedRef.current && workerData) {
           setWorkerInfo(workerData);
         }
       }
 
       if (data.status === 'completed') {
         const { data: rev } = await getReviewForRequest(data.id);
-        setExistingReview(rev);
+        if (isMountedRef.current) {
+          setExistingReview(rev);
+        }
       }
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       const message =
         err instanceof Error ? err.message : 'Failed to load request details.';
       setError(message);
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [requestId]);
 
@@ -250,11 +260,14 @@ export default function SeekerRequestDetailsScreen() {
   useEffect(() => {
     if (!requestId || typeof requestId !== 'string') return;
     return subscribeToRequestUpdates(requestId, (partial) => {
+      if (!isMountedRef.current) return;
+      const nextStatus = partial.status as ServiceRequestStatus | undefined;
+
       setRequest((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
-          status: (partial.status as ServiceRequestStatus) || prev.status,
+          status: nextStatus || prev.status,
           worker_latitude:
             partial.worker_latitude !== undefined
               ? partial.worker_latitude
@@ -269,6 +282,14 @@ export default function SeekerRequestDetailsScreen() {
               : prev.worker_location_updated_at,
         };
       });
+
+      if (nextStatus === 'completed') {
+        void getReviewForRequest(requestId).then(({ data: rev }) => {
+          if (isMountedRef.current) {
+            setExistingReview(rev);
+          }
+        });
+      }
     });
   }, [requestId]);
 
@@ -279,6 +300,7 @@ export default function SeekerRequestDetailsScreen() {
 
     try {
       const { data: updated, error: cancelErr } = await cancelSeekerServiceRequest(request.id);
+      if (!isMountedRef.current) return;
       if (cancelErr || !updated) {
         setCancelError(cancelErr?.message || 'Unable to cancel this request.');
         setIsCancelSheetVisible(false);
@@ -289,7 +311,9 @@ export default function SeekerRequestDetailsScreen() {
       setIsCancelSheetVisible(false);
       setToastMessage('Service request cancelled');
     } finally {
-      setCancelling(false);
+      if (isMountedRef.current) {
+        setCancelling(false);
+      }
     }
   };
 
@@ -353,56 +377,59 @@ export default function SeekerRequestDetailsScreen() {
       ? `${workerDisplayName} accepted your request`
       : `Waiting for ${workerDisplayName}`;
 
-  const renderStepper = () => (
-    <View style={styles.stepperWrap}>
-      {request ? (
-        <AnimatedProgressBar
-          progress={getStepProgress(request.status)}
-          height={6}
-          fillColor={request.status === 'completed' ? Colors.success : Colors.accent}
-          accessibilityLabel="Service request stage progress"
-          style={styles.stepperProgressBar}
-        />
-      ) : null}
-      <View style={styles.stepperRow}>
-        {PROGRESS_STEPS.map((step, idx) => {
-          const isDone = idx < activeStepIdx;
-          const isCurrent = idx === activeStepIdx;
-          return (
-            <React.Fragment key={step.id}>
-              <View style={styles.stepNode}>
-                <View
-                  style={[
-                    styles.stepCircle,
-                    isDone && styles.stepCircleDone,
-                    isCurrent && styles.stepCircleCurrent,
-                  ]}
-                >
-                  <Ionicons
-                    name={isDone ? 'checkmark' : step.icon}
-                    size={14}
-                    color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
-                  />
+  const renderStepper = () => {
+    const steps = getProgressSteps(request?.status);
+    return (
+      <View style={styles.stepperWrap}>
+        {request ? (
+          <AnimatedProgressBar
+            progress={getServiceRequestProgress(request.status)}
+            height={6}
+            fillColor={request.status === 'completed' ? Colors.success : Colors.accent}
+            accessibilityLabel="Service request stage progress"
+            style={styles.stepperProgressBar}
+          />
+        ) : null}
+        <View style={styles.stepperRow}>
+          {steps.map((step, idx) => {
+            const isDone = idx < activeStepIdx;
+            const isCurrent = idx === activeStepIdx;
+            return (
+              <React.Fragment key={step.id}>
+                <View style={styles.stepNode}>
+                  <View
+                    style={[
+                      styles.stepCircle,
+                      isDone && styles.stepCircleDone,
+                      isCurrent && styles.stepCircleCurrent,
+                    ]}
+                  >
+                    <Ionicons
+                      name={isDone ? 'checkmark' : step.icon}
+                      size={14}
+                      color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
+                    />
+                  </View>
+                  <Text
+                    style={[
+                      styles.stepLabel,
+                      (isDone || isCurrent) && styles.stepLabelActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {step.label}
+                  </Text>
                 </View>
-                <Text
-                  style={[
-                    styles.stepLabel,
-                    (isDone || isCurrent) && styles.stepLabelActive,
-                  ]}
-                  numberOfLines={1}
-                >
-                  {step.label}
-                </Text>
-              </View>
-              {idx < PROGRESS_STEPS.length - 1 ? (
-                <View style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]} />
-              ) : null}
-            </React.Fragment>
-          );
-        })}
+                {idx < steps.length - 1 ? (
+                  <View style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]} />
+                ) : null}
+              </React.Fragment>
+            );
+          })}
+        </View>
       </View>
-    </View>
-  );
+    );
+  };
 
   const sharedOverlays = (
     <>
@@ -454,6 +481,7 @@ export default function SeekerRequestDetailsScreen() {
 
     const liveMapContent = isEnRoute ? (
       <TinagoMapView
+        key="tracking"
         mode="tracking"
         fullBleed
         height="100%"
@@ -467,6 +495,7 @@ export default function SeekerRequestDetailsScreen() {
       />
     ) : (
       <TinagoMapView
+        key="directory"
         mode="directory"
         fullBleed
         height="100%"
@@ -511,23 +540,23 @@ export default function SeekerRequestDetailsScreen() {
     );
 
     const liveHeaderContent = (
-      <View style={styles.arrivalHeaderRow}>
-        <View style={styles.flexOne}>
-          <Text style={styles.arrivalTitle} numberOfLines={1}>
-            {arrivalHeadline}
-          </Text>
+      <View style={styles.arrivalHeaderWrap}>
+        <View style={styles.arrivalEyebrowRow}>
           <Text style={styles.arrivalSubtitle} numberOfLines={1}>
             {request.category?.name || 'Service'} •{' '}
             {request.service_mode === 'visit_technician' ? 'Visit Technician' : 'Home Service'} •{' '}
             {requestCode}
           </Text>
+          <StatusBadge
+            label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+            status={getBadgeVariant(request.status)}
+            size="sm"
+            showDot
+          />
         </View>
-        <StatusBadge
-          label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-          status={getBadgeVariant(request.status)}
-          size="sm"
-          showDot
-        />
+        <Text style={styles.arrivalTitle} numberOfLines={2}>
+          {arrivalHeadline}
+        </Text>
       </View>
     );
 
@@ -594,20 +623,8 @@ export default function SeekerRequestDetailsScreen() {
               </View>
             </View>
 
-            <View style={styles.circleActionsGroup}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Message worker"
-                onPress={handleMessagePress}
-                style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
-              >
-                <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
-                  <Ionicons name="chatbubble-ellipses" size={19} color={Colors.textInverse} />
-                </View>
-                <Text style={styles.circleActionLabel}>Message</Text>
-              </Pressable>
-
-              {diagnosticImageUri ? (
+            {diagnosticImageUri ? (
+              <View style={styles.circleActionsGroup}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="View attached photo"
@@ -622,8 +639,8 @@ export default function SeekerRequestDetailsScreen() {
                   </View>
                   <Text style={styles.circleActionLabel}>Photo</Text>
                 </Pressable>
-              ) : null}
-            </View>
+              </View>
+            ) : null}
           </View>
 
           {cancelError ? (
@@ -680,7 +697,7 @@ export default function SeekerRequestDetailsScreen() {
               <Ionicons name="location-outline" size={16} color={Colors.accent} />
               <Text style={styles.sectionTitle}>Service Address</Text>
             </View>
-            <Text style={styles.bodyText}>{request.service_address}</Text>
+            <Text style={styles.bodyText}>{formatTinagoAddress(request.service_address)}</Text>
           </View>
 
           <Divider spacing={Spacing.md} />
@@ -809,7 +826,7 @@ export default function SeekerRequestDetailsScreen() {
               <Ionicons name="location-outline" size={16} color={Colors.accent} />
               <Text style={styles.sectionTitle}>Service Address</Text>
             </View>
-            <Text style={styles.bodyText}>{request.service_address}</Text>
+            <Text style={styles.bodyText}>{formatTinagoAddress(request.service_address)}</Text>
 
             <Divider spacing={Spacing.md} />
 
@@ -864,12 +881,14 @@ export default function SeekerRequestDetailsScreen() {
                   <Text style={styles.workerMeta}>{workerInfo.service_area}</Text>
                 ) : null}
               </View>
-              <Button
-                title="Chat"
-                variant="outline"
-                size="sm"
-                onPress={handleMessagePress}
-              />
+              {!isTerminated ? (
+                <Button
+                  title="Chat"
+                  variant="outline"
+                  size="sm"
+                  onPress={handleMessagePress}
+                />
+              ) : null}
             </View>
           </Card>
 
@@ -952,12 +971,15 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  arrivalHeaderRow: {
+  arrivalHeaderWrap: {
+    gap: 4,
+    paddingTop: 2,
+  },
+  arrivalEyebrowRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
-    paddingTop: 2,
   },
   arrivalTitle: {
     fontSize: Typography.sizes.lg,
@@ -966,9 +988,10 @@ const styles = StyleSheet.create({
     lineHeight: Typography.lineHeights.lg,
   },
   arrivalSubtitle: {
+    flex: 1,
+    minWidth: 0,
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    marginTop: 2,
   },
   workerBentoCard: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -7,11 +7,12 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
@@ -56,6 +57,7 @@ interface CapturedPhoto {
 export default function SeekerScanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const { user } = useAuth();
   const cameraRef = useRef<any>(null);
   const [permission, requestPermission] = useCameraPermissions();
@@ -68,15 +70,65 @@ export default function SeekerScanScreen() {
   const [uploadedImageUrl, setUploadedImageUrl] = useState<string | null>(null);
   const [result, setResult] = useState<AiDiagnosticResult | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+  const [uploadWarning, setUploadWarning] = useState<string | null>(null);
   const [progressPct, setProgressPct] = useState<number>(0);
   const [progressLabel, setProgressLabel] = useState<string>('Preparing photo...');
   const [showHelpModal, setShowHelpModal] = useState(false);
 
-  useEffect(() => {
-    void getServiceCategories().then(({ data }) => {
-      if (data) setCategories(data);
-    });
+  // Concurrency, abort, and lifecycle refs
+  const isMountedRef = useRef(true);
+  const analyzingRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const progressTickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const needsResetOnFocusRef = useRef(false);
+
+  const clearProgressTick = useCallback(() => {
+    if (progressTickRef.current !== null) {
+      clearInterval(progressTickRef.current);
+      progressTickRef.current = null;
+    }
   }, []);
+
+  const abortInFlightAnalysis = useCallback(() => {
+    clearProgressTick();
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+    analyzingRef.current = false;
+  }, [clearProgressTick]);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void getServiceCategories().then(({ data }) => {
+      if (isMountedRef.current && data) setCategories(data);
+    });
+    return () => {
+      isMountedRef.current = false;
+      abortInFlightAnalysis();
+    };
+  }, [abortInFlightAnalysis]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (needsResetOnFocusRef.current) {
+        needsResetOnFocusRef.current = false;
+        abortInFlightAnalysis();
+        setCapturedPhoto(null);
+        setUploadedImageUrl(null);
+        setResult(null);
+        setAnalysisError(null);
+        setUploadWarning(null);
+        setProgressPct(0);
+        setStep('viewfinder');
+      }
+
+      return () => {
+        abortInFlightAnalysis();
+        needsResetOnFocusRef.current = true;
+      };
+    }, [abortInFlightAnalysis])
+  );
 
   const handleCaptureFromCamera = async () => {
     if (capturing) return;
@@ -167,10 +219,17 @@ export default function SeekerScanScreen() {
   };
 
   const handleAnalyze = async () => {
-    if (!capturedPhoto) return;
+    if (!capturedPhoto || analyzingRef.current) return;
+
+    analyzingRef.current = true;
+    abortInFlightAnalysis();
+    analyzingRef.current = true;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     setStep('analyzing');
     setAnalysisError(null);
+    setUploadWarning(null);
     setResult(null);
     setUploadedImageUrl(null);
     setProgressPct(15);
@@ -197,15 +256,22 @@ export default function SeekerScanScreen() {
         // Continues cleanly with Storage upload fallback
       }
 
+      if (!isMountedRef.current || controller.signal.aborted) return;
+
       // Step 2: Upload real binary JPEG photo to Supabase Storage so it attaches to the repair request
       let publicUrl: string | null = null;
       if (user?.id) {
         setProgressPct(38);
         setProgressLabel('Uploading repair photo...');
         const uploadRes = await uploadDiagnosticPhoto(user.id, optimizedUri, 'image/jpeg');
+        if (!isMountedRef.current || controller.signal.aborted) return;
         if (uploadRes.publicUrl) {
           publicUrl = uploadRes.publicUrl;
           setUploadedImageUrl(uploadRes.publicUrl);
+        } else {
+          setUploadWarning(
+            'Photo upload failed — diagnosis still works, and you can re-attach a photo on the booking screen.'
+          );
         }
       }
 
@@ -222,7 +288,12 @@ export default function SeekerScanScreen() {
       setProgressPct(68);
       setProgressLabel('Analyzing damage with Gemini Vision...');
 
-      const progressTick = setInterval(() => {
+      clearProgressTick();
+      progressTickRef.current = setInterval(() => {
+        if (!isMountedRef.current || controller.signal.aborted) {
+          clearProgressTick();
+          return;
+        }
         setProgressPct((prev) => (prev < 92 ? prev + 3 : prev));
       }, 400);
 
@@ -234,10 +305,13 @@ export default function SeekerScanScreen() {
           imageBase64: useInlineBase64 ? optimizedBase64 : undefined,
           imageUrl: useInlineBase64 ? undefined : publicUrl,
           mimeType: 'image/jpeg',
+          signal: controller.signal,
         });
       } finally {
-        clearInterval(progressTick);
+        clearProgressTick();
       }
+
+      if (!isMountedRef.current || controller.signal.aborted) return;
 
       setProgressPct(100);
       setProgressLabel('Diagnosis complete!');
@@ -260,21 +334,29 @@ export default function SeekerScanScreen() {
       setResult(classifyRes.data);
       setStep('result');
     } catch (err: unknown) {
+      if (!isMountedRef.current || controller.signal.aborted) return;
       setAnalysisError(
         err instanceof Error
           ? err.message
           : 'Unable to analyze photo right now. Pick a category below to continue.'
       );
       setStep('result');
+    } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      analyzingRef.current = false;
     }
   };
 
   const handleReset = () => {
     hapticSelection();
+    abortInFlightAnalysis();
     setCapturedPhoto(null);
     setUploadedImageUrl(null);
     setResult(null);
     setAnalysisError(null);
+    setUploadWarning(null);
     setProgressPct(0);
     setStep('viewfinder');
   };
@@ -284,14 +366,25 @@ export default function SeekerScanScreen() {
     const matched = categories.find(
       (c) => c.name.toLowerCase() === categoryName.toLowerCase()
     );
-    const aiSummaryText = result?.summary
-      ? `${result.issueTitle}: ${result.summary}`
-      : undefined;
+    const isValidAiMatch = Boolean(
+      result && result.isRepairIssue && result.confidence >= AI_CONFIDENCE_THRESHOLD
+    );
 
+    let aiSummaryText: string | undefined;
+    if (isValidAiMatch && result?.summary) {
+      const baseSummary = `${result.issueTitle}: ${result.summary}`;
+      aiSummaryText =
+        result.suggestedTools && result.suggestedTools.length > 0
+          ? `${baseSummary}\nSuggested tools: ${result.suggestedTools.join(', ')}`
+          : baseSummary;
+    }
+
+    needsResetOnFocusRef.current = true;
     router.push({
       pathname: '/(seeker)/search',
       params: {
         categoryId: matched ? matched.id : undefined,
+        aiCategoryName: categoryName,
         imagePath: uploadedImageUrl || undefined,
         aiSummary: aiSummaryText,
       },
@@ -303,6 +396,9 @@ export default function SeekerScanScreen() {
 
   const canRenderLiveCamera =
     Platform.OS !== 'web' && step === 'viewfinder' && Boolean(permission?.granted);
+
+  const reticleSize = Math.min(210, Math.round(windowHeight * 0.27));
+  const showReticle = step === 'viewfinder' || step === 'analyzing';
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
@@ -376,12 +472,13 @@ export default function SeekerScanScreen() {
             <Button
               title="Allow Camera Access"
               variant="primary"
-              size="sm"
+              size="md"
+              shape="pill"
               onPress={() => void requestPermission()}
             />
           </View>
-        ) : (
-          <View style={styles.reticleBox}>
+        ) : showReticle ? (
+          <View style={[styles.reticleBox, { width: reticleSize, height: reticleSize }]}>
             <View style={[styles.corner, styles.cornerTL]} />
             <View style={[styles.corner, styles.cornerTR]} />
             <View style={[styles.corner, styles.cornerBL]} />
@@ -393,7 +490,7 @@ export default function SeekerScanScreen() {
                 <Text style={styles.progressPctBig}>{progressPct}%</Text>
                 <Text style={styles.analyzingText}>{progressLabel}</Text>
               </View>
-            ) : step === 'viewfinder' ? (
+            ) : (
               <View style={styles.reticlePill}>
                 <Text style={styles.reticlePillText}>
                   {Platform.OS === 'web'
@@ -401,45 +498,45 @@ export default function SeekerScanScreen() {
                     : 'Point at leak, outlet, hinge, or appliance'}
                 </Text>
               </View>
-            ) : null}
+            )}
           </View>
-        )}
+        ) : null}
 
-        {step === 'viewfinder' || step === 'result' ? (
+        {step === 'viewfinder' ? (
           <Text style={styles.viewfinderHint}>
-            {step === 'viewfinder'
-              ? 'Good lighting within 1 meter gives the highest accuracy'
-              : result && !isLowConfidence
-              ? `${result.confidence}% confidence · ${result.category}`
-              : 'Choose the best matching category below'}
+            Good lighting within 1 meter gives the highest accuracy
           </Text>
         ) : null}
 
         {/* Camera Controls */}
         {step === 'viewfinder' ? (
           <View style={styles.controlsRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                hapticSelection();
-                setFlashOn((prev) => !prev);
-              }}
-              style={styles.sideControlBtn}
-            >
-              <View
-                style={[
-                  styles.sideControlCircle,
-                  flashOn && styles.sideControlCircleActive,
-                ]}
+            {Platform.OS !== 'web' ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  hapticSelection();
+                  setFlashOn((prev) => !prev);
+                }}
+                style={styles.sideControlBtn}
               >
-                <Ionicons
-                  name={flashOn ? 'flash' : 'flash-outline'}
-                  size={18}
-                  color={Colors.textInverse}
-                />
-              </View>
-              <Text style={styles.sideControlLabel}>{flashOn ? 'Flash On' : 'Flash'}</Text>
-            </Pressable>
+                <View
+                  style={[
+                    styles.sideControlCircle,
+                    flashOn && styles.sideControlCircleActive,
+                  ]}
+                >
+                  <Ionicons
+                    name={flashOn ? 'flash' : 'flash-outline'}
+                    size={18}
+                    color={Colors.textInverse}
+                  />
+                </View>
+                <Text style={styles.sideControlLabel}>{flashOn ? 'Flash On' : 'Flash'}</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.sideControlSpacer} />
+            )}
 
             <Pressable
               accessibilityRole="button"
@@ -479,163 +576,218 @@ export default function SeekerScanScreen() {
           { paddingBottom: Math.max(insets.bottom + Spacing.md, Spacing.lg) },
         ]}
       >
-        <View style={styles.dragHandle} />
-
-        {step === 'viewfinder' ? (
-          <View style={styles.sheetBody}>
-            <Text style={styles.sheetEyebrow}>4 SUPPORTED REPAIR CATEGORIES</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.categoryChipsRow}
-            >
-              {FALLBACK_CATEGORIES.map((item) => (
-                <Pressable
-                  key={item.name}
-                  onPress={() => handleMatchWorkers(item.name)}
-                  style={styles.quickCategoryChip}
-                >
-                  <Ionicons name={item.icon} size={14} color={Colors.accent} />
-                  <Text style={styles.quickCategoryText}>{item.name}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-            {analysisError ? (
-              <Text style={styles.inlineError}>{analysisError}</Text>
-            ) : null}
-          </View>
-        ) : step === 'confirm' ? (
-          <View style={styles.sheetBody}>
-            <Text style={styles.sheetEyebrow}>PHOTO CONFIRMATION</Text>
-            <Text style={styles.sheetTitle}>Ready to Diagnose</Text>
-            <Text style={styles.sheetDesc}>
-              Your photo will be classified by Gemini Vision and attached to your repair request.
-            </Text>
-            <View style={styles.sheetActionsRow}>
-              <Button
-                title="Retake"
-                variant="outline"
-                size="sm"
-                onPress={handleReset}
-                style={styles.flexBtn}
-              />
-              <Button
-                title="Analyze with AI"
-                variant="primary"
-                size="sm"
-                onPress={() => void handleAnalyze()}
-                style={styles.flexBtn}
-              />
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+          contentContainerStyle={styles.sheetScrollInner}
+        >
+          {step === 'viewfinder' ? (
+            <View style={styles.sheetBody}>
+              <Text style={styles.sheetEyebrow}>4 SUPPORTED REPAIR CATEGORIES</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.categoryChipsRow}
+              >
+                {FALLBACK_CATEGORIES.map((item) => (
+                  <Pressable
+                    key={item.name}
+                    onPress={() => handleMatchWorkers(item.name)}
+                    style={styles.quickCategoryChip}
+                  >
+                    <Ionicons name={item.icon} size={14} color={Colors.accent} />
+                    <Text style={styles.quickCategoryText}>{item.name}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              {analysisError ? (
+                <Text style={styles.inlineError}>{analysisError}</Text>
+              ) : null}
             </View>
-          </View>
-        ) : step === 'analyzing' ? (
-          <View style={styles.sheetBody}>
-            <View style={styles.resultHeaderRow}>
-              <Text style={styles.sheetEyebrow}>GEMINI VISION AI</Text>
-              <Text style={styles.progressPctBadge}>{progressPct}%</Text>
-            </View>
-            <Text style={styles.sheetTitle}>{progressLabel}</Text>
-            <AnimatedProgressBar
-              progress={progressPct / 100}
-              height={8}
-              fillColor={Colors.accent}
-              accessibilityLabel="AI scan progress"
-            />
-            <Text style={styles.sheetDesc}>
-              Identifying the issue, matching one of the 4 Barangay Tinago categories, and
-              preparing worker notes.
-            </Text>
-          </View>
-        ) : !isLowConfidence && result ? (
-          <View style={styles.sheetBody}>
-            <View style={styles.resultHeaderRow}>
-              <Text style={styles.sheetEyebrow}>AI DIAGNOSIS · {result.category.toUpperCase()}</Text>
-              <View style={styles.confidenceBadge}>
-                <Text style={styles.confidenceBadgeText}>{result.confidence}% Match</Text>
+          ) : step === 'confirm' ? (
+            <View style={styles.sheetBody}>
+              <Text style={styles.sheetEyebrow}>PHOTO CONFIRMATION</Text>
+              <Text style={styles.sheetTitle}>Ready to Diagnose</Text>
+              <Text style={styles.sheetDesc}>
+                Your photo will be classified by Gemini Vision and attached to your repair request.
+              </Text>
+              <View style={styles.sheetActionsRow}>
+                <Button
+                  title="Retake"
+                  variant="outline"
+                  size="md"
+                  shape="pill"
+                  onPress={handleReset}
+                  style={styles.flexBtn}
+                />
+                <Button
+                  title="Analyze with AI"
+                  variant="primary"
+                  size="md"
+                  shape="pill"
+                  onPress={() => void handleAnalyze()}
+                  style={styles.flexBtn}
+                />
               </View>
             </View>
-            <AnimatedProgressBar
-              progress={result.confidence / 100}
-              height={6}
-              fillColor={Colors.success}
-              accessibilityLabel="AI diagnosis confidence"
-            />
-            <Text style={styles.sheetTitle}>{result.issueTitle}</Text>
-            <Text style={styles.sheetDesc}>{result.summary}</Text>
-
-            {result.suggestedTools.length > 0 ? (
-              <View style={styles.toolsRow}>
-                {result.suggestedTools.map((tool) => (
-                  <View key={tool} style={styles.toolChip}>
-                    <Text style={styles.toolChipText}>{tool}</Text>
+          ) : step === 'analyzing' ? (
+            <View style={styles.sheetBody}>
+              <Text style={styles.sheetEyebrow}>GEMINI VISION PIPELINE</Text>
+              <AnimatedProgressBar
+                progress={progressPct / 100}
+                height={8}
+                fillColor={Colors.accent}
+                accessibilityLabel="AI scan progress"
+              />
+              <View style={styles.pipelineRow}>
+                {[
+                  { label: 'Optimize photo', done: progressPct >= 38, active: progressPct < 38 },
+                  { label: 'Upload', done: progressPct >= 68, active: progressPct >= 38 && progressPct < 68 },
+                  { label: 'Gemini Vision', done: progressPct >= 100, active: progressPct >= 68 && progressPct < 100 },
+                ].map((stage) => (
+                  <View key={stage.label} style={styles.pipelineStep}>
+                    <Ionicons
+                      name={
+                        stage.done
+                          ? 'checkmark-circle'
+                          : stage.active
+                          ? 'radio-button-on'
+                          : 'ellipse-outline'
+                      }
+                      size={14}
+                      color={
+                        stage.done
+                          ? Colors.success
+                          : stage.active
+                          ? Colors.accent
+                          : Colors.textTertiary
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.pipelineStepText,
+                        (stage.done || stage.active) && styles.pipelineStepTextActive,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {stage.label}
+                    </Text>
                   </View>
                 ))}
               </View>
-            ) : null}
-
-            <View style={styles.sheetActionsRow}>
-              <Button
-                title="Scan Again"
-                variant="outline"
-                size="sm"
-                onPress={handleReset}
-                style={styles.flexBtn}
-              />
-              <Button
-                title="Find Workers"
-                variant="primary"
-                size="sm"
-                onPress={() => handleMatchWorkers(result.category)}
-                style={styles.flexBtn}
-              />
             </View>
-          </View>
-        ) : (
-          <View style={styles.sheetBody}>
-            <View style={styles.resultHeaderRow}>
-              <Text style={styles.sheetEyebrow}>MANUAL CATEGORY SELECTION</Text>
-              {result ? (
-                <View style={styles.lowConfBadge}>
-                  <Text style={styles.lowConfBadgeText}>{result.confidence}% Low Confidence</Text>
+          ) : !isLowConfidence && result ? (
+            <View style={styles.sheetBody}>
+              <View style={styles.resultHeaderRow}>
+                <Text style={styles.sheetEyebrow}>
+                  AI DIAGNOSIS · {result.category.toUpperCase()}
+                </Text>
+                <View style={styles.confidenceBadge}>
+                  <Text style={styles.confidenceBadgeText}>{result.confidence}% Match</Text>
+                </View>
+              </View>
+              <AnimatedProgressBar
+                progress={result.confidence / 100}
+                height={6}
+                fillColor={Colors.success}
+                accessibilityLabel="AI diagnosis confidence"
+              />
+              <Text style={styles.sheetTitle}>{result.issueTitle}</Text>
+              <Text style={styles.sheetDesc}>{result.summary}</Text>
+
+              {uploadWarning ? (
+                <View style={styles.uploadWarningBanner}>
+                  <Ionicons name="alert-circle-outline" size={15} color={Colors.warningDark} />
+                  <Text style={styles.uploadWarningText}>{uploadWarning}</Text>
                 </View>
               ) : null}
-            </View>
-            <Text style={styles.sheetTitle}>
-              {analysisError
-                ? 'Could Not Auto-Classify Photo'
-                : result && !result.isRepairIssue
-                ? 'No Clear Household Damage Detected'
-                : 'Low Confidence Match'}
-            </Text>
-            <Text style={styles.sheetDesc}>
-              {analysisError ||
-                result?.summary ||
-                'Tap the repair category that best fits your issue — your photo will still be attached.'}
-            </Text>
 
-            <View style={styles.fallbackGrid}>
-              {FALLBACK_CATEGORIES.map((item) => (
-                <Pressable
-                  key={item.name}
-                  onPress={() => handleMatchWorkers(item.name)}
-                  style={({ pressed }) => [styles.fallbackBtn, pressed && { opacity: 0.78 }]}
-                >
-                  <Ionicons name={item.icon} size={15} color={Colors.accent} />
-                  <Text style={styles.fallbackBtnText}>{item.name}</Text>
-                </Pressable>
-              ))}
-            </View>
+              {result.suggestedTools.length > 0 ? (
+                <View style={styles.toolsRow}>
+                  {result.suggestedTools.map((tool) => (
+                    <View key={tool} style={styles.toolChip}>
+                      <Text style={styles.toolChipText}>{tool}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
 
-            <Button
-              title="Retake Photo"
-              variant="outline"
-              size="sm"
-              fullWidth
-              onPress={handleReset}
-              style={{ marginTop: Spacing.xs }}
-            />
-          </View>
-        )}
+              <View style={styles.sheetActionsRow}>
+                <Button
+                  title="Scan Again"
+                  variant="outline"
+                  size="md"
+                  shape="pill"
+                  onPress={handleReset}
+                  style={styles.flexBtn}
+                />
+                <Button
+                  title="Find Workers"
+                  variant="primary"
+                  size="md"
+                  shape="pill"
+                  onPress={() => handleMatchWorkers(result.category)}
+                  style={styles.flexBtn}
+                />
+              </View>
+            </View>
+          ) : (
+            <View style={styles.sheetBody}>
+              <View style={styles.resultHeaderRow}>
+                <Text style={styles.sheetEyebrow}>MANUAL CATEGORY SELECTION</Text>
+                {result ? (
+                  <View style={styles.lowConfBadge}>
+                    <Text style={styles.lowConfBadgeText}>{result.confidence}% Low Confidence</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={styles.sheetTitle}>
+                {analysisError
+                  ? 'Could Not Auto-Classify Photo'
+                  : result && !result.isRepairIssue
+                  ? 'No Clear Household Damage Detected'
+                  : 'Low Confidence Match'}
+              </Text>
+              <Text style={styles.sheetDesc}>
+                {analysisError ||
+                  result?.summary ||
+                  'Tap the repair category that best fits your issue — your photo will still be attached.'}
+              </Text>
+
+              {uploadWarning ? (
+                <View style={styles.uploadWarningBanner}>
+                  <Ionicons name="alert-circle-outline" size={15} color={Colors.warningDark} />
+                  <Text style={styles.uploadWarningText}>{uploadWarning}</Text>
+                </View>
+              ) : null}
+
+              <View style={styles.fallbackGrid}>
+                {FALLBACK_CATEGORIES.map((item) => (
+                  <Pressable
+                    key={item.name}
+                    onPress={() => handleMatchWorkers(item.name)}
+                    style={({ pressed }) => [styles.fallbackBtn, pressed && { opacity: 0.78 }]}
+                  >
+                    <Ionicons name={item.icon} size={15} color={Colors.accent} />
+                    <Text style={styles.fallbackBtnText} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <Button
+                title="Retake Photo"
+                variant="outline"
+                size="md"
+                shape="pill"
+                fullWidth
+                onPress={handleReset}
+                style={{ marginTop: Spacing.xs }}
+              />
+            </View>
+          )}
+        </ScrollView>
       </View>
 
       <ConfirmBottomSheet
@@ -719,8 +871,6 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   reticleBox: {
-    width: 240,
-    height: 240,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -787,25 +937,6 @@ const styles = StyleSheet.create({
     color: '#93C5FD',
     fontVariant: ['tabular-nums'],
   },
-  progressPctBadge: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.accent,
-    fontVariant: ['tabular-nums'],
-  },
-  progressBarTrack: {
-    height: 8,
-    width: '100%',
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.surfaceSecondary,
-    overflow: 'hidden',
-    marginVertical: 4,
-  },
-  progressBarFill: {
-    height: '100%',
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.accent,
-  },
   viewfinderHint: {
     fontSize: Typography.sizes.xs,
     color: 'rgba(255,255,255,0.85)',
@@ -819,7 +950,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.xxl,
-    marginTop: Spacing.xl,
+    marginTop: Spacing.lg,
+  },
+  sideControlSpacer: {
+    width: 44,
+    height: 44,
   },
   sideControlBtn: {
     alignItems: 'center',
@@ -863,24 +998,60 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   bottomSheet: {
+    maxHeight: '56%',
     backgroundColor: Colors.surface,
     borderTopLeftRadius: BorderRadius.sheet,
     borderTopRightRadius: BorderRadius.sheet,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.lg,
     zIndex: 3,
   },
-  dragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.borderStrong,
-    alignSelf: 'center',
-    marginBottom: Spacing.md,
+  sheetScrollInner: {
+    paddingBottom: Spacing.xs,
   },
   sheetBody: {
     gap: Spacing.xs + 2,
+  },
+  pipelineRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+    marginTop: Spacing.xs,
+  },
+  pipelineStep: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  pipelineStepText: {
+    flexShrink: 1,
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textTertiary,
+    fontWeight: Typography.weights.semibold,
+  },
+  pipelineStepTextActive: {
+    color: Colors.textPrimary,
+  },
+  uploadWarningBanner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.xs,
+    backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: BorderRadius.md,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.xs + 2,
+  },
+  uploadWarningText: {
+    flex: 1,
+    fontSize: Typography.sizes.xxs,
+    color: Colors.warningDark,
+    lineHeight: 16,
   },
   sheetEyebrow: {
     fontSize: 10,
@@ -981,10 +1152,13 @@ const styles = StyleSheet.create({
   fallbackGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.xs,
+    justifyContent: 'space-between',
+    rowGap: Spacing.xs + 2,
     marginTop: 4,
   },
   fallbackBtn: {
+    width: '48.5%',
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -993,10 +1167,11 @@ const styles = StyleSheet.create({
     borderColor: Colors.accentBorder,
     borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 9,
   },
   fallbackBtnText: {
+    flexShrink: 1,
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,

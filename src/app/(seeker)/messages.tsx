@@ -300,12 +300,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
   },
-  headerUnreadDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    backgroundColor: Colors.error,
-  },
   headerUnreadText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
@@ -345,9 +339,6 @@ const styles = StyleSheet.create({
   },
   chatRowUnread: {
     backgroundColor: Colors.accentLight,
-  },
-  chatRowPressed: {
-    backgroundColor: Colors.surfaceHover,
   },
   avatarSpacing: {
     marginRight: Spacing.md,

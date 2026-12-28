@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -10,10 +11,11 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
 import {
   Avatar,
@@ -24,6 +26,7 @@ import {
   ErrorMessage,
   FormBottomSheet,
   Header,
+  ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
   SegmentedControl,
@@ -33,10 +36,12 @@ import {
 } from '@/components';
 import { useResponsiveMapHeight } from '@/hooks';
 import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
+import { resolveDiagnosticImageUri } from '@/utils';
 import {
   createServiceRequest,
   getCategoryIconName,
   getVerifiedWorkerById,
+  getWorkerAvailabilityDisplay,
   requestCurrentCoordinates,
   reverseGeocodeAddress,
   TINAGO_PUROK_PINS,
@@ -146,6 +151,8 @@ export default function SeekerRequestScreen() {
   );
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
+  const [isPhotoPreviewOpen, setIsPhotoPreviewOpen] = useState(false);
+  const [currentHour, setCurrentHour] = useState<number>(() => new Date().getHours());
 
   // Validation & Submission State
   const [errors, setErrors] = useState<{
@@ -157,6 +164,63 @@ export default function SeekerRequestScreen() {
   }>({});
   const [submitting, setSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+
+  // Concurrency & Re-Entry Guards
+  const isMountedRef = useRef(true);
+  const submittingRef = useRef(false);
+  const geocodeReqIdRef = useRef(0);
+  const wasSuccessRef = useRef(false);
+  const lastSessionKeyRef = useRef<string>(
+    `${params.workerId || ''}|${params.categoryId || ''}|${params.aiSummary || ''}|${params.imagePath || ''}`
+  );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  // Reset form cleanly on focus when booking params change or when returning after a prior success
+  useFocusEffect(
+    useCallback(() => {
+      const hourNow = new Date().getHours();
+      setCurrentHour(hourNow);
+
+      const sessionKey = `${params.workerId || ''}|${params.categoryId || ''}|${params.aiSummary || ''}|${params.imagePath || ''}`;
+      if (wasSuccessRef.current || lastSessionKeyRef.current !== sessionKey) {
+        wasSuccessRef.current = false;
+        lastSessionKeyRef.current = sessionKey;
+        geocodeReqIdRef.current += 1;
+        setIsSuccess(false);
+        setSelectedCategoryId(params.categoryId || '');
+        setServiceMode('home_service');
+        setDescription(params.aiSummary || '');
+        setServiceAddress('');
+        setServiceCoords(null);
+        setGpsStatusNote(null);
+        setContactPhone(profile?.phone || '');
+        setSelectedSchedulePreset('asap');
+        setPreferredScheduleISO(null);
+        setAttachedPhotoName(params.imagePath ? 'AI Diagnostic Scan Photo' : null);
+        setAttachedPhotoPath(params.imagePath || null);
+        setErrors({});
+      } else if (hourNow >= 15) {
+        setSelectedSchedulePreset((prev) => {
+          if (prev === 'today_pm') {
+            setPreferredScheduleISO(null);
+            return 'asap';
+          }
+          return prev;
+        });
+      }
+    }, [params.workerId, params.categoryId, params.aiSummary, params.imagePath, profile?.phone])
+  );
+
+  const availableSchedulePresets = useMemo(
+    () => SCHEDULE_PRESETS.filter((preset) => preset.id !== 'today_pm' || currentHour < 15),
+    [currentHour]
+  );
 
   const loadWorker = useCallback(async () => {
     if (!params.workerId) {
@@ -170,6 +234,7 @@ export default function SeekerRequestScreen() {
 
     try {
       const { data, error } = await getVerifiedWorkerById(params.workerId);
+      if (!isMountedRef.current) return;
       if (error) {
         setLoadError(error.message);
       } else if (!data) {
@@ -184,9 +249,12 @@ export default function SeekerRequestScreen() {
         }
       }
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       setLoadError(err instanceof Error ? err.message : 'Unable to load worker profile.');
     } finally {
-      setLoadingWorker(false);
+      if (isMountedRef.current) {
+        setLoadingWorker(false);
+      }
     }
   }, [params.workerId, params.categoryId]);
 
@@ -226,8 +294,10 @@ export default function SeekerRequestScreen() {
     hapticLight();
     setLocatingGps(true);
     setGpsStatusNote(null);
+    const reqId = ++geocodeReqIdRef.current;
     try {
       const { coords, error: gpsErr } = await requestCurrentCoordinates();
+      if (!isMountedRef.current || reqId !== geocodeReqIdRef.current) return;
       if (gpsErr || !coords) {
         setGpsStatusNote(gpsErr || 'Unable to detect GPS location.');
         return;
@@ -235,13 +305,16 @@ export default function SeekerRequestScreen() {
       setServiceCoords(coords);
       setGpsStatusNote('Resolving street address...');
       const resolved = await reverseGeocodeAddress(coords);
+      if (!isMountedRef.current || reqId !== geocodeReqIdRef.current) return;
       setServiceAddress(resolved);
       setGpsStatusNote(null);
       if (errors.address) {
         setErrors((prev) => ({ ...prev, address: undefined }));
       }
     } finally {
-      setLocatingGps(false);
+      if (isMountedRef.current) {
+        setLocatingGps(false);
+      }
     }
   };
 
@@ -250,6 +323,7 @@ export default function SeekerRequestScreen() {
     setUploadingPhoto(true);
     try {
       if (source === 'camera') {
+        if (Platform.OS === 'web') return;
         const perm = await ImagePicker.requestCameraPermissionsAsync();
         if (!perm.granted) {
           setErrors((prev) => ({
@@ -258,7 +332,7 @@ export default function SeekerRequestScreen() {
           }));
           return;
         }
-      } else {
+      } else if (Platform.OS !== 'web') {
         const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
         if (!perm.granted) {
           setErrors((prev) => ({
@@ -271,16 +345,33 @@ export default function SeekerRequestScreen() {
 
       const result =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.78 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.78 });
 
       if (result.canceled || !result.assets?.[0]?.uri) return;
       const asset = result.assets[0];
+
+      let uploadUri = asset.uri;
+      let uploadMimeType = 'image/jpeg';
+      try {
+        const manipulated = await ImageManipulator.manipulateAsync(
+          asset.uri,
+          [{ resize: { width: 1200 } }],
+          { compress: 0.78, format: ImageManipulator.SaveFormat.JPEG }
+        );
+        if (manipulated.uri) {
+          uploadUri = manipulated.uri;
+        }
+      } catch {
+        uploadMimeType = asset.mimeType || 'image/jpeg';
+      }
+
       const { publicUrl, error: upErr } = await uploadDiagnosticPhoto(
         user.id,
-        asset.uri,
-        asset.mimeType || 'image/jpeg'
+        uploadUri,
+        uploadMimeType
       );
+      if (!isMountedRef.current) return;
       if (upErr || !publicUrl) {
         setErrors((prev) => ({
           ...prev,
@@ -293,8 +384,19 @@ export default function SeekerRequestScreen() {
       setAttachedPhotoName(asset.fileName || 'Repair Photo Attached');
       setAttachedPhotoPath(publicUrl);
       setIsPhotoPickerOpen(false);
+    } catch (err: unknown) {
+      if (!isMountedRef.current) return;
+      setErrors((prev) => ({
+        ...prev,
+        general:
+          err instanceof Error
+            ? err.message
+            : 'Unable to attach repair photo right now. Please try again.',
+      }));
     } finally {
-      setUploadingPhoto(false);
+      if (isMountedRef.current) {
+        setUploadingPhoto(false);
+      }
     }
   };
 
@@ -350,19 +452,21 @@ export default function SeekerRequestScreen() {
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submittingRef.current || submitting) return;
     if (!worker) {
       setErrors({ general: 'Worker information is not available.' });
       return;
     }
-    if (worker.availability_status !== 'available') {
+    const availability = getWorkerAvailabilityDisplay(worker.availability_status);
+    if (!availability.isAvailable) {
       setErrors({
-        general: 'This worker is currently unavailable and cannot accept service requests.',
+        general: 'This worker is currently offline and cannot accept service requests.',
       });
       return;
     }
     if (!validateForm()) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
     setErrors({});
 
@@ -370,21 +474,19 @@ export default function SeekerRequestScreen() {
       if (missingProfilePhone) {
         if (!user?.id) {
           setErrors({ general: 'Authentication session expired. Please sign in again.' });
-          setSubmitting(false);
           return;
         }
         const phoneCheck = validatePhoneNumber(contactPhone);
         if (!phoneCheck.isValid) {
           setErrors({ phone: phoneCheck.error });
-          setSubmitting(false);
           return;
         }
         const { error: phoneSaveError } = await updateProfile(user.id, {
           phone: phoneCheck.normalized,
         });
+        if (!isMountedRef.current) return;
         if (phoneSaveError) {
           setErrors({ general: phoneSaveError.message });
-          setSubmitting(false);
           return;
         }
         await refreshProfile();
@@ -407,17 +509,20 @@ export default function SeekerRequestScreen() {
         imagePath: attachedPhotoPath,
       });
 
+      if (!isMountedRef.current) return;
+
       if (error) {
         setErrors({ general: error.message });
-        setSubmitting(false);
         return;
       }
 
       if (data) {
         hapticSuccess();
+        wasSuccessRef.current = true;
         setIsSuccess(true);
       }
     } catch (err: unknown) {
+      if (!isMountedRef.current) return;
       setErrors({
         general:
           err instanceof Error
@@ -425,7 +530,10 @@ export default function SeekerRequestScreen() {
             : 'An unexpected error occurred while submitting your request.',
       });
     } finally {
-      setSubmitting(false);
+      submittingRef.current = false;
+      if (isMountedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -535,6 +643,8 @@ export default function SeekerRequestScreen() {
   }
 
   const workerDisplayName = worker.full_name || worker.username;
+  const workerAvailability = getWorkerAvailabilityDisplay(worker.availability_status);
+  const attachedPhotoUri = resolveDiagnosticImageUri(attachedPhotoPath);
 
   return (
     <View style={styles.mapScreenRoot}>
@@ -548,9 +658,11 @@ export default function SeekerRequestScreen() {
           height={mapHeight}
           selectedCoords={serviceCoords}
           onSelectCoordinates={async (coords) => {
+            const reqId = ++geocodeReqIdRef.current;
             setServiceCoords(coords);
             setGpsStatusNote('Resolving street address...');
             const resolved = await reverseGeocodeAddress(coords);
+            if (!isMountedRef.current || reqId !== geocodeReqIdRef.current) return;
             setServiceAddress(resolved);
             setGpsStatusNote(null);
             if (errors.address) {
@@ -603,10 +715,6 @@ export default function SeekerRequestScreen() {
         style={styles.sheetOuter}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.dragHandleWrap}>
-          <View style={styles.dragHandle} />
-        </View>
-
         <ScrollView
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -616,11 +724,11 @@ export default function SeekerRequestScreen() {
             <ErrorMessage message={errors.general} style={{ marginBottom: Spacing.md }} />
           ) : null}
 
-          {worker.availability_status !== 'available' ? (
+          {!workerAvailability.isAvailable ? (
             <View style={styles.unavailableBanner}>
               <Ionicons name="alert-circle" size={18} color={Colors.warningDark} />
               <Text style={styles.unavailableMessage}>
-                {workerDisplayName} is currently unavailable and cannot accept requests right now.
+                {workerDisplayName} is currently offline and cannot accept requests right now.
               </Text>
             </View>
           ) : null}
@@ -643,8 +751,8 @@ export default function SeekerRequestScreen() {
               </Text>
             </View>
             <StatusBadge
-              label={worker.availability_status === 'available' ? 'Available' : 'Busy'}
-              status={worker.availability_status === 'available' ? 'success' : 'neutral'}
+              label={workerAvailability.label}
+              status={workerAvailability.isAvailable ? 'success' : 'neutral'}
               size="sm"
               showDot
             />
@@ -677,7 +785,7 @@ export default function SeekerRequestScreen() {
                   if (errors.address) setErrors((prev) => ({ ...prev, address: undefined }));
                 }}
                 errorText={errors.address}
-                editable={!submitting && worker.availability_status === 'available'}
+                editable={!submitting && workerAvailability.isAvailable}
                 leftIcon={<Ionicons name="location" size={17} color={Colors.accent} />}
               />
 
@@ -691,6 +799,8 @@ export default function SeekerRequestScreen() {
                     key={item.id}
                     onPress={() => {
                       hapticSelection();
+                      geocodeReqIdRef.current += 1;
+                      setGpsStatusNote(null);
                       setServiceCoords({ latitude: item.latitude, longitude: item.longitude });
                       setServiceAddress(item.landmark);
                       if (errors.address) setErrors((prev) => ({ ...prev, address: undefined }));
@@ -781,18 +891,51 @@ export default function SeekerRequestScreen() {
               textAlignVertical="top"
               inputStyle={styles.descInput}
               errorText={errors.description}
-              editable={!submitting && worker.availability_status === 'available'}
+              editable={!submitting && workerAvailability.isAvailable}
             />
 
             {/* Compact Inline Photo Attachment Row */}
             {attachedPhotoName ? (
               <View style={styles.attachedPhotoRow}>
-                <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-                <Text style={styles.attachedPhotoLabel} numberOfLines={1}>
-                  {attachedPhotoName}
-                </Text>
-                <Pressable onPress={handleClearPhoto} hitSlop={8}>
-                  <Ionicons name="close-circle" size={18} color={Colors.textTertiary} />
+                {attachedPhotoUri ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Preview attached repair photo"
+                    onPress={() => {
+                      hapticSelection();
+                      setIsPhotoPreviewOpen(true);
+                    }}
+                    style={({ pressed }) => [
+                      styles.attachedPhotoThumbWrap,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    <Image
+                      source={{ uri: attachedPhotoUri }}
+                      style={styles.attachedPhotoThumb}
+                      resizeMode="cover"
+                    />
+                  </Pressable>
+                ) : (
+                  <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
+                )}
+                <View style={styles.attachedPhotoCopy}>
+                  <Text style={styles.attachedPhotoLabel} numberOfLines={1}>
+                    {attachedPhotoName}
+                  </Text>
+                  {attachedPhotoUri ? (
+                    <Text style={styles.attachedPhotoHint} numberOfLines={1}>
+                      Tap thumbnail to preview
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove attached photo"
+                  onPress={handleClearPhoto}
+                  hitSlop={8}
+                >
+                  <Ionicons name="close-circle" size={20} color={Colors.textTertiary} />
                 </Pressable>
               </View>
             ) : (
@@ -828,7 +971,7 @@ export default function SeekerRequestScreen() {
                   }}
                   keyboardType="phone-pad"
                   errorText={errors.phone}
-                  editable={!submitting && worker.availability_status === 'available'}
+                  editable={!submitting && workerAvailability.isAvailable}
                 />
               </View>
             </>
@@ -844,7 +987,7 @@ export default function SeekerRequestScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.scheduleChipsRow}
             >
-              {SCHEDULE_PRESETS.map((preset) => {
+              {availableSchedulePresets.map((preset) => {
                 const isSelected = selectedSchedulePreset === preset.id;
                 return (
                   <Pressable
@@ -888,8 +1031,8 @@ export default function SeekerRequestScreen() {
         >
           <Button
             title={
-              worker.availability_status !== 'available'
-                ? 'Worker Unavailable'
+              !workerAvailability.isAvailable
+                ? 'Worker Offline'
                 : 'Confirm Service Request'
             }
             variant="primary"
@@ -897,7 +1040,7 @@ export default function SeekerRequestScreen() {
             shape="pill"
             fullWidth
             loading={submitting}
-            disabled={submitting || worker.availability_status !== 'available'}
+            disabled={submitting || !workerAvailability.isAvailable}
             onPress={handleSubmit}
           />
         </View>
@@ -913,27 +1056,43 @@ export default function SeekerRequestScreen() {
         subtitle="Take a photo or pick one from your gallery to help the technician prepare tools."
       >
         <View style={styles.photoSheetActions}>
+          {Platform.OS !== 'web' ? (
+            <Button
+              title={uploadingPhoto ? 'Uploading Photo...' : 'Take Photo'}
+              variant="primary"
+              size="md"
+              fullWidth
+              loading={uploadingPhoto}
+              disabled={uploadingPhoto}
+              leftIcon={<Ionicons name="camera-outline" size={18} color={Colors.textInverse} />}
+              onPress={() => void handlePickRealPhoto('camera')}
+            />
+          ) : null}
           <Button
-            title={uploadingPhoto ? 'Uploading Photo...' : 'Take Photo'}
-            variant="primary"
+            title={uploadingPhoto && Platform.OS === 'web' ? 'Uploading Photo...' : 'Choose from Gallery'}
+            variant={Platform.OS === 'web' ? 'primary' : 'outline'}
             size="md"
             fullWidth
-            loading={uploadingPhoto}
+            loading={uploadingPhoto && Platform.OS === 'web'}
             disabled={uploadingPhoto}
-            leftIcon={<Ionicons name="camera-outline" size={18} color={Colors.textInverse} />}
-            onPress={() => void handlePickRealPhoto('camera')}
-          />
-          <Button
-            title="Choose from Gallery"
-            variant="outline"
-            size="md"
-            fullWidth
-            disabled={uploadingPhoto}
-            leftIcon={<Ionicons name="images-outline" size={18} color={Colors.accent} />}
+            leftIcon={
+              <Ionicons
+                name="images-outline"
+                size={18}
+                color={Platform.OS === 'web' ? Colors.textInverse : Colors.accent}
+              />
+            }
             onPress={() => void handlePickRealPhoto('gallery')}
           />
         </View>
       </FormBottomSheet>
+
+      <ImageLightboxModal
+        visible={isPhotoPreviewOpen}
+        uri={attachedPhotoUri}
+        title={attachedPhotoName || 'Attached Repair Photo'}
+        onClose={() => setIsPhotoPreviewOpen(false)}
+      />
     </View>
   );
 }
@@ -966,7 +1125,8 @@ const styles = StyleSheet.create({
   },
   floatingPinPill: {
     position: 'absolute',
-    alignSelf: 'center',
+    left: 68,
+    right: 16,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -976,15 +1136,10 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
-    maxWidth: '62%',
     ...Shadows.card,
   },
-  floatingPinDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
   floatingPinPillText: {
+    flexShrink: 1,
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: Colors.textPrimary,
@@ -1010,20 +1165,9 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     ...Shadows.sheet,
   },
-  dragHandleWrap: {
-    alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 4,
-  },
-  dragHandle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.borderStrong,
-  },
   sheetScrollContent: {
     paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.lg,
     paddingBottom: Spacing.xxl,
   },
   workerHeaderStrip: {
@@ -1156,14 +1300,36 @@ const styles = StyleSheet.create({
     borderColor: Colors.successBorder,
     borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 10,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: Spacing.sm,
+  },
+  attachedPhotoThumbWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: BorderRadius.md,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: Colors.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Colors.successBorder,
+  },
+  attachedPhotoThumb: {
+    width: '100%',
+    height: '100%',
+  },
+  attachedPhotoCopy: {
+    flex: 1,
+    minWidth: 0,
   },
   attachedPhotoLabel: {
-    flex: 1,
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
     color: Colors.successDark,
+  },
+  attachedPhotoHint: {
+    fontSize: Typography.sizes.xxs,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   fieldError: {
     fontSize: Typography.sizes.xs,

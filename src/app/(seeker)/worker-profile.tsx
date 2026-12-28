@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import {
+  AtmosphericHeader,
   Avatar,
   Button,
   Divider,
@@ -25,6 +26,7 @@ import {
   getCategoryIconName,
   getReviewsForWorker,
   getVerifiedWorkerById,
+  getWorkerAvailabilityDisplay,
   resolveFallbackTinagoCoords,
   TINAGO_CENTER,
 } from '@/services';
@@ -51,46 +53,61 @@ export default function SeekerPublicWorkerProfileScreen() {
   const [error, setError] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
 
-  const loadWorker = useCallback(async () => {
-    if (!workerId) {
-      setError('Worker ID is missing.');
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    try {
-      const [workerRes, revRes] = await Promise.all([
-        getVerifiedWorkerById(workerId),
-        getReviewsForWorker(workerId),
-      ]);
-      if (workerRes.error) {
-        setError(workerRes.error.message);
-      } else if (!workerRes.data) {
-        setError('This worker profile was not found or is no longer verified.');
-      } else {
-        setWorker(workerRes.data);
+  const loadWorker = useCallback(
+    async (isActiveRef?: { current: boolean }) => {
+      if (!workerId) {
+        if (!isActiveRef || isActiveRef.current) {
+          setError('Worker ID is missing.');
+          setLoading(false);
+        }
+        return;
       }
-      if (!revRes.error) {
-        setReviews(revRes.data);
-        setRatingSummary(revRes.summary);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [workerId]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      void loadWorker();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [loadWorker]);
+      if (!isActiveRef || isActiveRef.current) {
+        setLoading((prev) => (worker ? prev : true));
+        setError(null);
+      }
+
+      try {
+        const [workerRes, revRes] = await Promise.all([
+          getVerifiedWorkerById(workerId),
+          getReviewsForWorker(workerId),
+        ]);
+        if (isActiveRef && !isActiveRef.current) return;
+
+        if (workerRes.error) {
+          setError(workerRes.error.message);
+        } else if (!workerRes.data) {
+          setError('This worker profile was not found or is no longer verified.');
+        } else {
+          setWorker(workerRes.data);
+        }
+        if (!revRes.error) {
+          setReviews(revRes.data);
+          setRatingSummary(revRes.summary);
+        }
+      } finally {
+        if (!isActiveRef || isActiveRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [workerId, worker]
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      const isActiveRef = { current: true };
+      void loadWorker(isActiveRef);
+      return () => {
+        isActiveRef.current = false;
+      };
+    }, [loadWorker])
+  );
 
   const displayName = worker?.full_name || worker?.username || 'Verified Worker';
   const firstName = displayName.split(' ')[0] || displayName;
-  const isAvailable = worker?.availability_status === 'available';
+  const availability = getWorkerAvailabilityDisplay(worker?.availability_status);
 
   const primaryServices =
     worker?.services
@@ -157,9 +174,70 @@ export default function SeekerPublicWorkerProfileScreen() {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
-            {/* Civic Cobalt Hero Header */}
-            <View style={styles.heroBanner}>
-              <SafeAreaView edges={['top', 'left', 'right']}>
+            {/* Atmospheric Navy Hero Header + Overlapping 3-Column Stats Card */}
+            <AtmosphericHeader
+              tone="navy"
+              overlapSlot={
+                <StaggerReveal index={0}>
+                  <View style={styles.statsCard}>
+                    <View style={styles.statCol}>
+                      <View style={styles.statValueRow}>
+                        <Text style={styles.statValue}>
+                          {ratingSummary.averageRating !== null
+                            ? ratingSummary.averageRating.toFixed(1)
+                            : 'New'}
+                        </Text>
+                        <Ionicons name="star" size={14} color={Colors.warning} />
+                      </View>
+                      <Text style={styles.statLabel} numberOfLines={1}>
+                        {ratingSummary.reviewCount > 0
+                          ? `Rating (${ratingSummary.reviewCount})`
+                          : 'Rating'}
+                      </Text>
+                    </View>
+
+                    <View style={styles.statDivider} />
+
+                    <View style={styles.statCol}>
+                      <View style={styles.statValueRow}>
+                        {availability.isAvailable ? (
+                          <PulseBeacon tone="success" size={7} />
+                        ) : null}
+                        <Text
+                          style={[
+                            styles.statValue,
+                            {
+                              color: availability.isAvailable
+                                ? Colors.successDark
+                                : Colors.textSecondary,
+                            },
+                          ]}
+                        >
+                          {availability.label}
+                        </Text>
+                      </View>
+                      <Text style={styles.statLabel} numberOfLines={1}>
+                        Availability
+                      </Text>
+                    </View>
+
+                    <View style={styles.statDivider} />
+
+                    <View style={styles.statCol}>
+                      <Text style={styles.statValue}>
+                        {worker.experience_years !== null && worker.experience_years !== undefined
+                          ? `${worker.experience_years} yrs`
+                          : 'Local'}
+                      </Text>
+                      <Text style={styles.statLabel} numberOfLines={1}>
+                        Experience
+                      </Text>
+                    </View>
+                  </View>
+                </StaggerReveal>
+              }
+            >
+              <View style={styles.heroTopRow}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Go back"
@@ -173,84 +251,36 @@ export default function SeekerPublicWorkerProfileScreen() {
                   ]}
                   hitSlop={8}
                 >
-                  <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
+                  <Ionicons name="chevron-back" size={20} color={Colors.textInverse} />
                 </Pressable>
-              </SafeAreaView>
-            </View>
-
-            {/* Profile Body */}
-            <View style={styles.bodyContainer}>
-              {/* Overlapping Rounded Hero Avatar */}
-              <View style={styles.avatarOverlapFrame}>
-                <Avatar
-                  name={displayName}
-                  source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
-                  size="xl"
-                  shape="rounded"
-                  isVerified={worker.verification_status === 'verified'}
-                />
-              </View>
-
-              {/* Name + Verified Badge */}
-              <View style={styles.nameRow}>
-                <Text style={styles.workerName}>{displayName}</Text>
                 <StatusBadge label="Verified" status="success" size="sm" showDot />
               </View>
 
-              <Text style={styles.workerSubtitle}>
-                {primaryServices} · {worker.service_area || 'Barangay Tinago, Cebu'}
-                {distanceText ? ` · ${distanceText}` : ''}
-              </Text>
-
-              {/* 3-Column Stats Card (Rating | Status | Experience) */}
-              <StaggerReveal index={0}>
-                <View style={styles.statsCard}>
-                  <View style={styles.statCol}>
-                    <View style={styles.statValueRow}>
-                      <Text style={styles.statValue}>
-                        {ratingSummary.averageRating !== null
-                          ? ratingSummary.averageRating.toFixed(1)
-                          : 'New'}
-                      </Text>
-                      <Ionicons name="star" size={14} color={Colors.warning} />
-                    </View>
-                    <Text style={styles.statLabel}>
-                      {ratingSummary.reviewCount > 0
-                        ? `Rating (${ratingSummary.reviewCount})`
-                        : 'Rating'}
-                    </Text>
-                  </View>
-
-                  <View style={styles.statDivider} />
-
-                  <View style={styles.statCol}>
-                    <View style={styles.statValueRow}>
-                      {isAvailable ? <PulseBeacon tone="success" size={7} /> : null}
-                      <Text
-                        style={[
-                          styles.statValue,
-                          { color: isAvailable ? Colors.successDark : Colors.textSecondary },
-                        ]}
-                      >
-                        {isAvailable ? 'Online' : 'Offline'}
-                      </Text>
-                    </View>
-                    <Text style={styles.statLabel}>Availability</Text>
-                  </View>
-
-                  <View style={styles.statDivider} />
-
-                  <View style={styles.statCol}>
-                    <Text style={styles.statValue}>
-                      {worker.experience_years !== null && worker.experience_years !== undefined
-                        ? `${worker.experience_years} yrs`
-                        : 'Local'}
-                    </Text>
-                    <Text style={styles.statLabel}>Experience</Text>
-                  </View>
+              <View style={styles.heroIdentityRow}>
+                <View style={styles.avatarRing}>
+                  <Avatar
+                    name={displayName}
+                    source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
+                    size="xl"
+                    shape="rounded"
+                    isVerified={worker.verification_status === 'verified'}
+                  />
                 </View>
-              </StaggerReveal>
 
+                <View style={styles.heroIdentityCopy}>
+                  <Text style={styles.heroWorkerName} numberOfLines={2}>
+                    {displayName}
+                  </Text>
+                  <Text style={styles.heroWorkerSubtitle} numberOfLines={2}>
+                    {primaryServices} · {worker.service_area || 'Barangay Tinago, Cebu'}
+                    {distanceText ? ` · ${distanceText}` : ''}
+                  </Text>
+                </View>
+              </View>
+            </AtmosphericHeader>
+
+            {/* Profile Body */}
+            <View style={styles.bodyContainer}>
               {/* About / Bio */}
               {worker.bio ? (
                 <View style={styles.sectionBlock}>
@@ -261,21 +291,24 @@ export default function SeekerPublicWorkerProfileScreen() {
                 </View>
               ) : null}
 
-              {/* Offered Services */}
+              {/* Offered Trades */}
               {worker.services && worker.services.length > 0 ? (
-                <View style={styles.servicesWrap}>
-                  {worker.services.map((ws) => (
-                    <View key={ws.id} style={styles.serviceChip}>
-                      <Ionicons
-                        name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
-                        size={13}
-                        color={Colors.accent}
-                      />
-                      <Text style={styles.serviceChipText}>
-                        {ws.category?.name || 'Service'}
-                      </Text>
-                    </View>
-                  ))}
+                <View style={styles.sectionBlock}>
+                  <SectionHeader title="Offered Trades" />
+                  <View style={styles.servicesWrap}>
+                    {worker.services.map((ws) => (
+                      <View key={ws.id} style={styles.serviceChip}>
+                        <Ionicons
+                          name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
+                          size={13}
+                          color={Colors.accent}
+                        />
+                        <Text style={styles.serviceChipText}>
+                          {ws.category?.name || 'Service'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
                 </View>
               ) : null}
 
@@ -353,17 +386,19 @@ export default function SeekerPublicWorkerProfileScreen() {
           <SafeAreaView edges={['bottom']} style={styles.stickyFooter}>
             <View style={styles.footerRow}>
               <View style={styles.footerPriceCol}>
-                <Text style={styles.footerLabel}>Barangay Verified</Text>
-                <Text style={styles.footerSubValue}>
-                  {isAvailable ? 'Ready for Tinago jobs' : 'Currently unavailable'}
+                <Text style={styles.footerLabel} numberOfLines={1}>
+                  Barangay Verified
+                </Text>
+                <Text style={styles.footerSubValue} numberOfLines={1}>
+                  {availability.statusSubtitle}
                 </Text>
               </View>
               <Button
-                title={isAvailable ? `Request ${firstName}` : 'Unavailable'}
-                variant={isAvailable ? 'primary' : 'outline'}
+                title={availability.isAvailable ? `Request ${firstName}` : availability.label}
+                variant={availability.isAvailable ? 'primary' : 'outline'}
                 size="md"
                 shape="pill"
-                disabled={!isAvailable}
+                disabled={!availability.isAvailable}
                 onPress={() =>
                   router.push({
                     pathname: '/(seeker)/request',
@@ -399,65 +434,67 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingBottom: Spacing.xxl,
   },
-  heroBanner: {
-    backgroundColor: Colors.accent,
-    height: 132,
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
   },
   heroBackBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
     alignItems: 'center',
     justifyContent: 'center',
-    marginTop: Spacing.xs,
-    ...Shadows.subtle,
+  },
+  heroIdentityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  avatarRing: {
+    padding: 3,
+    borderRadius: BorderRadius.xl + 3,
+    borderCurve: 'continuous',
+    borderWidth: 1.5,
+    borderColor: Colors.heroBorder,
+    backgroundColor: Colors.heroSurface,
+  },
+  heroIdentityCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  heroWorkerName: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+    letterSpacing: -0.2,
+  },
+  heroWorkerSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.heroTextSubtle,
+    lineHeight: 17,
+    fontVariant: ['tabular-nums'],
   },
   bodyContainer: {
     paddingHorizontal: Spacing.lg,
-  },
-  avatarOverlapFrame: {
-    alignSelf: 'flex-start',
-    padding: 4,
-    borderRadius: BorderRadius.xl + 4,
-    borderCurve: 'continuous',
-    backgroundColor: Colors.surface,
-    marginTop: -40,
-    marginBottom: Spacing.md,
-    ...Shadows.card,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  workerName: {
-    fontSize: Typography.sizes.xl,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  workerSubtitle: {
-    fontSize: Typography.sizes.sm,
-    color: Colors.textSecondary,
-    marginTop: 4,
-    marginBottom: Spacing.lg,
-    fontVariant: ['tabular-nums'],
+    paddingTop: Spacing.lg,
   },
   statsCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.bentoBase,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     paddingVertical: Spacing.md,
     paddingHorizontal: Spacing.sm,
-    marginBottom: Spacing.lg,
-    ...Shadows.subtle,
+    ...Shadows.floating,
   },
   statCol: {
     flex: 1,
