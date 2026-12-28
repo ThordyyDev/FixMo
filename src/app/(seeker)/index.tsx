@@ -411,7 +411,7 @@ export default function SeekerHomeScreen() {
                   AI Damage Scan
                 </Text>
                 <Text style={styles.aiBentoSubtitle} numberOfLines={2}>
-                  Snap a photo to auto-match a Tinago pro
+                  Snap a photo to auto-match a Tinago worker
                 </Text>
               </View>
               <View style={styles.aiBentoPill}>
@@ -514,8 +514,8 @@ export default function SeekerHomeScreen() {
                     proCount === 0
                       ? 'Verified in Tinago'
                       : proCount === 1
-                      ? '1 Verified Pro'
-                      : `${proCount} Verified Pros`;
+                      ? '1 Verified Worker'
+                      : `${proCount} Verified Workers`;
 
                   return (
                     <StaggerReveal
@@ -557,11 +557,11 @@ export default function SeekerHomeScreen() {
             )}
           </View>
 
-          {/* Top-Rated Tinago Pros Horizontal Carousel */}
+          {/* Top-Rated Workers Horizontal Carousel */}
           {topRatedWorkers.length > 0 ? (
             <StaggerReveal index={4} style={styles.sectionBlock}>
               <SectionHeader
-                title="Top-Rated Tinago Pros"
+                title="Top-Rated Workers"
                 actionLabel="Browse All"
                 onActionPress={() => {
                   hapticSelection();

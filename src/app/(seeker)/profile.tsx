@@ -372,7 +372,7 @@ export default function SeekerProfileScreen() {
                 subtitle={
                   profile?.avatar_url
                     ? 'Tap to change or remove your photo'
-                    : 'Add a real photo so Tinago pros recognize you'
+                    : 'Add a real photo so Tinago workers recognize you'
                 }
                 showChevron
                 onPress={handleOpenAvatarSheet}

@@ -26,6 +26,7 @@ import {
   Card,
   ConfirmBottomSheet,
   Divider,
+  DraggableMapSheet,
   ErrorMessage,
   Header,
   ImageLightboxModal,
@@ -37,7 +38,6 @@ import {
   TinagoMapView,
   ToastBanner,
 } from '@/components';
-import { useResponsiveMapHeight } from '@/hooks';
 import { hapticSelection } from '@/utils/haptics';
 import {
   getServiceRequestById,
@@ -176,7 +176,6 @@ const getStepProgress = (status: ServiceRequestStatus): number => {
 export default function SeekerRequestDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const trackingMapHeight = useResponsiveMapHeight('tracking');
   const { requestId } = useLocalSearchParams<{ requestId: string }>();
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
@@ -448,240 +447,257 @@ export default function SeekerRequestDetailsScreen() {
     </>
   );
 
-  // Active Live Map + Continuous-Curve Arrival Sheet
+  // Active Live Map + 3-Detent Draggable Bottom Sheet (Swipe down for 85%+ full-screen map)
   if (!loading && !error && request && showLiveMapLayout && destCoords && workerCoords) {
+    const isCancellable = request.status === 'pending';
+    const requestCode = `#REQ-${request.id.slice(0, 8).toUpperCase()}`;
+
+    const liveMapContent = isEnRoute ? (
+      <TinagoMapView
+        mode="tracking"
+        fullBleed
+        height="100%"
+        selectedCoords={destCoords}
+        workerCoords={workerCoords}
+        workerLabel={workerDisplayName}
+        destinationLabel={
+          request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Home'
+        }
+        onRouteCalculated={setRouteMetrics}
+      />
+    ) : (
+      <TinagoMapView
+        mode="directory"
+        fullBleed
+        height="100%"
+        selectedCoords={destCoords}
+        directoryPins={[
+          {
+            id: request.id,
+            label: request.service_mode === 'visit_technician' ? 'Workshop' : 'Service Pin',
+            available: true,
+            latitude: destCoords.latitude,
+            longitude: destCoords.longitude,
+          },
+        ]}
+      />
+    );
+
+    const liveTopOverlay = (
+      <View pointerEvents="box-none" style={styles.topOverlayRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.floatingBackBtn, pressed && styles.pressedFade]}
+          hitSlop={8}
+        >
+          <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
+        </Pressable>
+
+        <View style={styles.floatingEtaPill}>
+          <PulseBeacon tone={isEnRoute ? 'success' : 'accent'} size={8} />
+          <Text style={styles.floatingEtaPillText} numberOfLines={1}>
+            {isEnRoute
+              ? `${hasLiveGps ? 'Live GPS' : 'En Route'} • ~${etaMins}m • ${formatDistanceLabel(distKm)}`
+              : `${SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}${
+                  distKm > 0 ? ` • ${formatDistanceLabel(distKm)}` : ''
+                }`}
+          </Text>
+        </View>
+
+        <View style={styles.topOverlaySpacer} pointerEvents="none" />
+      </View>
+    );
+
+    const liveHeaderContent = (
+      <View style={styles.arrivalHeaderRow}>
+        <View style={styles.flexOne}>
+          <Text style={styles.arrivalTitle} numberOfLines={1}>
+            {arrivalHeadline}
+          </Text>
+          <Text style={styles.arrivalSubtitle} numberOfLines={1}>
+            {request.category?.name || 'Service'} •{' '}
+            {request.service_mode === 'visit_technician' ? 'Visit Technician' : 'Home Service'} •{' '}
+            {requestCode}
+          </Text>
+        </View>
+        <StatusBadge
+          label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
+          status={getBadgeVariant(request.status)}
+          size="sm"
+          showDot
+        />
+      </View>
+    );
+
+    const liveFooterContent = (
+      <View style={styles.stickyFooterRow}>
+        {isCancellable ? (
+          <Button
+            title="Cancel Request"
+            variant="outline"
+            size="md"
+            onPress={() => {
+              hapticSelection();
+              setCancelError(null);
+              setIsCancelSheetVisible(true);
+            }}
+            textStyle={{ color: Colors.error }}
+            style={[styles.stickyFooterBtn, { borderColor: Colors.errorBorder }]}
+          />
+        ) : null}
+        <Button
+          title="Message Worker"
+          variant="primary"
+          size="md"
+          fullWidth={!isCancellable}
+          leftIcon={
+            <Ionicons name="chatbubble-ellipses" size={17} color={Colors.textInverse} />
+          }
+          onPress={handleMessagePress}
+          style={isCancellable ? styles.stickyFooterBtn : undefined}
+        />
+      </View>
+    );
+
     return (
       <View style={styles.liveScreenRoot}>
         <StatusBar style="dark" />
 
-        <View style={[styles.liveMapHero, { height: trackingMapHeight }]}>
-          {isEnRoute ? (
-            <TinagoMapView
-              mode="tracking"
-              fullBleed
-              height={trackingMapHeight}
-              selectedCoords={destCoords}
-              workerCoords={workerCoords}
-              workerLabel={workerDisplayName}
-              destinationLabel={
-                request.service_mode === 'visit_technician' ? 'Workshop' : 'Your Home'
-              }
-              onRouteCalculated={setRouteMetrics}
-            />
-          ) : (
-            <TinagoMapView
-              mode="directory"
-              fullBleed
-              height={trackingMapHeight}
-              selectedCoords={destCoords}
-              directoryPins={[
-                {
-                  id: request.id,
-                  label: request.service_mode === 'visit_technician' ? 'Workshop' : 'Service Pin',
-                  available: true,
-                  latitude: destCoords.latitude,
-                  longitude: destCoords.longitude,
-                },
-              ]}
-            />
-          )}
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => router.back()}
-            style={[styles.floatingBackBtn, { top: insets.top + 10, left: Spacing.lg }]}
-            hitSlop={8}
-          >
-            <Ionicons name="chevron-back" size={22} color={Colors.textPrimary} />
-          </Pressable>
-
-          <View style={[styles.floatingEtaPill, { top: insets.top + 12 }]}>
-            <PulseBeacon tone={isEnRoute ? 'success' : 'accent'} size={8} />
-            <Text style={styles.floatingEtaPillText} numberOfLines={1}>
-              {isEnRoute
-                ? `${hasLiveGps ? 'Live GPS' : 'En Route'} • ${formatDistanceLabel(distKm)}`
-                : SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.liveSheetOuter}>
-          <View style={styles.liveDragHandleWrap}>
-            <View style={styles.liveDragHandle} />
-          </View>
-
-          <ScrollView
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.liveSheetScroll,
-              { paddingBottom: Math.max(insets.bottom + Spacing.xl, Spacing.xxl) },
-            ]}
-          >
-            <View style={styles.arrivalHeaderRow}>
+        <DraggableMapSheet
+          variant="seeker"
+          initialSnap="mid"
+          mapContent={liveMapContent}
+          topOverlay={liveTopOverlay}
+          headerContent={liveHeaderContent}
+          footerContent={liveFooterContent}
+        >
+          {/* Worker Contact Bento Card */}
+          <View style={styles.workerBentoCard}>
+            <View style={styles.quickWorkerLeft}>
+              <Avatar
+                name={workerDisplayName}
+                source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
+                size="lg"
+                isVerified={isVerifiedWorker}
+              />
               <View style={styles.flexOne}>
-                <Text style={styles.arrivalTitle}>{arrivalHeadline}</Text>
-                <Text style={styles.arrivalSubtitle}>
-                  {request.category?.name || 'Service'} •{' '}
-                  {request.service_mode === 'visit_technician'
-                    ? 'Visit Technician'
-                    : 'Home Service'}
+                <Text style={styles.workerName} numberOfLines={1}>
+                  {workerDisplayName}
+                </Text>
+                <Text style={styles.workerSub} numberOfLines={1}>
+                  {workerInfo?.experience_years
+                    ? `${workerInfo.experience_years} yrs exp • Barangay Verified`
+                    : 'Barangay Verified Worker'}
                 </Text>
               </View>
-              <StatusBadge
-                label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
-                status={getBadgeVariant(request.status)}
-                size="sm"
-                showDot
-              />
             </View>
 
-            {/* Flat Inline Worker Row + 46x46 Circular Quick Actions */}
-            <View style={styles.quickActionRow}>
-              <View style={styles.quickWorkerLeft}>
-                <Avatar
-                  name={workerDisplayName}
-                  source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
-                  size="lg"
-                  isVerified={isVerifiedWorker}
-                />
-                <View style={styles.flexOne}>
-                  <Text style={styles.workerName} numberOfLines={1}>
-                    {workerDisplayName}
-                  </Text>
-                  <Text style={styles.workerSub} numberOfLines={1}>
-                    {workerInfo?.experience_years
-                      ? `${workerInfo.experience_years} yrs exp • Verified`
-                      : 'Barangay Verified'}
-                  </Text>
+            <View style={styles.circleActionsGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Message worker"
+                onPress={handleMessagePress}
+                style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
+              >
+                <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
+                  <Ionicons name="chatbubble-ellipses" size={19} color={Colors.textInverse} />
                 </View>
-              </View>
+                <Text style={styles.circleActionLabel}>Message</Text>
+              </Pressable>
 
-              <View style={styles.circleActionsGroup}>
+              {diagnosticImageUri ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Message worker"
-                  onPress={handleMessagePress}
+                  accessibilityLabel="View attached photo"
+                  onPress={() => {
+                    hapticSelection();
+                    setIsPreviewImageVisible(true);
+                  }}
                   style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
                 >
-                  <View style={[styles.circleActionBtn, styles.circleActionBtnPrimary]}>
-                    <Ionicons name="chatbubble-ellipses" size={20} color={Colors.textInverse} />
+                  <View style={styles.circleActionBtn}>
+                    <Ionicons name="image-outline" size={19} color={Colors.textPrimary} />
                   </View>
-                  <Text style={styles.circleActionLabel}>Message</Text>
+                  <Text style={styles.circleActionLabel}>Photo</Text>
                 </Pressable>
-
-                {diagnosticImageUri ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="View attached photo"
-                    onPress={() => {
-                      hapticSelection();
-                      setIsPreviewImageVisible(true);
-                    }}
-                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
-                  >
-                    <View style={styles.circleActionBtn}>
-                      <Ionicons name="image-outline" size={20} color={Colors.textPrimary} />
-                    </View>
-                    <Text style={styles.circleActionLabel}>Photo</Text>
-                  </Pressable>
-                ) : null}
-
-                {request.status === 'pending' ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Cancel request"
-                    onPress={() => {
-                      hapticSelection();
-                      setCancelError(null);
-                      setIsCancelSheetVisible(true);
-                    }}
-                    style={({ pressed }) => [styles.circleActionItem, pressed && styles.pressedFade]}
-                  >
-                    <View style={[styles.circleActionBtn, styles.circleActionBtnDanger]}>
-                      <Ionicons name="close" size={20} color={Colors.error} />
-                    </View>
-                    <Text style={styles.circleActionLabel}>Cancel</Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              ) : null}
             </View>
+          </View>
 
-            {cancelError ? (
-              <View style={styles.cancelErrorBanner}>
-                <Ionicons name="alert-circle" size={16} color={Colors.error} />
-                <Text style={styles.cancelErrorText}>{cancelError}</Text>
-              </View>
-            ) : null}
+          {cancelError ? (
+            <View style={styles.cancelErrorBanner}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.cancelErrorText}>{cancelError}</Text>
+            </View>
+          ) : null}
 
-            <Divider spacing={Spacing.md} />
+          <Divider spacing={Spacing.md} />
 
-            <Text style={styles.stepperSectionTitle}>Service Progress</Text>
-            {renderStepper()}
+          <Text style={styles.stepperSectionTitle}>Service Progress</Text>
+          {renderStepper()}
 
-            <Divider spacing={Spacing.md} />
+          <Divider spacing={Spacing.md} />
 
-            {/* Flat Summary Rows */}
-            <View style={styles.summaryRow}>
+          {/* Issue Description */}
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Problem Description</Text>
+            </View>
+            <Text style={styles.bodyText}>{request.description}</Text>
+          </View>
+
+          {diagnosticImageUri ? (
+            <>
+              <Divider spacing={Spacing.md} />
               <View style={styles.sectionHeader}>
-                <Ionicons name="document-text-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Problem Description</Text>
+                <Ionicons name="image-outline" size={16} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
               </View>
-              <Text style={styles.bodyText}>{request.description}</Text>
-            </View>
-
-            <Divider spacing={Spacing.md} />
-
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="location-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Service Address</Text>
-              </View>
-              <Text style={styles.bodyText}>{request.service_address}</Text>
-            </View>
-
-            <Divider spacing={Spacing.md} />
-
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
-                <Text style={styles.sectionTitle}>Preferred Schedule</Text>
-              </View>
-              <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
-            </View>
-
-            {diagnosticImageUri ? (
-              <>
-                <Divider spacing={Spacing.md} />
-                <View style={styles.sectionHeader}>
-                  <Ionicons name="image-outline" size={16} color={Colors.accent} />
-                  <Text style={styles.sectionTitle}>Attached Diagnostic Photo</Text>
+              <Pressable
+                onPress={() => setIsPreviewImageVisible(true)}
+                style={({ pressed }) => [styles.photoPreviewWrapper, pressed && styles.pressedFade]}
+              >
+                <Image
+                  source={{ uri: diagnosticImageUri }}
+                  style={styles.attachedImage}
+                  resizeMode="cover"
+                />
+                <View style={styles.photoOverlayBadge}>
+                  <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
+                  <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
                 </View>
-                <Pressable
-                  onPress={() => setIsPreviewImageVisible(true)}
-                  style={({ pressed }) => [styles.photoPreviewWrapper, pressed && styles.pressedFade]}
-                >
-                  <Image
-                    source={{ uri: diagnosticImageUri }}
-                    style={styles.attachedImage}
-                    resizeMode="cover"
-                  />
-                  <View style={styles.photoOverlayBadge}>
-                    <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
-                    <Text style={styles.photoOverlayText}>Tap to Enlarge</Text>
-                  </View>
-                </Pressable>
-              </>
-            ) : null}
+              </Pressable>
+            </>
+          ) : null}
 
-            <View style={styles.metaSection}>
-              <Text style={styles.metaLine}>
-                Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
-              </Text>
-              <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
+          <Divider spacing={Spacing.md} />
+
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="location-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Service Address</Text>
             </View>
-          </ScrollView>
-        </View>
+            <Text style={styles.bodyText}>{request.service_address}</Text>
+          </View>
+
+          <Divider spacing={Spacing.md} />
+
+          <View style={styles.summaryRow}>
+            <View style={styles.sectionHeader}>
+              <Ionicons name="calendar-outline" size={16} color={Colors.accent} />
+              <Text style={styles.sectionTitle}>Preferred Schedule</Text>
+            </View>
+            <Text style={styles.bodyText}>{formatDateTime(request.preferred_schedule)}</Text>
+          </View>
+
+          <View style={styles.metaSection}>
+            <Text style={styles.metaLine}>Request ID: {requestCode}</Text>
+            <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
+          </View>
+        </DraggableMapSheet>
 
         {sharedOverlays}
       </View>
@@ -893,96 +909,83 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.surface,
   },
-  liveMapHero: {
-    width: '100%',
-    position: 'relative',
-    backgroundColor: Colors.surfaceMuted,
+  topOverlayRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  topOverlaySpacer: {
+    width: 44,
+    height: 44,
   },
   floatingBackBtn: {
-    position: 'absolute',
     width: 44,
     height: 44,
     borderRadius: 22,
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.card,
   },
   floatingEtaPill: {
-    position: 'absolute',
-    alignSelf: 'center',
+    flexShrink: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
     ...Shadows.card,
   },
-  liveTrackDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
   floatingEtaPillText: {
+    flexShrink: 1,
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
     fontVariant: ['tabular-nums'],
   },
-  liveSheetOuter: {
-    flex: 1,
-    marginTop: -22,
-    backgroundColor: Colors.surface,
-    borderTopLeftRadius: BorderRadius.sheet,
-    borderTopRightRadius: BorderRadius.sheet,
-    borderCurve: 'continuous',
-    ...Shadows.sheet,
-  },
-  liveDragHandleWrap: {
-    alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
-  liveDragHandle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.borderStrong,
-  },
-  liveSheetScroll: {
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.xs,
-  },
   arrivalHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-between',
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
+    gap: Spacing.sm,
   },
   arrivalTitle: {
-    fontSize: Typography.sizes.xl,
+    fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
-    lineHeight: Typography.lineHeights.xl,
+    lineHeight: Typography.lineHeights.lg,
   },
   arrivalSubtitle: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
     marginTop: 2,
   },
-  quickActionRow: {
+  workerBentoCard: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
-    paddingVertical: Spacing.xs,
+    backgroundColor: Colors.bentoSubtle,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+  },
+  stickyFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  stickyFooterBtn: {
+    flex: 1,
   },
   quickWorkerLeft: {
     flex: 1,
@@ -1000,22 +1003,18 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   circleActionBtn: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: Colors.background,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   circleActionBtnPrimary: {
     backgroundColor: Colors.accent,
     borderColor: Colors.accent,
-  },
-  circleActionBtnDanger: {
-    backgroundColor: Colors.errorLight,
-    borderColor: Colors.errorBorder,
   },
   circleActionLabel: {
     fontSize: Typography.sizes.xxs,

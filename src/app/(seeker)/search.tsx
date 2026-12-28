@@ -63,6 +63,7 @@ export default function SeekerSearchScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(params.categoryId || 'All');
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [selectedMapWorkerId, setSelectedMapWorkerId] = useState<string | null>(null);
+  const [mapCardDismissed, setMapCardDismissed] = useState(false);
 
   // Synchronize categoryId param from Home or AI diagnostic navigation
   useEffect(() => {
@@ -183,7 +184,7 @@ export default function SeekerSearchScreen() {
               Find a Worker
             </Text>
             <Text style={styles.subtitle} numberOfLines={1}>
-              Tinago Verified Pros
+              Tinago Verified Workers
             </Text>
           </View>
           <SegmentedControl
@@ -311,6 +312,7 @@ export default function SeekerSearchScreen() {
             onSelectDirectoryPin={(workerId) => {
               hapticSelection();
               setSelectedMapWorkerId(workerId);
+              setMapCardDismissed(false);
             }}
           />
 
@@ -318,13 +320,13 @@ export default function SeekerSearchScreen() {
           <View style={styles.floatingMapCountPill}>
             <PulseBeacon tone="success" size={8} />
             <Text style={styles.mapZoneBadgeText}>
-              {filteredWorkers.length} Verified {filteredWorkers.length === 1 ? 'Pro' : 'Pros'} in
+              {filteredWorkers.length} Verified {filteredWorkers.length === 1 ? 'Worker' : 'Workers'} in
               Tinago
             </Text>
           </View>
 
           {/* Floating Bottom Worker Preview Card */}
-          {activeMapWorker ? (
+          {activeMapWorker && !mapCardDismissed ? (
             <View
               style={[
                 styles.floatingMapWorkerCard,
@@ -362,6 +364,21 @@ export default function SeekerSearchScreen() {
                   size="sm"
                   showDot
                 />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Dismiss worker preview"
+                  hitSlop={8}
+                  onPress={() => {
+                    hapticSelection();
+                    setMapCardDismissed(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.floatingDismissBtn,
+                    pressed && { opacity: 0.7 },
+                  ]}
+                >
+                  <Ionicons name="close" size={16} color={Colors.textSecondary} />
+                </Pressable>
               </View>
 
               <View style={styles.floatingWorkerActions}>
@@ -743,7 +760,17 @@ const styles = StyleSheet.create({
   floatingWorkerTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm + 2,
+  },
+  floatingDismissBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   floatingWorkerInfo: {
     flex: 1,
