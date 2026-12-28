@@ -5,18 +5,15 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  BorderRadius,
   Colors,
   Shadows,
   Spacing,
-  Typography,
   WorkerTheme,
 } from '@/constants/theme';
 import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
@@ -227,6 +224,26 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
         </View>
       ) : null}
 
+      {/* Floating circular map expand/collapse toggle on map right edge */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={isCollapsed ? 'Show job details' : 'Expand full map'}
+        onPress={handleTogglePill}
+        hitSlop={8}
+        style={({ pressed }) => [
+          styles.mapToggleBtn,
+          isWorker ? styles.mapToggleBtnWorker : styles.mapToggleBtnSeeker,
+          { top: insets.top + 62 },
+          pressed && styles.mapToggleBtnPressed,
+        ]}
+      >
+        <Ionicons
+          name={isCollapsed ? 'contract-outline' : 'expand-outline'}
+          size={19}
+          color={isWorker ? WorkerTheme.dockActiveTint : Colors.textPrimary}
+        />
+      </Pressable>
+
       {/* 3-Detent Draggable Bottom Sheet */}
       <Animated.View
         style={[
@@ -238,11 +255,9 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
           },
         ]}
       >
-        {/* Dedicated PanResponder grab zone: Handle + Toggle Pill + Header */}
+        {/* Dedicated PanResponder grab zone: Centered Handle + Header */}
         <View {...panResponder.panHandlers} style={styles.grabZone}>
           <View style={styles.handleBarRow}>
-            <View style={styles.handleSpacer} />
-
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -253,7 +268,7 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
                   : 'Job details sheet fully expanded. Tap to show full map.'
               }
               onPress={handleCycleDetent}
-              hitSlop={12}
+              hitSlop={14}
               style={styles.handleTouchTarget}
             >
               <View
@@ -263,34 +278,6 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
                 ]}
               />
             </Pressable>
-
-            <View style={styles.togglePillWrap}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={isCollapsed ? 'Show Details' : 'Full Map'}
-                onPress={handleTogglePill}
-                hitSlop={8}
-                style={({ pressed }) => [
-                  styles.togglePill,
-                  isWorker ? styles.togglePillWorker : styles.togglePillSeeker,
-                  pressed && styles.togglePillPressed,
-                ]}
-              >
-                <Ionicons
-                  name={isCollapsed ? 'chevron-up' : 'map-outline'}
-                  size={13}
-                  color={isWorker ? WorkerTheme.accent : Colors.accent}
-                />
-                <Text
-                  style={[
-                    styles.togglePillText,
-                    isWorker ? styles.togglePillTextWorker : styles.togglePillTextSeeker,
-                  ]}
-                >
-                  {isCollapsed ? 'Show Details' : 'Full Map'}
-                </Text>
-              </Pressable>
-            </View>
           </View>
 
           <View style={styles.headerSlot}>{headerContent}</View>
@@ -351,6 +338,30 @@ const styles = StyleSheet.create({
     right: Spacing.lg,
     zIndex: 10,
   },
+  mapToggleBtn: {
+    position: 'absolute',
+    right: Spacing.lg,
+    zIndex: 15,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows.card,
+  },
+  mapToggleBtnSeeker: {
+    backgroundColor: Colors.surface,
+    borderColor: Colors.border,
+  },
+  mapToggleBtnWorker: {
+    backgroundColor: WorkerTheme.dockBg,
+    borderColor: WorkerTheme.dockBorder,
+  },
+  mapToggleBtnPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.95 }],
+  },
   sheet: {
     position: 'absolute',
     left: 0,
@@ -378,25 +389,21 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   handleBarRow: {
-    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 30,
+    justifyContent: 'center',
+    minHeight: 28,
     marginBottom: Spacing.xs,
   },
-  handleSpacer: {
-    flex: 1,
-  },
   handleTouchTarget: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
+    paddingHorizontal: Spacing.xl,
+    paddingVertical: Spacing.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },
   handleBar: {
     width: 40,
-    height: 4,
-    borderRadius: BorderRadius.full,
+    height: 4.5,
+    borderRadius: 999,
   },
   handleBarSeeker: {
     backgroundColor: Colors.borderStrong,
@@ -404,40 +411,6 @@ const styles = StyleSheet.create({
   handleBarWorker: {
     backgroundColor: WorkerTheme.accentBright,
     opacity: 0.65,
-  },
-  togglePillWrap: {
-    flex: 1,
-    alignItems: 'flex-end',
-  },
-  togglePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 5,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-  },
-  togglePillSeeker: {
-    backgroundColor: Colors.accentLight,
-    borderColor: Colors.accentBorder,
-  },
-  togglePillWorker: {
-    backgroundColor: WorkerTheme.accentLight,
-    borderColor: WorkerTheme.accentBorder,
-  },
-  togglePillPressed: {
-    opacity: 0.78,
-  },
-  togglePillText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-  },
-  togglePillTextSeeker: {
-    color: Colors.accent,
-  },
-  togglePillTextWorker: {
-    color: WorkerTheme.accent,
   },
   headerSlot: {
     width: '100%',

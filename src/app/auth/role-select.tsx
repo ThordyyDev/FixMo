@@ -595,7 +595,7 @@ export default function RoleSelectOnboardingScreen() {
               <ActivityIndicator size="small" color={Colors.textInverse} />
             ) : (
               <Ionicons
-                name={isWorker ? 'construct-outline' : 'arrow-forward'}
+                name={isWorker ? 'construct-outline' : 'checkmark-circle-outline'}
                 size={18}
                 color={Colors.textInverse}
               />
@@ -755,6 +755,7 @@ const styles = StyleSheet.create({
   },
   roleTitleCol: {
     flex: 1,
+    minWidth: 0,
     gap: 2,
   },
   roleTitleSeeker: {

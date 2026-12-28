@@ -129,7 +129,7 @@ function AnimatedWorkerTabItem({
           <Ionicons
             name={isFocused ? iconFocused : icon}
             size={20}
-            color={isFocused ? WorkerTheme.dockActiveTint : WorkerTheme.dockInactiveTint}
+            color={isFocused ? WorkerTheme.accent : Colors.textSecondary}
           />
           {badgeCount > 0 ? (
             <View style={styles.tabBadge}>
@@ -256,10 +256,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: WorkerTheme.dockBorder,
-    borderRadius: BorderRadius.bento,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.tabPill,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     ...Shadows.floating,
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: 44,
     height: 28,
-    borderRadius: WorkerTheme.radiusPill,
+    borderRadius: BorderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -287,10 +287,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: WorkerTheme.radiusPill,
-    backgroundColor: WorkerTheme.dockActiveBg,
+    borderRadius: BorderRadius.full,
+    backgroundColor: WorkerTheme.accentLight,
     borderWidth: 1,
-    borderColor: WorkerTheme.dockActiveBorder,
+    borderColor: WorkerTheme.accentBorder,
   },
   tabBadge: {
     position: 'absolute',
@@ -304,7 +304,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
     borderWidth: 1.5,
-    borderColor: WorkerTheme.dockBg,
+    borderColor: Colors.surface,
   },
   tabBadgeText: {
     fontSize: 9,
@@ -319,10 +319,10 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.medium,
   },
   tabLabelActive: {
-    color: WorkerTheme.dockActiveTint,
+    color: WorkerTheme.accent,
     fontWeight: Typography.weights.bold,
   },
   tabLabelInactive: {
-    color: WorkerTheme.dockInactiveTint,
+    color: Colors.textSecondary,
   },
 });

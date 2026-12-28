@@ -30,38 +30,23 @@ export interface AtmosphericHeaderProps {
   style?: StyleProp<ViewStyle>;
 }
 
-const TONE_PALETTE: Record<
-  AtmosphericHeaderTone,
-  { base: string; layer: string; orbPrimary: string; orbSecondary: string }
-> = {
+const TONE_PALETTE: Record<AtmosphericHeaderTone, { base: string }> = {
   navy: {
     base: Colors.heroNavy,
-    layer: Colors.heroIndigo,
-    orbPrimary: Colors.orbCobalt,
-    orbSecondary: Colors.orbSky,
   },
   indigo: {
     base: Colors.heroNavy,
-    layer: Colors.heroSlate,
-    orbPrimary: Colors.orbIndigo,
-    orbSecondary: Colors.orbCobalt,
   },
   emerald: {
     base: Colors.heroNavy,
-    layer: Colors.heroIndigo,
-    orbPrimary: Colors.orbEmerald,
-    orbSecondary: Colors.orbSky,
   },
   carbon: {
     base: WorkerTheme.headerBg,
-    layer: WorkerTheme.headerLayer,
-    orbPrimary: Colors.orbEmerald,
-    orbSecondary: 'rgba(56, 189, 248, 0.12)',
   },
 };
 
 /**
- * FixMo V3 deep atmospheric header using pure RN layered Views and soft radial-style glow orbs.
+ * FixMo V3.6 clean architectural header using pure RN layered Views.
  * 100% Expo Go (Android/iOS) and Expo Web safe with zero native gradient or blur dependencies.
  */
 export const AtmosphericHeader: React.FC<AtmosphericHeaderProps> = ({
@@ -98,21 +83,11 @@ export const AtmosphericHeader: React.FC<AtmosphericHeaderProps> = ({
           style,
         ]}
       >
-        {/* Atmospheric depth wash band */}
-        <View
-          pointerEvents="none"
-          style={[styles.midBand, { backgroundColor: palette.layer }]}
-        />
+        {/* Subtle full-width architectural top sheen */}
+        <View pointerEvents="none" style={styles.topSheen} />
 
-        {/* Soft ambient glow orbs */}
-        <View
-          pointerEvents="none"
-          style={[styles.orbTopRight, { backgroundColor: palette.orbPrimary }]}
-        />
-        <View
-          pointerEvents="none"
-          style={[styles.orbBottomLeft, { backgroundColor: palette.orbSecondary }]}
-        />
+        {/* Crisp 1px bottom hairline highlight */}
+        <View pointerEvents="none" style={styles.bottomHairline} />
 
         {/* Foreground content */}
         <View style={styles.content}>
@@ -163,31 +138,21 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: BorderRadius.bento,
     borderCurve: 'continuous',
   },
-  midBand: {
+  topSheen: {
     position: 'absolute',
-    top: -40,
-    left: -30,
-    right: -30,
-    height: '72%',
-    opacity: 0.65,
-    borderBottomLeftRadius: 120,
-    borderBottomRightRadius: 120,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '46%',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
   },
-  orbTopRight: {
+  bottomHairline: {
     position: 'absolute',
-    top: -64,
-    right: -48,
-    width: 210,
-    height: 210,
-    borderRadius: 105,
-  },
-  orbBottomLeft: {
-    position: 'absolute',
-    bottom: -76,
-    left: -52,
-    width: 170,
-    height: 170,
-    borderRadius: 85,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
   },
   content: {
     zIndex: 1,
