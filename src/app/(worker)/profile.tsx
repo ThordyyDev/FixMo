@@ -729,7 +729,7 @@ export default function WorkerProfileScreen() {
                   </Text>
                 </View>
                 <Text style={styles.idMetricLabel} numberOfLines={1}>
-                  Docs {docStats.uploaded}/{docStats.total}
+                  Clearances
                 </Text>
               </ScalePressable>
             </View>
