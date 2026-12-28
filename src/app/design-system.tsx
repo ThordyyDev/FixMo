@@ -3,6 +3,8 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  AnimatedProgressBar,
+  AtmosphericHeader,
   Avatar,
   Button,
   Card,
@@ -16,12 +18,15 @@ import {
   ListItem,
   LoadingIndicator,
   NotificationCenterSheet,
+  PulseBeacon,
   RatingPromptCard,
+  ScalePressable,
   ScreenContainer,
   SecondaryButton,
   SectionHeader,
   SegmentedControl,
   SkeletonCard,
+  StaggerReveal,
   StatusBadge,
   TextInput,
   ToastBanner,
@@ -99,6 +104,8 @@ export default function DesignSystemGalleryScreen() {
   const [demoNotifications, setDemoNotifications] = useState<AppNotification[]>(DEMO_NOTIFICATIONS);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showErrorBanner, setShowErrorBanner] = useState(true);
+  const [demoProgress, setDemoProgress] = useState(0.75);
+  const [staggerKey, setStaggerKey] = useState(0);
 
   const triggerLoading = () => {
     setButtonLoading(true);
@@ -109,14 +116,146 @@ export default function DesignSystemGalleryScreen() {
     <ScreenContainer scrollable padding={false}>
       <Header
         title="FixMo Design System"
-        subtitle="V2 Civic Precision Gallery (__DEV__)"
+        subtitle="V3 Atmospheric Bento Gallery (__DEV__)"
         onBack={() => router.back()}
         backButtonStyle="circle"
         showBorder
-        rightAction={<StatusBadge label="V2.0" status="accent" size="sm" />}
+        rightAction={<StatusBadge label="V3.0" status="accent" size="sm" />}
       />
 
       <View style={styles.body}>
+        {/* 0. V3 Expressive Atmospheric & Motion Primitives */}
+        <View style={styles.section}>
+          <SectionHeader
+            title="0. V3 Atmospheric & Motion Primitives"
+            subtitle="AtmosphericHeader, PulseBeacon, AnimatedProgressBar, ScalePressable, StaggerReveal"
+          />
+          <View style={styles.v3HeaderPreviewWrap}>
+            <AtmosphericHeader
+              tone="navy"
+              includeTopInset={false}
+              eyebrow={
+                <View style={styles.v3EyebrowPill}>
+                  <PulseBeacon tone="success" size={7} />
+                  <Text style={styles.v3EyebrowText}>Barangay Tinago, Cebu • Live</Text>
+                </View>
+              }
+              title="Kumusta, Maria"
+              subtitle="4 verified pros nearby ready to help"
+              rightAction={<Avatar name="Maria Santos" size="md" isVerified />}
+              overlapSlot={
+                <ScalePressable
+                  haptic="selection"
+                  onPress={() => setToastMsg('Overlapping Search Bridge tapped')}
+                  contentStyle={styles.v3SearchBridge}
+                >
+                  <Ionicons name="search-outline" size={18} color={Colors.accent} />
+                  <Text style={styles.v3SearchBridgeText}>
+                    Search plumbing, electrical, carpentry...
+                  </Text>
+                </ScalePressable>
+              }
+            />
+          </View>
+
+          <Card variant="grouped" padding="lg">
+            <View style={styles.v3DemoRow}>
+              <View style={styles.v3BeaconItem}>
+                <PulseBeacon tone="success" size={8} />
+                <Text style={styles.v3BeaconLabel}>Online</Text>
+              </View>
+              <View style={styles.v3BeaconItem}>
+                <PulseBeacon tone="accent" size={8} />
+                <Text style={styles.v3BeaconLabel}>Active</Text>
+              </View>
+              <View style={styles.v3BeaconItem}>
+                <PulseBeacon tone="warning" size={8} />
+                <Text style={styles.v3BeaconLabel}>Pending</Text>
+              </View>
+              <View style={styles.v3BeaconItem}>
+                <PulseBeacon tone="error" size={8} active={false} />
+                <Text style={styles.v3BeaconLabel}>Static</Text>
+              </View>
+            </View>
+
+            <Divider spacing={Spacing.md} />
+
+            <View style={styles.v3ProgressHeader}>
+              <Text style={styles.cardSampleTitle}>4-Doc Verification Progress</Text>
+              <Text style={styles.v3ProgressPct}>{Math.round(demoProgress * 100)}%</Text>
+            </View>
+            <AnimatedProgressBar
+              progress={demoProgress}
+              height={8}
+              fillColor={demoProgress >= 1 ? Colors.success : Colors.accent}
+              style={{ marginTop: Spacing.xs }}
+            />
+            <View style={[styles.inlineRow, { marginTop: Spacing.sm }]}>
+              <View style={styles.flexOne}>
+                <Button
+                  title="25%"
+                  size="sm"
+                  variant="outline"
+                  fullWidth
+                  onPress={() => setDemoProgress(0.25)}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Button
+                  title="75%"
+                  size="sm"
+                  variant="outline"
+                  fullWidth
+                  onPress={() => setDemoProgress(0.75)}
+                />
+              </View>
+              <View style={styles.flexOne}>
+                <Button
+                  title="100%"
+                  size="sm"
+                  variant="outline"
+                  fullWidth
+                  onPress={() => setDemoProgress(1)}
+                />
+              </View>
+            </View>
+
+            <Divider spacing={Spacing.md} />
+
+            <View style={styles.v3ProgressHeader}>
+              <Text style={styles.cardSampleTitle}>StaggerReveal + ScalePressable</Text>
+              <Button
+                title="Replay"
+                size="sm"
+                variant="ghost"
+                onPress={() => setStaggerKey((k) => k + 1)}
+              />
+            </View>
+            <View key={staggerKey} style={styles.v3BentoRow}>
+              {[
+                { label: 'Plumbing', bg: Colors.categoryPlumbingBg, border: Colors.categoryPlumbingBorder, color: Colors.categoryPlumbingText, icon: 'water-outline' as const },
+                { label: 'Electrical', bg: Colors.categoryElectricalBg, border: Colors.categoryElectricalBorder, color: Colors.categoryElectricalText, icon: 'flash-outline' as const },
+              ].map((tile, idx) => (
+                <StaggerReveal key={tile.label} index={idx} style={styles.flexOne}>
+                  <ScalePressable
+                    haptic="selection"
+                    onPress={() => setToastMsg(`${tile.label} bento tapped`)}
+                    contentStyle={[
+                      styles.v3BentoTile,
+                      { backgroundColor: tile.bg, borderColor: tile.border },
+                    ]}
+                  >
+                    <Ionicons name={tile.icon} size={20} color={tile.color} />
+                    <Text style={[styles.v3BentoTileTitle, { color: tile.color }]}>
+                      {tile.label}
+                    </Text>
+                  </ScalePressable>
+                </StaggerReveal>
+              ))}
+            </View>
+          </Card>
+        </View>
+
         {/* 1. Design Tokens & Color Palettes */}
         <View style={styles.section}>
           <SectionHeader
@@ -769,5 +908,88 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
+  },
+  v3HeaderPreviewWrap: {
+    borderRadius: BorderRadius.hero,
+    overflow: 'hidden',
+    paddingBottom: Spacing.sm,
+  },
+  v3EyebrowPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  v3EyebrowText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.heroTextSubtle,
+  },
+  v3SearchBridge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    height: 48,
+    ...Shadows.elevated,
+  },
+  v3SearchBridgeText: {
+    flex: 1,
+    fontSize: Typography.sizes.sm,
+    color: Colors.textSecondary,
+  },
+  v3DemoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+  },
+  v3BeaconItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  v3BeaconLabel: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.medium,
+    color: Colors.textSecondary,
+  },
+  v3ProgressHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  v3ProgressPct: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.accent,
+    fontVariant: ['tabular-nums'],
+  },
+  v3BentoRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  v3BentoTile: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    padding: Spacing.md,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+  },
+  v3BentoTileTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
   },
 });

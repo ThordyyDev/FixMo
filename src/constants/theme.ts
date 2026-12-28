@@ -1,9 +1,10 @@
 ﻿/**
- * FixMo Design System Theme Tokens (V2 — Civic Precision)
+ * FixMo Design System Theme Tokens (V3 — Expressive Atmospheric Bento Utility)
  *
  * Additive-only evolution preserving 100% backward compatibility with
- * protected Auth & Admin consumers while introducing V2 contrast,
- * surface, geometry, elevation, and floating-tab layout tokens.
+ * protected Auth & Admin consumers and V2 Civic Precision tokens while
+ * introducing V3 atmospheric header layers, soft glow orbs, bento surfaces,
+ * and trade category accent tokens.
  */
 
 export const Colors = {
@@ -57,6 +58,50 @@ export const Colors = {
   disabled: '#F2F4F7',
   disabledText: '#98A2B3',
   disabledBorder: '#EAECF0',
+
+  // V3 Atmospheric Header Layers (Navy / Indigo Depth)
+  heroNavy: '#0B1528', // Primary deep atmospheric header base
+  heroIndigo: '#132342', // Mid-layer atmospheric indigo wash
+  heroSlate: '#1B2F59', // Upper highlight / card-on-dark surface
+  heroSurface: 'rgba(255, 255, 255, 0.08)', // Translucent glass chip/stat surface on dark
+  heroSurfaceHover: 'rgba(255, 255, 255, 0.14)', // Pressed state on dark surfaces
+  heroBorder: 'rgba(255, 255, 255, 0.14)', // Crisp 1px glass edge on dark headers
+  heroTextMuted: '#94A3B8', // High-contrast secondary text on dark navy
+  heroTextSubtle: '#CBD5E1', // Readable body/meta text on dark navy
+
+  // V3 Atmospheric Soft Glow Orbs (pure RN layered views, zero native gradient deps)
+  orbCobalt: 'rgba(37, 99, 235, 0.24)', // Primary top-right cobalt radial glow
+  orbSky: 'rgba(14, 165, 233, 0.16)', // Secondary cyan/sky ambient orb
+  orbIndigo: 'rgba(99, 102, 241, 0.2)', // Deep indigo depth orb
+  orbEmerald: 'rgba(18, 183, 106, 0.18)', // Online / verified ambient orb
+
+  // V3 Bento Surface Hierarchy (Light Mode Elevation)
+  bentoBase: '#FFFFFF', // Primary bento tile surface
+  bentoSubtle: '#F8FAFC', // Secondary nested/inset bento tile
+  bentoTinted: '#F1F5FE', // Highlighted cobalt-tinted bento card
+  bentoBorder: '#E6EAF2', // Soft crisp bento hairline border
+  bentoBorderActive: '#BFDBFE', // Active/featured bento border
+
+  // V3 Trade Category Accent Tints & Borders
+  categoryPlumbingBg: '#EFF6FF',
+  categoryPlumbingBorder: '#BFDBFE',
+  categoryPlumbingText: '#1D4ED8',
+
+  categoryElectricalBg: '#FFFBEB',
+  categoryElectricalBorder: '#FDE68A',
+  categoryElectricalText: '#B45309',
+
+  categoryCarpentryBg: '#FEF3C7',
+  categoryCarpentryBorder: '#FCD34D',
+  categoryCarpentryText: '#92400E',
+
+  categoryApplianceBg: '#F0FDF4',
+  categoryApplianceBorder: '#BBF7D0',
+  categoryApplianceText: '#15803D',
+
+  categoryGeneralBg: '#F5F3FF',
+  categoryGeneralBorder: '#DDD6FE',
+  categoryGeneralText: '#6D28D9',
 };
 
 export const Spacing = {
@@ -79,8 +124,10 @@ export const BorderRadius = {
   md: 10,
   lg: 14,
   xl: 18,
+  bento: 20, // Standard V3 bento tile corner radius
   xxl: 24,
   sheet: 24, // Standard bottom sheet top corner radius (V2)
+  hero: 28, // Atmospheric header bottom curve radius (V3)
   tabPill: 28, // Floating tab bar pill radius (V2)
   full: 9999,
 };
@@ -156,6 +203,13 @@ export const Shadows = {
     shadowOpacity: 0.1,
     shadowRadius: 16,
     elevation: 8,
+  },
+  glowAccent: {
+    shadowColor: '#2563EB',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    elevation: 6,
   },
 };
 

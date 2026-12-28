@@ -1,5 +1,9 @@
-﻿import { supabase } from './supabase';
+﻿import { Platform } from 'react-native';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { supabase } from './supabase';
 import { Profile, CreateProfileInput, UpdateProfileInput } from '@/types';
+
+const AVATAR_STORAGE_BUCKET = 'diagnostic-photos';
 
 /**
  * Validates a proposed FixMo username.
@@ -244,6 +248,114 @@ export const updateProfile = async (
     return {
       data: null,
       error: new Error(sanitizeProfileError(err)),
+    };
+  }
+};
+
+/**
+ * Compresses & resizes a user-selected avatar to a 400px JPEG, uploads it to
+ * Supabase Storage ('diagnostic-photos' at `${userId}/avatar_${Date.now()}.jpg`),
+ * and persists the resulting public URL onto public.profiles.avatar_url.
+ */
+export const uploadProfileAvatar = async (
+  userId: string,
+  localUri: string
+): Promise<{ data: Profile | null; publicUrl: string | null; error: Error | null }> => {
+  if (!userId || !localUri) {
+    return {
+      data: null,
+      publicUrl: null,
+      error: new Error('Missing user ID or photo URI.'),
+    };
+  }
+
+  try {
+    let processedUri = localUri;
+    try {
+      const manipulated = await ImageManipulator.manipulateAsync(
+        localUri,
+        [{ resize: { width: 400 } }],
+        {
+          compress: 0.72,
+          format: ImageManipulator.SaveFormat.JPEG,
+        }
+      );
+      if (manipulated.uri) {
+        processedUri = manipulated.uri;
+      }
+    } catch {
+      // Fall back to original URI if manipulation fails on an unsupported source
+    }
+
+    const fileName = `avatar_${Date.now()}.jpg`;
+    const filePath = `${userId}/${fileName}`;
+
+    let uploadBody: Blob | FormData;
+    if (Platform.OS === 'web') {
+      const response = await fetch(processedUri);
+      uploadBody = await response.blob();
+    } else {
+      const formData = new FormData();
+      formData.append('file', {
+        uri: processedUri,
+        name: fileName,
+        type: 'image/jpeg',
+      } as unknown as Blob);
+      uploadBody = formData;
+    }
+
+    const { error: uploadError } = await supabase.storage
+      .from(AVATAR_STORAGE_BUCKET)
+      .upload(filePath, uploadBody, {
+        contentType: 'image/jpeg',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      return {
+        data: null,
+        publicUrl: null,
+        error: new Error(uploadError.message || 'Unable to upload profile photo.'),
+      };
+    }
+
+    const { data: urlData } = supabase.storage
+      .from(AVATAR_STORAGE_BUCKET)
+      .getPublicUrl(filePath);
+
+    const publicUrl = urlData?.publicUrl || null;
+    if (!publicUrl) {
+      return {
+        data: null,
+        publicUrl: null,
+        error: new Error('Unable to generate profile photo URL.'),
+      };
+    }
+
+    const { data: updatedProfile, error: updateError } = await updateProfile(userId, {
+      avatar_url: publicUrl,
+    });
+
+    if (updateError) {
+      return {
+        data: null,
+        publicUrl,
+        error: updateError,
+      };
+    }
+
+    return {
+      data: updatedProfile,
+      publicUrl,
+      error: null,
+    };
+  } catch (err: unknown) {
+    return {
+      data: null,
+      publicUrl: null,
+      error: new Error(
+        err instanceof Error ? err.message : 'Unable to upload profile photo.'
+      ),
     };
   }
 };

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BorderRadius, Colors, Layout, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ChatNotificationBanner } from '@/components';
-import { useChatNotifications } from '@/hooks/useChatNotifications';
+import { useChatNotifications, useReducedMotion } from '@/hooks';
 import { hapticSelection } from '@/utils/haptics';
 
 const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details', 'documents', 'chat']);
@@ -30,6 +31,120 @@ const TAB_META: Record<
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
+interface AnimatedWorkerTabItemProps {
+  label: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  iconFocused: keyof typeof Ionicons.glyphMap;
+  isFocused: boolean;
+  badgeCount?: number;
+  reducedMotion: boolean;
+  onPress: () => void;
+}
+
+function AnimatedWorkerTabItem({
+  label,
+  icon,
+  iconFocused,
+  isFocused,
+  badgeCount = 0,
+  reducedMotion,
+  onPress,
+}: AnimatedWorkerTabItemProps) {
+  const [pressScale] = useState(() => new Animated.Value(1));
+  const [activeAnim] = useState(() => new Animated.Value(isFocused ? 1 : 0));
+
+  useEffect(() => {
+    if (reducedMotion) {
+      activeAnim.setValue(isFocused ? 1 : 0);
+      return;
+    }
+    const anim = Animated.spring(activeAnim, {
+      toValue: isFocused ? 1 : 0,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.tabIndicator,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [activeAnim, isFocused, reducedMotion]);
+
+  const handlePressIn = () => {
+    if (reducedMotion) return;
+    Animated.spring(pressScale, {
+      toValue: 0.94,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    if (reducedMotion) return;
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: USE_NATIVE_DRIVER,
+      ...MotionSpring.press,
+    }).start();
+  };
+
+  const pillScale = activeAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.84, 1],
+  });
+
+  return (
+    <Animated.View
+      style={[
+        styles.tabItemWrap,
+        !reducedMotion && { transform: [{ scale: pressScale }] },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityState={{ selected: isFocused }}
+        onPress={onPress}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        style={styles.tabItem}
+      >
+        <View style={styles.iconPill}>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.iconPillActiveBg,
+              {
+                opacity: activeAnim,
+                transform: [{ scale: pillScale }],
+              },
+            ]}
+          />
+          <Ionicons
+            name={isFocused ? iconFocused : icon}
+            size={20}
+            color={isFocused ? Colors.accent : Colors.textSecondary}
+          />
+          {badgeCount > 0 ? (
+            <View style={styles.tabBadge}>
+              <Text style={styles.tabBadgeText}>
+                {badgeCount > 99 ? '99+' : badgeCount}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <Text
+          style={[
+            styles.tabLabel,
+            isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
+      </Pressable>
+    </Animated.View>
+  );
+}
+
 function FloatingWorkerTabBar({
   state,
   emitter,
@@ -37,6 +152,7 @@ function FloatingWorkerTabBar({
   insets,
   unreadMessagesCount,
 }: TabBarProps & { unreadMessagesCount: number }) {
+  const reducedMotion = useReducedMotion();
   const activeRoute = state.routes[state.index];
 
   if (activeRoute && HIDDEN_TAB_BAR_ROUTES.has(activeRoute.name)) {
@@ -67,37 +183,16 @@ function FloatingWorkerTabBar({
           };
 
           return (
-            <Pressable
+            <AnimatedWorkerTabItem
               key={route.key}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isFocused }}
+              label={meta.label}
+              icon={meta.icon}
+              iconFocused={meta.iconFocused}
+              isFocused={isFocused}
+              badgeCount={route.name === 'messages' ? unreadMessagesCount : 0}
+              reducedMotion={reducedMotion}
               onPress={onPress}
-              style={({ pressed }) => [styles.tabItem, pressed && styles.tabItemPressed]}
-            >
-              <View style={[styles.iconPill, isFocused && styles.iconPillActive]}>
-                <Ionicons
-                  name={isFocused ? meta.iconFocused : meta.icon}
-                  size={20}
-                  color={isFocused ? Colors.accent : Colors.textSecondary}
-                />
-                {route.name === 'messages' && unreadMessagesCount > 0 ? (
-                  <View style={styles.tabBadge}>
-                    <Text style={styles.tabBadgeText}>
-                      {unreadMessagesCount > 99 ? '99+' : unreadMessagesCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text
-                style={[
-                  styles.tabLabel,
-                  isFocused ? styles.tabLabelActive : styles.tabLabelInactive,
-                ]}
-                numberOfLines={1}
-              >
-                {meta.label}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>
@@ -155,21 +250,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.bentoBorder,
     borderRadius: BorderRadius.tabPill,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     ...Shadows.floating,
   },
-  tabItem: {
+  tabItemWrap: {
     flex: 1,
+  },
+  tabItem: {
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     paddingVertical: 4,
-  },
-  tabItemPressed: {
-    opacity: 0.78,
   },
   iconPill: {
     position: 'relative',
@@ -179,8 +273,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconPillActive: {
+  iconPillActiveBg: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    borderRadius: BorderRadius.full,
     backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
   },
   tabBadge: {
     position: 'absolute',
