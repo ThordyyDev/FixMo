@@ -698,7 +698,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         const uniqueCategories = Array.from(new Set(input.categoryIds || []));
         for (const catId of uniqueCategories) {
-          await addWorkerService(user.id, catId);
+          const { error: serviceError } = await addWorkerService(user.id, catId);
+          if (serviceError) {
+            setProfile(activeProfile);
+            return {
+              profile: activeProfile,
+              error: serviceError,
+            };
+          }
         }
       }
 

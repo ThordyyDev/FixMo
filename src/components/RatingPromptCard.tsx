@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput as RNTextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
 import { hapticSelection } from '@/utils/haptics';
 import { Button } from './Button';
+import { TextInput } from './TextInput';
 import {
   IMPROVEMENT_REVIEW_TAGS,
   POSITIVE_REVIEW_TAGS,
@@ -34,10 +35,11 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
   existingReview,
   onSubmitted,
 }) => {
-  const [stars, setStars] = useState<number>(5);
-  const [selectedTags, setSelectedTags] = useState<string[]>(['Punctual']);
+  const [stars, setStars] = useState<number>(0);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   if (existingReview) {
@@ -76,8 +78,12 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
 
   const handleSelectStar = (n: number) => {
     hapticSelection();
+    const prevWasPositive = stars >= 4;
+    const nextIsPositive = n >= 4;
     setStars(n);
-    setSelectedTags(n >= 4 ? ['Punctual'] : ['Late Arrival']);
+    if (stars === 0 || prevWasPositive !== nextIsPositive) {
+      setSelectedTags([]);
+    }
     setError(null);
   };
 
@@ -89,7 +95,8 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submittingRef.current || submitting || stars === 0) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
     try {
@@ -106,6 +113,7 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
       }
       onSubmitted(data);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -137,54 +145,69 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
       <Text
         style={[
           styles.ratingLabel,
-          stars >= 4 ? styles.ratingLabelGood : styles.ratingLabelWarn,
+          stars === 0
+            ? styles.ratingLabelHint
+            : stars >= 4
+            ? styles.ratingLabelGood
+            : styles.ratingLabelWarn,
         ]}
       >
-        {RATING_LABELS[stars]}
+        {stars === 0 ? 'Tap a star to rate' : RATING_LABELS[stars]}
       </Text>
 
-      <Text style={styles.tagsPrompt}>
-        {stars >= 4 ? 'What did you like?' : 'What could be improved?'}
-      </Text>
-      <View style={styles.tagsWrap}>
-        {availableTags.map((tag) => {
-          const active = selectedTags.includes(tag);
-          return (
-            <Pressable
-              key={tag}
-              onPress={() => handleToggleTag(tag)}
-              style={[styles.tagChip, active && styles.tagChipActive]}
-            >
-              <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
-                {tag}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      {stars > 0 ? (
+        <>
+          <Text style={styles.tagsPrompt}>
+            {stars >= 4 ? 'What did you like?' : 'What could be improved?'}
+          </Text>
+          <View style={styles.tagsWrap}>
+            {availableTags.map((tag) => {
+              const active = selectedTags.includes(tag);
+              return (
+                <Pressable
+                  key={tag}
+                  onPress={() => handleToggleTag(tag)}
+                  style={[styles.tagChip, active && styles.tagChipActive]}
+                >
+                  <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
+                    {tag}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      ) : null}
 
-      <RNTextInput
-        style={styles.commentInput}
+      <TextInput
+        surface="subtle"
         placeholder="Write a short review for Barangay Tinago neighbors (optional)..."
-        placeholderTextColor={Colors.textTertiary}
         value={comment}
         onChangeText={setComment}
         multiline
         maxLength={1000}
         editable={!submitting}
+        containerStyle={styles.commentContainer}
+        inputStyle={styles.commentInputText}
       />
 
       {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       <Button
-        title={`Submit ${stars}-Star Review`}
+        title={stars > 0 ? `Submit ${stars}-Star Review` : 'Submit Review'}
         variant="primary"
         size="md"
         shape="pill"
         fullWidth
         loading={submitting}
-        disabled={submitting}
-        leftIcon={<Ionicons name="star" size={16} color={Colors.textInverse} />}
+        disabled={submitting || stars === 0}
+        leftIcon={
+          <Ionicons
+            name="star"
+            size={16}
+            color={stars === 0 ? Colors.disabledText : Colors.textInverse}
+          />
+        }
         onPress={() => void handleSubmit()}
         style={styles.submitBtn}
       />
@@ -233,6 +256,9 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
   },
+  ratingLabelHint: {
+    color: Colors.textTertiary,
+  },
   ratingLabelGood: {
     color: Colors.successDark,
   },
@@ -270,19 +296,14 @@ const styles = StyleSheet.create({
   tagChipTextActive: {
     color: Colors.textInverse,
   },
-  commentInput: {
+  commentContainer: {
     width: '100%',
-    minHeight: 72,
-    backgroundColor: Colors.background,
-    borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    padding: Spacing.md,
-    fontSize: Typography.sizes.sm,
-    color: Colors.textPrimary,
-    textAlignVertical: 'top',
     marginTop: Spacing.xs,
+    marginBottom: 0,
+  },
+  commentInputText: {
+    fontSize: Typography.sizes.sm,
+    minHeight: 72,
   },
   errorText: {
     fontSize: Typography.sizes.xs,

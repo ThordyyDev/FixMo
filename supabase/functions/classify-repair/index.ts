@@ -77,14 +77,29 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    const body = (await req.json()) as ClassifyRequestBody;
+    let body: ClassifyRequestBody;
+    try {
+      body = (await req.json()) as ClassifyRequestBody;
+    } catch {
+      return new Response(
+        JSON.stringify({ error: 'Malformed JSON request body.' }),
+        {
+          status: 400,
+          headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+        }
+      );
+    }
+
     const imageUrl = body?.imageUrl?.trim();
     const rawBase64 = body?.imageBase64?.trim();
     let mimeType = body?.mimeType || 'image/jpeg';
     let cleanBase64 = '';
 
     if (imageUrl) {
-      if (!imageUrl.startsWith('https://') && !imageUrl.startsWith('http://')) {
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(imageUrl);
+      } catch {
         return new Response(
           JSON.stringify({ error: 'imageUrl must be a valid HTTP/HTTPS URL.' }),
           {
@@ -94,9 +109,67 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const imgRes = await fetch(imageUrl, {
-        signal: AbortSignal.timeout(10_000),
-      });
+      if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
+        return new Response(
+          JSON.stringify({ error: 'imageUrl must be a valid HTTP/HTTPS URL.' }),
+          {
+            status: 400,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      const supabaseUrl = Deno.env.get('SUPABASE_URL');
+      if (supabaseUrl) {
+        let expectedOrigin: string;
+        try {
+          expectedOrigin = new URL(supabaseUrl).origin;
+        } catch {
+          expectedOrigin = '';
+        }
+        if (
+          !expectedOrigin ||
+          parsedUrl.origin !== expectedOrigin ||
+          !parsedUrl.pathname.startsWith('/storage/v1/object/public/diagnostic-photos/')
+        ) {
+          return new Response(
+            JSON.stringify({
+              error: 'imageUrl must point to an authorized diagnostic-photos storage URL.',
+            }),
+            {
+              status: 400,
+              headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+            }
+          );
+        }
+      }
+
+      const imgController = new AbortController();
+      const imgTimeoutId = setTimeout(() => imgController.abort(), 6_000);
+      let imgRes: Response;
+      try {
+        imgRes = await fetch(parsedUrl.toString(), {
+          redirect: 'error',
+          signal: imgController.signal,
+        });
+      } catch (fetchErr: unknown) {
+        const isAbort =
+          fetchErr instanceof Error &&
+          (fetchErr.name === 'AbortError' || fetchErr.message.toLowerCase().includes('abort'));
+        return new Response(
+          JSON.stringify({
+            error: isAbort
+              ? 'Timed out fetching uploaded photo from storage.'
+              : 'Unable to fetch uploaded photo from storage.',
+          }),
+          {
+            status: 400,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          }
+        );
+      } finally {
+        clearTimeout(imgTimeoutId);
+      }
 
       if (!imgRes.ok) {
         return new Response(
@@ -141,8 +214,30 @@ Deno.serve(async (req: Request) => {
       cleanBase64 = bytesToBase64(new Uint8Array(arrayBuffer));
     } else if (rawBase64) {
       cleanBase64 = rawBase64.includes(',')
-        ? rawBase64.split(',').pop() || ''
+        ? rawBase64.split(',').pop()?.trim() || ''
         : rawBase64;
+
+      if (!cleanBase64) {
+        return new Response(
+          JSON.stringify({ error: 'Uploaded photo is empty.' }),
+          {
+            status: 400,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          }
+        );
+      }
+
+      if (Math.floor(cleanBase64.length * 0.75) > MAX_IMAGE_BYTES) {
+        return new Response(
+          JSON.stringify({
+            error: 'Photo is too large (>4 MB). Please retake closer or allow photo optimization.',
+          }),
+          {
+            status: 413,
+            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
+          }
+        );
+      }
     } else {
       return new Response(
         JSON.stringify({ error: 'Missing imageUrl or imageBase64 in request body.' }),
@@ -177,15 +272,17 @@ Important:
     let lastStatus = 502;
     const modelErrors: string[] = [];
     // deno-lint-ignore no-explicit-any
-    let geminiJson: any = null;
+    let parsed: Record<string, any> | null = null;
 
     for (const model of GEMINI_MODELS) {
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const modelController = new AbortController();
+      const modelTimeoutId = setTimeout(() => modelController.abort(), 8_000);
       try {
         const geminiRes = await fetch(geminiUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(15_000),
+          signal: modelController.signal,
           body: JSON.stringify({
             contents: [
               {
@@ -208,27 +305,64 @@ Important:
           }),
         });
 
-        if (geminiRes.ok) {
-          geminiJson = await geminiRes.json();
-          break;
+        if (!geminiRes.ok) {
+          lastStatus = geminiRes.status;
+          const errSnippet = (await geminiRes.text()).slice(0, 180);
+          modelErrors.push(`${model}(${lastStatus}): ${errSnippet}`);
+          console.error(`[classify-repair] Model ${model} failed (${lastStatus}): ${errSnippet}`);
+
+          if (lastStatus === 401 || lastStatus === 403) {
+            break;
+          }
+          continue;
         }
 
-        lastStatus = geminiRes.status;
-        const errSnippet = (await geminiRes.text()).slice(0, 180);
-        modelErrors.push(`${model}(${lastStatus}): ${errSnippet}`);
-        console.error(`[classify-repair] Model ${model} failed (${lastStatus}): ${errSnippet}`);
+        // deno-lint-ignore no-explicit-any
+        const geminiJson: any = await geminiRes.json();
+        // deno-lint-ignore no-explicit-any
+        const parts: any[] = Array.isArray(geminiJson?.candidates?.[0]?.content?.parts)
+          ? geminiJson.candidates[0].content.parts
+          : [];
+        // deno-lint-ignore no-explicit-any
+        const rawText: string = parts
+          .filter((p: any) => !p.thought && typeof p.text === 'string')
+          .map((p: any) => p.text)
+          .join('');
+        const cleanedJson = rawText
+          .replace(/^```json\s*/i, '')
+          .replace(/^```\s*/i, '')
+          .replace(/\s*```$/i, '')
+          .trim();
 
-        if (lastStatus === 401 || lastStatus === 403) {
-          break;
+        if (!cleanedJson) {
+          modelErrors.push(`${model}(empty): No text returned`);
+          console.error(`[classify-repair] Model ${model} returned empty text.`);
+          continue;
+        }
+
+        try {
+          const candidateParsed = JSON.parse(cleanedJson);
+          if (candidateParsed && typeof candidateParsed === 'object') {
+            parsed = candidateParsed;
+            break;
+          }
+          modelErrors.push(`${model}(invalid_json): Non-object response`);
+          console.error(`[classify-repair] Model ${model} returned non-object JSON.`);
+        } catch (parseErr: unknown) {
+          const parseMsg = parseErr instanceof Error ? parseErr.message : 'invalid JSON';
+          modelErrors.push(`${model}(parse): ${parseMsg}`);
+          console.error(`[classify-repair] Model ${model} JSON parse failed: ${parseMsg}`);
         }
       } catch (fetchErr: unknown) {
         const errMsg = fetchErr instanceof Error ? fetchErr.message : 'timeout';
         modelErrors.push(`${model}(network): ${errMsg}`);
         console.error(`[classify-repair] Model ${model} fetch error: ${errMsg}`);
+      } finally {
+        clearTimeout(modelTimeoutId);
       }
     }
 
-    if (!geminiJson) {
+    if (!parsed) {
       return new Response(
         JSON.stringify({
           error: `Gemini API failed: ${modelErrors.join(' | ')}`,
@@ -240,28 +374,21 @@ Important:
       );
     }
 
-    const rawText: string =
-      geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-    const cleanedJson = rawText
-      .replace(/^```json\s*/i, '')
-      .replace(/^```\s*/i, '')
-      .replace(/\s*```$/i, '')
-      .trim();
-
-    const parsed = JSON.parse(cleanedJson);
     const category = VALID_CATEGORIES.includes(parsed.category)
       ? parsed.category
       : 'Appliance Repair';
-    const confidence = Math.max(
-      0,
-      Math.min(100, Math.round(Number(parsed.confidence) || 82))
-    );
+    const rawConf = Number(parsed.confidence);
+    const confidence = Number.isFinite(rawConf)
+      ? Math.max(0, Math.min(100, Math.round(rawConf)))
+      : 0;
+    const isRepairIssue =
+      parsed.isRepairIssue === true || parsed.isRepairIssue === 'true';
 
     return new Response(
       JSON.stringify({
         category,
         confidence,
-        isRepairIssue: Boolean(parsed.isRepairIssue ?? true),
+        isRepairIssue,
         issueTitle: String(parsed.issueTitle || 'Household Repair Issue'),
         summary: String(
           parsed.summary ||

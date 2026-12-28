@@ -23,6 +23,7 @@ export interface ClassifyRepairInput {
   imageUrl?: string | null;
   imageBase64?: string | null;
   mimeType?: string;
+  signal?: AbortSignal;
 }
 
 const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
@@ -53,6 +54,12 @@ export const uploadDiagnosticPhoto = async (
     let uploadBody: Blob | FormData;
     if (Platform.OS === 'web') {
       const response = await fetch(localUri);
+      if (!response.ok) {
+        return {
+          publicUrl: null,
+          error: new Error(`Unable to read selected photo (HTTP ${response.status}).`),
+        };
+      }
       uploadBody = await response.blob();
     } else {
       // React Native native upload: FormData streams real binary JPEG bytes via OkHttp/NSURLSession
@@ -98,16 +105,24 @@ export const uploadDiagnosticPhoto = async (
  */
 export const classifyRepairPhoto = async (
   input: ClassifyRepairInput | string,
-  legacyMimeType: string = 'image/jpeg'
+  legacyMimeType: string = 'image/jpeg',
+  externalSignal?: AbortSignal
 ): Promise<{ data: AiDiagnosticResult | null; error: Error | null }> => {
   const normalized: ClassifyRepairInput =
     typeof input === 'string'
-      ? { imageBase64: input, mimeType: legacyMimeType }
-      : input;
+      ? { imageBase64: input, mimeType: legacyMimeType, signal: externalSignal }
+      : { ...input, signal: input.signal ?? externalSignal };
 
   const imageUrl = normalized.imageUrl?.trim() || undefined;
   const imageBase64 = normalized.imageBase64?.trim() || undefined;
   const mimeType = normalized.mimeType || 'image/jpeg';
+  const callerSignal = normalized.signal;
+
+  if (callerSignal?.aborted) {
+    const abortErr = new Error('AI analysis was cancelled.');
+    abortErr.name = 'AbortError';
+    return { data: null, error: abortErr };
+  }
 
   if (!imageUrl && !imageBase64) {
     return { data: null, error: new Error('No image data available to analyze.') };
@@ -127,10 +142,21 @@ export const classifyRepairPhoto = async (
 
   const endpoint = `${supabaseUrl.replace(/\/$/, '')}/functions/v1/classify-repair`;
 
-  // Retrieve active user JWT if signed in
-  const {
+  // Retrieve active user JWT if signed in, refreshing proactively if within 60s of expiry
+  let {
     data: { session },
   } = await supabase.auth.getSession();
+
+  if (session?.expires_at && session.expires_at * 1000 - Date.now() < 60_000) {
+    try {
+      const { data: refreshed } = await supabase.auth.refreshSession();
+      if (refreshed?.session) {
+        session = refreshed.session;
+      }
+    } catch {
+      // Gracefully continue with existing session if refresh fails
+    }
+  }
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -143,8 +169,20 @@ export const classifyRepairPhoto = async (
   }
 
   for (let attempt = 1; attempt <= 2; attempt++) {
+    if (callerSignal?.aborted) {
+      const abortErr = new Error('AI analysis was cancelled.');
+      abortErr.name = 'AbortError';
+      return { data: null, error: abortErr };
+    }
+
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 25_000);
+    let timedOut = false;
+    const onCallerAbort = () => controller.abort();
+    callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 25_000);
 
     try {
       const res = await fetch(endpoint, {
@@ -197,9 +235,16 @@ export const classifyRepairPhoto = async (
         error: null,
       };
     } catch (err: unknown) {
+      if (callerSignal?.aborted) {
+        const abortErr = new Error('AI analysis was cancelled.');
+        abortErr.name = 'AbortError';
+        return { data: null, error: abortErr };
+      }
+
       const isAbort =
-        err instanceof Error &&
-        (err.name === 'AbortError' || err.message.toLowerCase().includes('abort'));
+        timedOut ||
+        (err instanceof Error &&
+          (err.name === 'AbortError' || err.message.toLowerCase().includes('abort')));
 
       if (isAbort) {
         return {
@@ -226,6 +271,7 @@ export const classifyRepairPhoto = async (
       };
     } finally {
       clearTimeout(timeoutId);
+      callerSignal?.removeEventListener('abort', onCallerAbort);
     }
   }
 

@@ -8,7 +8,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { hapticSelection } from '@/utils/haptics';
 
 export interface SegmentedOption<T extends string = string> {
@@ -21,6 +21,7 @@ export interface SegmentedControlProps<T extends string = string> {
   options: SegmentedOption<T>[];
   value: T;
   onChange: (nextValue: T) => void;
+  accentScheme?: 'seeker' | 'worker';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -31,8 +32,10 @@ export function SegmentedControl<T extends string = string>({
   options,
   value,
   onChange,
+  accentScheme = 'seeker',
   style,
 }: SegmentedControlProps<T>) {
+  const isWorker = accentScheme === 'worker';
   return (
     <View style={[styles.track, style]} accessibilityRole="tablist">
       {options.map((opt) => {
@@ -63,8 +66,18 @@ export function SegmentedControl<T extends string = string>({
               {opt.label}
             </Text>
             {typeof opt.count === 'number' && opt.count > 0 ? (
-              <View style={[styles.countPill, isActive && styles.countPillActive]}>
-                <Text style={[styles.countText, isActive && styles.countTextActive]}>
+              <View
+                style={[
+                  styles.countPill,
+                  isActive && (isWorker ? styles.countPillActiveWorker : styles.countPillActive),
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.countText,
+                    isActive && (isWorker ? styles.countTextActiveWorker : styles.countTextActive),
+                  ]}
+                >
                   {opt.count > 99 ? '99+' : opt.count}
                 </Text>
               </View>
@@ -125,6 +138,9 @@ const styles = StyleSheet.create({
   countPillActive: {
     backgroundColor: Colors.accentLight,
   },
+  countPillActiveWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+  },
   countText: {
     fontSize: 10,
     fontWeight: Typography.weights.bold,
@@ -134,5 +150,8 @@ const styles = StyleSheet.create({
   },
   countTextActive: {
     color: Colors.accent,
+  },
+  countTextActiveWorker: {
+    color: WorkerTheme.accent,
   },
 });

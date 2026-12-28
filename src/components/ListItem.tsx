@@ -8,7 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { Divider } from './Divider';
 
 export type ListItemTone = 'default' | 'accent' | 'success' | 'warning' | 'danger';
@@ -21,6 +21,7 @@ export interface ListItemProps {
   leftElement?: React.ReactNode;
   rightElement?: React.ReactNode;
   tone?: ListItemTone;
+  accentScheme?: 'seeker' | 'worker';
   destructive?: boolean;
   showChevron?: boolean;
   isLast?: boolean;
@@ -48,6 +49,7 @@ export const ListItem: React.FC<ListItemProps> = ({
   leftElement,
   rightElement,
   tone = 'default',
+  accentScheme = 'seeker',
   destructive = false,
   showChevron = false,
   isLast = false,
@@ -56,7 +58,10 @@ export const ListItem: React.FC<ListItemProps> = ({
   style,
 }) => {
   const effectiveTone: ListItemTone = destructive ? 'danger' : tone;
-  const palette = TONE_MAP[effectiveTone];
+  const palette =
+    accentScheme === 'worker' && (effectiveTone === 'default' || effectiveTone === 'accent')
+      ? { bg: WorkerTheme.accentLight, fg: WorkerTheme.accent }
+      : TONE_MAP[effectiveTone];
   const hasLeading = Boolean(leftElement || leftIcon);
 
   const rowContent = (

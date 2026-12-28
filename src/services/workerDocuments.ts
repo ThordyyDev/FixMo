@@ -1,3 +1,5 @@
+import { Platform } from 'react-native';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { supabase } from './supabase';
 import { WorkerDocumentKey, WorkerProfile } from '@/types';
 
@@ -92,31 +94,76 @@ export const uploadWorkerVerificationDocument = async (
   }
 
   try {
-    const { ext, contentType } = inferExtensionAndMime(assetUri, mimeType);
-    const storagePath = `${workerId}/${docKey}_${Date.now()}.${ext}`;
-
-    const response = await fetch(assetUri);
-    const arrayBuffer = await response.arrayBuffer();
-
-    if (!arrayBuffer || arrayBuffer.byteLength === 0) {
-      return {
-        data: null,
-        storagePath: null,
-        error: new Error('Selected image appears empty. Please choose another photo.'),
-      };
+    let processedUri = assetUri;
+    let didManipulate = false;
+    try {
+      const manipulated = await ImageManipulator.manipulateAsync(
+        assetUri,
+        [{ resize: { width: 1400 } }],
+        {
+          compress: 0.78,
+          format: ImageManipulator.SaveFormat.JPEG,
+        }
+      );
+      if (manipulated.uri) {
+        processedUri = manipulated.uri;
+        didManipulate = true;
+      }
+    } catch {
+      // Fall back to original URI if manipulation fails on an unsupported source
     }
 
-    if (arrayBuffer.byteLength > 5 * 1024 * 1024) {
-      return {
-        data: null,
-        storagePath: null,
-        error: new Error('Image is larger than 5 MB. Please upload a smaller photo.'),
-      };
+    const inferred = didManipulate
+      ? { ext: 'jpg', contentType: 'image/jpeg' }
+      : inferExtensionAndMime(processedUri, mimeType);
+    const ext = inferred.ext;
+    let contentType = inferred.contentType;
+    const fileName = `${docKey}_${Date.now()}.${ext}`;
+    const storagePath = `${workerId}/${fileName}`;
+
+    let uploadBody: Blob | FormData;
+    if (Platform.OS === 'web') {
+      const response = await fetch(processedUri);
+      if (!response.ok) {
+        return {
+          data: null,
+          storagePath: null,
+          error: new Error(`Unable to read selected image (HTTP ${response.status}).`),
+        };
+      }
+      const blob = await response.blob();
+      if (!blob || blob.size === 0) {
+        return {
+          data: null,
+          storagePath: null,
+          error: new Error('Selected image appears empty. Please choose another photo.'),
+        };
+      }
+      if (blob.size > 5 * 1024 * 1024) {
+        return {
+          data: null,
+          storagePath: null,
+          error: new Error('Image is larger than 5 MB. Please upload a smaller photo.'),
+        };
+      }
+      if (blob.type) {
+        contentType = blob.type;
+      }
+      uploadBody = blob;
+    } else {
+      // React Native native upload: FormData streams real binary bytes via OkHttp/NSURLSession
+      const formData = new FormData();
+      formData.append('file', {
+        uri: processedUri,
+        name: fileName,
+        type: contentType,
+      } as unknown as Blob);
+      uploadBody = formData;
     }
 
     const { error: uploadError } = await supabase.storage
       .from(WORKER_DOCS_BUCKET)
-      .upload(storagePath, arrayBuffer, {
+      .upload(storagePath, uploadBody, {
         contentType,
         upsert: true,
       });

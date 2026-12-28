@@ -143,7 +143,7 @@ export const getUserConversations = async (
         counterpartName: wInfo?.full_name || wInfo?.username || 'Verified Worker',
         counterpartUsername: wInfo?.username || 'worker',
         counterpartAvatarUrl: wInfo?.avatar_url ?? null,
-        counterpartVerified: wInfo?.verified ?? true,
+        counterpartVerified: wInfo?.verified ?? false,
         lastMessage,
         unreadCount,
         updatedAt: lastMessage?.created_at || req.updated_at || req.created_at,

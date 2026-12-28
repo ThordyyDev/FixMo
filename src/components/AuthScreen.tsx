@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -31,6 +32,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
   const [step, setStep] = useState<AuthStep>(
     initialMode === 'register' ? 'email-signup' : 'welcome'
   );
+  const [signupOrigin, setSignupOrigin] = useState<'welcome' | 'options'>('welcome');
 
   // Form states
   const [email, setEmail] = useState('');
@@ -41,6 +43,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
 
   const [submitting, setSubmitting] = useState(false);
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const googleSubmittingRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -49,8 +53,35 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
     setSuccessMessage(null);
   };
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (step === 'email-signup') {
+        setErrorMessage(null);
+        setSuccessMessage(null);
+        setStep(signupOrigin);
+        return true;
+      }
+      if (step === 'email-login') {
+        setErrorMessage(null);
+        setSuccessMessage(null);
+        setStep('options');
+        return true;
+      }
+      if (step === 'options') {
+        setErrorMessage(null);
+        setSuccessMessage(null);
+        setStep('welcome');
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [step, signupOrigin]);
+
   const handleGoogleSignIn = async () => {
-    if (googleSubmitting) return;
+    if (googleSubmittingRef.current || googleSubmitting) return;
+    googleSubmittingRef.current = true;
     clearFeedback();
     setGoogleSubmitting(true);
     try {
@@ -59,11 +90,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
         setErrorMessage(error.message || 'Unable to sign in with Google. Please try again.');
       }
     } finally {
+      googleSubmittingRef.current = false;
       setGoogleSubmitting(false);
     }
   };
 
   const handleSignIn = async () => {
+    if (submittingRef.current || submitting) return;
     clearFeedback();
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
@@ -71,6 +104,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const { error } = await signIn(cleanEmail, password);
@@ -78,11 +112,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
         setErrorMessage(error.message || 'Unable to sign in. Please check your credentials.');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleSignUp = async () => {
+    if (submittingRef.current || submitting) return;
     clearFeedback();
     const cleanEmail = email.trim();
     const cleanUsername = username.trim();
@@ -108,6 +144,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const { error, requiresEmailConfirmation } = await signUp(
@@ -126,6 +163,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
         );
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -183,6 +221,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
             pressedScale={MotionScalePress.cardPressedScale}
             onPress={() => {
               clearFeedback();
+              setSignupOrigin('welcome');
               setStep('email-signup');
             }}
             contentStyle={styles.welcomeSecondaryBtn}
@@ -286,6 +325,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
                 pressedScale={MotionScalePress.cardPressedScale}
                 onPress={() => {
                   clearFeedback();
+                  setSignupOrigin('options');
                   setStep('email-signup');
                 }}
                 contentStyle={styles.softBluePillBtn}
@@ -322,7 +362,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
             accessibilityLabel="Go back"
             onPress={() => {
               clearFeedback();
-              setStep(isSignUp ? 'welcome' : 'options');
+              setStep(isSignUp ? signupOrigin : 'options');
             }}
             style={styles.circleBackBtn}
             hitSlop={8}

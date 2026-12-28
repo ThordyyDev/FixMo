@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { USE_NATIVE_DRIVER } from '@/constants/motion';
@@ -34,6 +34,7 @@ import {
   sendChatMessage,
   SERVICE_REQUEST_STATUS_LABELS,
   subscribeToChatThread,
+  subscribeToRequestUpdates,
 } from '@/services';
 import { ChatMessage, ServiceRequest } from '@/types';
 
@@ -54,7 +55,10 @@ const SEEKER_QUICK_REPLIES = [
 /**
  * Animated three-dot typing bubble shown when the connected counterpart is typing.
  */
-const TypingIndicatorBubble: React.FC<{ name: string }> = ({ name }) => {
+const TypingIndicatorBubble: React.FC<{ name: string; isWorker?: boolean }> = ({
+  name,
+  isWorker = false,
+}) => {
   const reducedMotion = useReducedMotion();
   const [dot1] = useState(() => new Animated.Value(reducedMotion ? 0.75 : 0.3));
   const [dot2] = useState(() => new Animated.Value(reducedMotion ? 0.75 : 0.3));
@@ -104,9 +108,15 @@ const TypingIndicatorBubble: React.FC<{ name: string }> = ({ name }) => {
     <View style={[styles.bubbleRow, styles.bubbleRowTheirs, styles.typingRowWrap]}>
       <View style={[styles.bubble, styles.bubbleTheirs, styles.typingBubble]}>
         <View style={styles.typingDotsRow}>
-          <Animated.View style={[styles.typingDot, { opacity: dot1 }]} />
-          <Animated.View style={[styles.typingDot, { opacity: dot2 }]} />
-          <Animated.View style={[styles.typingDot, { opacity: dot3 }]} />
+          <Animated.View
+            style={[styles.typingDot, isWorker && styles.typingDotWorker, { opacity: dot1 }]}
+          />
+          <Animated.View
+            style={[styles.typingDot, isWorker && styles.typingDotWorker, { opacity: dot2 }]}
+          />
+          <Animated.View
+            style={[styles.typingDot, isWorker && styles.typingDotWorker, { opacity: dot3 }]}
+          />
         </View>
         <Text style={styles.typingLabel} numberOfLines={1}>
           {name} is typing...
@@ -125,8 +135,12 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
   const { user } = useAuth();
   const { requestId } = useLocalSearchParams<{ requestId?: string }>();
 
+  const isWorker = role === 'worker';
   const listRef = useRef<FlatList<ChatMessage>>(null);
   const threadSubRef = useRef<ChatThreadSubscription | null>(null);
+  const isMountedRef = useRef(true);
+  const sendingRef = useRef(false);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTypingEmitRef = useRef<number>(0);
   const localTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -142,75 +156,130 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [counterpartTyping, setCounterpartTyping] = useState(false);
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const scrollToEnd = useCallback(() => {
-    setTimeout(() => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = setTimeout(() => {
       listRef.current?.scrollToEnd({ animated: true });
+      scrollTimerRef.current = null;
     }, 60);
   }, []);
 
-  const loadThread = useCallback(async () => {
-    if (!requestId) {
-      setLoadError('Missing service request ID.');
-      setLoading(false);
-      return;
-    }
-
-    setLoading(true);
-    setLoadError(null);
-
-    try {
-      const [reqRes, msgRes] = await Promise.all([
-        getServiceRequestById(requestId),
-        getMessagesForRequest(requestId),
-      ]);
-
-      if (reqRes.error || !reqRes.data) {
-        setLoadError(reqRes.error?.message || 'Unable to load this service request.');
-        setLoading(false);
+  const loadThread = useCallback(
+    async (silent = false) => {
+      if (!requestId) {
+        if (isMountedRef.current) {
+          setLoadError('Missing service request ID.');
+          setLoading(false);
+        }
         return;
       }
 
-      const req = reqRes.data;
-
-      // Strict privacy check: only the connected Seeker and Worker can open this chat
-      if (user?.id && req.seeker_id !== user.id && req.worker_id !== user.id) {
-        setLoadError('Only the connected seeker and assigned worker can access this chat.');
-        setLoading(false);
-        return;
+      if (!silent && isMountedRef.current) {
+        setLoading(true);
+        setLoadError(null);
       }
 
-      setRequest(req);
+      try {
+        const [reqRes, msgRes] = await Promise.all([
+          getServiceRequestById(requestId),
+          getMessagesForRequest(requestId),
+        ]);
 
-      if (role === 'worker') {
-        setCounterpartName(
-          req.seeker?.full_name || req.seeker?.username || 'Barangay Tinago Resident'
-        );
-      } else {
-        const wRes = await getVerifiedWorkerById(req.worker_id);
-        setCounterpartName(wRes.data?.full_name || wRes.data?.username || 'Verified Worker');
-      }
+        if (!isMountedRef.current) return;
 
-      if (msgRes.error) {
-        setLoadError(msgRes.error.message);
-      } else {
-        setMessages(msgRes.data);
-      }
+        if (reqRes.error || !reqRes.data) {
+          if (!silent) {
+            setLoadError(reqRes.error?.message || 'Unable to load this service request.');
+            setLoading(false);
+          }
+          return;
+        }
 
-      if (user?.id) {
-        void markRequestMessagesRead(requestId, user.id);
+        const req = reqRes.data;
+
+        // Strict privacy check: only the connected Seeker and Worker can open this chat
+        if (user?.id && req.seeker_id !== user.id && req.worker_id !== user.id) {
+          setLoadError('Only the connected seeker and assigned worker can access this chat.');
+          setLoading(false);
+          return;
+        }
+
+        setRequest(req);
+
+        if (role === 'worker') {
+          setCounterpartName(
+            req.seeker?.full_name || req.seeker?.username || 'Barangay Tinago Resident'
+          );
+        } else {
+          const wRes = await getVerifiedWorkerById(req.worker_id);
+          if (!isMountedRef.current) return;
+          setCounterpartName(wRes.data?.full_name || wRes.data?.username || 'Verified Worker');
+        }
+
+        if (msgRes.error) {
+          if (!silent) setLoadError(msgRes.error.message);
+        } else {
+          setMessages(msgRes.data);
+        }
+
+        if (user?.id) {
+          void markRequestMessagesRead(requestId, user.id);
+        }
+      } finally {
+        if (isMountedRef.current) {
+          setLoading(false);
+        }
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [requestId, role, user]);
+    },
+    [requestId, role, user]
+  );
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      void loadThread();
+      void loadThread(false);
     }, 0);
     return () => clearTimeout(timer);
   }, [loadThread]);
+
+  // Refresh request status & messages whenever screen regains focus
+  useFocusEffect(
+    useCallback(() => {
+      if (requestId) {
+        void loadThread(true);
+      }
+    }, [loadThread, requestId])
+  );
+
+  // Subscribe to live service_request status updates so composer locks immediately on completion
+  useEffect(() => {
+    if (!requestId) return;
+    const unsubscribe = subscribeToRequestUpdates(requestId, (partial) => {
+      if (!isMountedRef.current) return;
+      if (partial.status) {
+        setRequest((prev) =>
+          prev
+            ? { ...prev, status: partial.status as ServiceRequest['status'] }
+            : prev
+        );
+      }
+    });
+    return unsubscribe;
+  }, [requestId]);
 
   // Subscribe to Supabase Realtime INSERT, UPDATE (Seen receipts), and typing Broadcast
   useEffect(() => {
@@ -302,8 +371,9 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
 
   const handleSend = async (overrideText?: string) => {
     const textToSend = (overrideText ?? draft).trim();
-    if (!textToSend || !requestId || !user?.id || sending) return;
+    if (!textToSend || !requestId || !user?.id || sendingRef.current || sending) return;
 
+    sendingRef.current = true;
     if (localTypingTimeoutRef.current) {
       clearTimeout(localTypingTimeoutRef.current);
       localTypingTimeoutRef.current = null;
@@ -313,9 +383,11 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
     setSendError(null);
     setSending(true);
     if (!overrideText) setDraft('');
+    else setShowQuickReplies(false);
 
     try {
       const { data, error } = await sendChatMessage(requestId, user.id, textToSend);
+      if (!isMountedRef.current) return;
       if (error) {
         setSendError(error.message);
         if (!overrideText) setDraft(textToSend);
@@ -330,7 +402,10 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
         scrollToEnd();
       }
     } finally {
-      setSending(false);
+      sendingRef.current = false;
+      if (isMountedRef.current) {
+        setSending(false);
+      }
     }
   };
 
@@ -357,20 +432,20 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
   }, [messages, user]);
 
   const canSend = isRequestChatWritable(request?.status);
-  const quickReplies = role === 'worker' ? WORKER_QUICK_REPLIES : SEEKER_QUICK_REPLIES;
+  const quickReplies = isWorker ? WORKER_QUICK_REPLIES : SEEKER_QUICK_REPLIES;
+  const shouldShowQuickReplies = messages.length === 0 || showQuickReplies;
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.screen}>
+    <SafeAreaView
+      edges={['top', 'bottom', 'left', 'right']}
+      style={[styles.screen, isWorker && styles.screenWorker]}
+    >
       <Header
         title={counterpartName}
         subtitle={
           counterpartTyping
             ? 'Typing...'
-            : request
-              ? `${request.category?.name || 'Service'} • ${
-                  SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status
-                }`
-              : 'Live Chat'
+            : request?.category?.name || 'Live Chat'
         }
         onBack={() => router.back()}
         showBorder
@@ -379,13 +454,18 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
       {/* Job Context Strip */}
       {request ? (
         <View style={styles.contextStrip}>
-          <Ionicons name="location-outline" size={14} color={Colors.accent} />
+          <Ionicons
+            name="location-outline"
+            size={14}
+            color={isWorker ? WorkerTheme.accent : Colors.accent}
+          />
           <Text style={styles.contextText} numberOfLines={1}>
             {request.service_address}
           </Text>
           <StatusBadge
             label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
             status={request.status === 'completed' ? 'success' : 'accent'}
+            accentScheme={isWorker ? 'worker' : 'seeker'}
             size="sm"
           />
         </View>
@@ -401,7 +481,11 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
           </View>
         ) : loadError ? (
           <View style={styles.centerBox}>
-            <ErrorMessage message={loadError} onRetry={loadThread} retryText="Try Again" />
+            <ErrorMessage
+              message={loadError}
+              onRetry={() => void loadThread(false)}
+              retryText="Try Again"
+            />
           </View>
         ) : (
           <>
@@ -413,21 +497,34 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
               onContentSizeChange={scrollToEnd}
               ListEmptyComponent={
                 <View style={styles.emptyChatBox}>
-                  <View style={styles.emptyChatIcon}>
-                    <Ionicons name="chatbubbles-outline" size={28} color={Colors.accent} />
+                  <View
+                    style={[
+                      styles.emptyChatIcon,
+                      isWorker && styles.emptyChatIconWorker,
+                    ]}
+                  >
+                    <Ionicons
+                      name="chatbubbles-outline"
+                      size={28}
+                      color={isWorker ? WorkerTheme.accent : Colors.accent}
+                    />
                   </View>
                   <Text style={styles.emptyChatTitle}>
                     {!canSend ? 'No Messages Sent' : 'Start the Conversation'}
                   </Text>
                   <Text style={styles.emptyChatSubtitle}>
                     {!canSend
-                      ? `No messages were exchanged with ${counterpartName} for this completed job.`
+                      ? request?.status === 'completed'
+                        ? `No messages were exchanged with ${counterpartName} for this completed job.`
+                        : 'Messaging is unavailable for this request.'
                       : `Private chat between you and ${counterpartName}. Coordinate arrival time, landmarks in Barangay Tinago, and repair details in real time.`}
                   </Text>
                 </View>
               }
               ListFooterComponent={
-                counterpartTyping ? <TypingIndicatorBubble name={counterpartName} /> : undefined
+                counterpartTyping ? (
+                  <TypingIndicatorBubble name={counterpartName} isWorker={isWorker} />
+                ) : undefined
               }
               renderItem={({ item }) => {
                 const isMine = item.sender_id === user?.id;
@@ -446,7 +543,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                         style={[
                           styles.bubble,
                           isMine
-                            ? role === 'worker'
+                            ? isWorker
                               ? styles.bubbleMineWorker
                               : styles.bubbleMine
                             : styles.bubbleTheirs,
@@ -473,7 +570,13 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                             <Ionicons
                               name={isSeen ? 'checkmark-done' : 'checkmark'}
                               size={13}
-                              color={isSeen ? '#BFDBFE' : 'rgba(255,255,255,0.72)'}
+                              color={
+                                isSeen
+                                  ? isWorker
+                                    ? '#A7F3D0'
+                                    : '#BFDBFE'
+                                  : 'rgba(255,255,255,0.72)'
+                              }
                             />
                           ) : null}
                         </View>
@@ -487,7 +590,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                           size={13}
                           color={
                             isSeen
-                              ? role === 'worker'
+                              ? isWorker
                                 ? WorkerTheme.accent
                                 : Colors.accent
                               : Colors.textTertiary
@@ -497,7 +600,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                           style={[
                             styles.receiptText,
                             isSeen &&
-                              (role === 'worker'
+                              (isWorker
                                 ? styles.receiptTextSeenWorker
                                 : styles.receiptTextSeen),
                           ]}
@@ -522,38 +625,73 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
 
             {canSend ? (
               <View style={styles.composerWrap}>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.quickRepliesRow}
-                >
-                  {quickReplies.map((reply) => (
+                {shouldShowQuickReplies ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.quickRepliesRow}
+                  >
+                    {quickReplies.map((reply) => (
+                      <Pressable
+                        key={reply}
+                        onPress={() => {
+                          hapticSelection();
+                          void handleSend(reply);
+                        }}
+                        disabled={sending}
+                        style={({ pressed }) => [
+                          styles.quickReplyChip,
+                          isWorker && styles.quickReplyChipWorker,
+                          pressed && { opacity: 0.75 },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.quickReplyText,
+                            isWorker && styles.quickReplyTextWorker,
+                          ]}
+                        >
+                          {reply}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null}
+
+                <View style={styles.inputRow}>
+                  {messages.length > 0 ? (
                     <Pressable
-                      key={reply}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        showQuickReplies ? 'Hide quick replies' : 'Show quick replies'
+                      }
                       onPress={() => {
                         hapticSelection();
-                        void handleSend(reply);
+                        setShowQuickReplies((prev) => !prev);
                       }}
-                      disabled={sending}
                       style={({ pressed }) => [
-                        styles.quickReplyChip,
-                        role === 'worker' && styles.quickReplyChipWorker,
+                        styles.quickToggleBtn,
+                        showQuickReplies &&
+                          (isWorker
+                            ? styles.quickToggleBtnActiveWorker
+                            : styles.quickToggleBtnActive),
                         pressed && { opacity: 0.75 },
                       ]}
                     >
-                      <Text
-                        style={[
-                          styles.quickReplyText,
-                          role === 'worker' && styles.quickReplyTextWorker,
-                        ]}
-                      >
-                        {reply}
-                      </Text>
+                      <Ionicons
+                        name={showQuickReplies ? 'flash' : 'flash-outline'}
+                        size={18}
+                        color={
+                          showQuickReplies
+                            ? isWorker
+                              ? WorkerTheme.accent
+                              : Colors.accent
+                            : Colors.textSecondary
+                        }
+                      />
                     </Pressable>
-                  ))}
-                </ScrollView>
+                  ) : null}
 
-                <View style={styles.inputRow}>
                   <RNTextInput
                     style={styles.textInput}
                     placeholder="Type a message..."
@@ -574,7 +712,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                     onPress={() => void handleSend()}
                     style={({ pressed }) => [
                       styles.sendBtn,
-                      role === 'worker' && styles.sendBtnWorker,
+                      isWorker && styles.sendBtnWorker,
                       (!draft.trim() || sending) && styles.sendBtnDisabled,
                       pressed && { opacity: 0.85 },
                     ]}
@@ -611,6 +749,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Colors.background,
+  },
+  screenWorker: {
+    backgroundColor: WorkerTheme.canvas,
   },
   contextStrip: {
     flexDirection: 'row',
@@ -653,6 +794,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.md,
+  },
+  emptyChatIconWorker: {
+    backgroundColor: WorkerTheme.accentLight,
   },
   emptyChatTitle: {
     fontSize: Typography.sizes.md,
@@ -759,6 +903,9 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
     backgroundColor: Colors.accent,
   },
+  typingDotWorker: {
+    backgroundColor: WorkerTheme.accent,
+  },
   typingLabel: {
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
@@ -807,6 +954,24 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
+  },
+  quickToggleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.background,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickToggleBtnActive: {
+    backgroundColor: Colors.accentLight,
+    borderColor: Colors.accentBorder,
+  },
+  quickToggleBtnActiveWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
   },
   textInput: {
     flex: 1,

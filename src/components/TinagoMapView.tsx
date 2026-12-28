@@ -55,6 +55,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 }) => {
   const webViewRef = useRef<any>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const [readyHtml, setReadyHtml] = useState<string | null>(null);
 
   const [initialCoords] = useState(() => ({
     destLat: selectedCoords?.latitude ?? TINAGO_CENTER.latitude,
@@ -68,19 +69,19 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
       JSON.stringify(
         directoryPins.map((p) => ({
           id: p.id,
-          label: p.label.replace(/['"<>]/g, ''),
+          label: p.label,
           available: p.available,
           latitude: p.latitude,
           longitude: p.longitude,
         }))
-      ),
+      ).replace(/</g, '\\u003c'),
     [directoryPins]
   );
 
   const html = useMemo(() => {
     const { destLat, destLng, workLat, workLng } = initialCoords;
-    const safeWorkerLabel = workerLabel.replace(/['"<>]/g, '');
-    const safeDestLabel = destinationLabel.replace(/['"<>]/g, '');
+    const safeWorkerLabelJson = JSON.stringify(workerLabel).replace(/</g, '\\u003c');
+    const safeDestLabelJson = JSON.stringify(destinationLabel).replace(/</g, '\\u003c');
 
     return `<!DOCTYPE html>
 <html>
@@ -141,8 +142,25 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 <body>
   <div id="map"></div>
   <script>
-    const mode = '${mode}';
+    const mode = ${JSON.stringify(mode)};
     const directoryPins = ${pinsSignature};
+    const destLabelText = ${safeDestLabelJson};
+    const workerLabelText = ${safeWorkerLabelJson};
+
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function createSafeTooltipNode(text) {
+      const span = document.createElement('span');
+      span.appendChild(document.createTextNode(String(text == null ? '' : text)));
+      return span;
+    }
 
     function postToApp(obj) {
       const msg = JSON.stringify(obj);
@@ -189,7 +207,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
       directoryPins.forEach(function(p) {
         const icon = L.divIcon({
           className: '',
-          html: '<div class="dir-pin ' + (p.available ? '' : 'dir-pin-muted') + '">● ' + p.label + '</div>',
+          html: '<div class="dir-pin ' + (p.available ? '' : 'dir-pin-muted') + '">● ' + escapeHtml(p.label) + '</div>',
           iconSize: [120, 28],
           iconAnchor: [60, 14]
         });
@@ -226,11 +244,11 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 
       const homeMarker = L.marker(curDest, { icon: homeIcon })
         .addTo(map)
-        .bindTooltip('${safeDestLabel}', { permanent: true, direction: 'top', offset: [0, -10], className: 'pin-tooltip' });
+        .bindTooltip(createSafeTooltipNode(destLabelText), { permanent: true, direction: 'top', offset: [0, -10], className: 'pin-tooltip' });
 
       const workerMarker = L.marker(curWork, { icon: workerIcon })
         .addTo(map)
-        .bindTooltip('${safeWorkerLabel}', { permanent: true, direction: 'top', offset: [0, -14], className: 'pin-tooltip' });
+        .bindTooltip(createSafeTooltipNode(workerLabelText), { permanent: true, direction: 'top', offset: [0, -14], className: 'pin-tooltip' });
 
       function drawGuideTrail(latLngs) {
         if (routeGlow) map.removeLayer(routeGlow);
@@ -251,14 +269,28 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         }).addTo(map);
       }
 
+      let routeSeq = 0;
+      let activeRouteController = null;
+
       async function fetchOSRMRoute(from, to) {
+        const seq = ++routeSeq;
+        if (activeRouteController) {
+          try { activeRouteController.abort(); } catch (e) {}
+        }
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        activeRouteController = controller;
+        const timeoutId = controller ? setTimeout(function() { controller.abort(); }, 8000) : null;
+
         try {
           const url = 'https://router.project-osrm.org/route/v1/driving/' +
             from[1] + ',' + from[0] + ';' + to[1] + ',' + to[0] +
             '?overview=full&geometries=geojson';
-          const res = await fetch(url);
+          const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+          if (timeoutId) clearTimeout(timeoutId);
+          if (seq !== routeSeq) return;
           if (!res.ok) throw new Error('OSRM error');
           const json = await res.json();
+          if (seq !== routeSeq) return;
           const route = json.routes && json.routes[0];
           if (route && route.geometry && route.geometry.coordinates) {
             const coords = route.geometry.coordinates.map(function(c) { return [c[1], c[0]]; });
@@ -274,8 +306,12 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
             }
             return;
           }
-        } catch (err) {}
+        } catch (err) {
+          if (timeoutId) clearTimeout(timeoutId);
+          if (seq !== routeSeq) return;
+        }
 
+        if (seq !== routeSeq) return;
         drawGuideTrail([from, to]);
         if (!hasFitInitial) {
           hasFitInitial = true;
@@ -307,8 +343,10 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 </html>`;
   }, [mode, fullBleed, workerLabel, destinationLabel, initialCoords, pinsSignature]);
 
+  const isMapReady = readyHtml === html;
+
   useEffect(() => {
-    if (mode !== 'picker' || !selectedCoords) return;
+    if (!isMapReady || mode !== 'picker' || !selectedCoords) return;
     if (Platform.OS === 'web') {
       iframeRef.current?.contentWindow?.postMessage(
         { type: 'movePickerPin', latitude: selectedCoords.latitude, longitude: selectedCoords.longitude },
@@ -319,10 +357,10 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         `window.movePickerPin && window.movePickerPin(${selectedCoords.latitude}, ${selectedCoords.longitude}); true;`
       );
     }
-  }, [mode, selectedCoords]);
+  }, [isMapReady, mode, selectedCoords]);
 
   useEffect(() => {
-    if (mode !== 'tracking' || !workerCoords) return;
+    if (!isMapReady || mode !== 'tracking' || !workerCoords) return;
     if (Platform.OS === 'web') {
       iframeRef.current?.contentWindow?.postMessage(
         { type: 'updateWorkerPosition', latitude: workerCoords.latitude, longitude: workerCoords.longitude },
@@ -333,11 +371,12 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         `window.updateWorkerPosition && window.updateWorkerPosition(${workerCoords.latitude}, ${workerCoords.longitude}); true;`
       );
     }
-  }, [mode, workerCoords]);
+  }, [isMapReady, mode, workerCoords]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const handler = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
       try {
         const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
         if (data?.type === 'pin' && onSelectCoordinates) {
@@ -400,6 +439,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
           ref={iframeRef}
           title="Barangay Tinago Street Map"
           srcDoc={html}
+          onLoad={() => setReadyHtml(html)}
           style={{ width: '100%', height: '100%', border: 0 }}
         />
       </View>
@@ -413,6 +453,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         originWhitelist={['*']}
         source={{ html, baseUrl: 'https://fixmo.local' }}
         style={styles.webview}
+        onLoadEnd={() => setReadyHtml(html)}
         onMessage={handleMessage}
         javaScriptEnabled
         domStorageEnabled

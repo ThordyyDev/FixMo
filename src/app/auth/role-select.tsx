@@ -300,32 +300,79 @@ export default function RoleSelectOnboardingScreen() {
                   </View>
 
                   {selectedRole === 'seeker' ? (
-                    <View style={styles.selectedPillSeeker}>
-                      <Ionicons name="checkmark-circle" size={15} color={Colors.textInverse} />
-                      <Text style={styles.selectedPillText}>Selected</Text>
+                    <View style={styles.selectedBadgeSeeker}>
+                      <Ionicons name="checkmark" size={14} color={Colors.textInverse} />
                     </View>
                   ) : (
-                    <View style={styles.unselectedRadioSeeker} />
+                    <View style={styles.unselectedRadio} />
                   )}
                 </View>
 
                 <View style={styles.previewChipsRow}>
-                  <View style={styles.seekerPreviewChip}>
-                    <Ionicons name="scan-outline" size={12} color={Colors.accent} />
-                    <Text style={styles.seekerPreviewChipText}>AI Scan</Text>
+                  <View
+                    style={[
+                      styles.seekerPreviewChip,
+                      selectedRole !== 'seeker' && styles.previewChipIdle,
+                    ]}
+                  >
+                    <Ionicons
+                      name="scan-outline"
+                      size={12}
+                      color={selectedRole === 'seeker' ? Colors.accent : Colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.seekerPreviewChipText,
+                        selectedRole !== 'seeker' && styles.previewChipIdleText,
+                      ]}
+                    >
+                      AI Scan
+                    </Text>
                   </View>
-                  <View style={styles.seekerPreviewChip}>
-                    <Ionicons name="map-outline" size={12} color={Colors.accent} />
-                    <Text style={styles.seekerPreviewChipText}>Live Map</Text>
+                  <View
+                    style={[
+                      styles.seekerPreviewChip,
+                      selectedRole !== 'seeker' && styles.previewChipIdle,
+                    ]}
+                  >
+                    <Ionicons
+                      name="map-outline"
+                      size={12}
+                      color={selectedRole === 'seeker' ? Colors.accent : Colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.seekerPreviewChipText,
+                        selectedRole !== 'seeker' && styles.previewChipIdleText,
+                      ]}
+                    >
+                      Live Map
+                    </Text>
                   </View>
-                  <View style={styles.seekerPreviewChip}>
-                    <Ionicons name="shield-checkmark-outline" size={12} color={Colors.accent} />
-                    <Text style={styles.seekerPreviewChipText}>Verified Workers</Text>
+                  <View
+                    style={[
+                      styles.seekerPreviewChip,
+                      selectedRole !== 'seeker' && styles.previewChipIdle,
+                    ]}
+                  >
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={12}
+                      color={selectedRole === 'seeker' ? Colors.accent : Colors.textSecondary}
+                    />
+                    <Text
+                      style={[
+                        styles.seekerPreviewChipText,
+                        selectedRole !== 'seeker' && styles.previewChipIdleText,
+                      ]}
+                    >
+                      Verified Workers
+                    </Text>
                   </View>
                 </View>
               </ScalePressable>
 
-              {/* Skilled Worker — Carbon-Emerald Field Dispatch Preview Card */}
+              {/* Skilled Worker — Crisp White Unselected, Carbon-Emerald When Selected */}
               <ScalePressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedRole === 'worker' }}
@@ -355,48 +402,113 @@ export default function RoleSelectOnboardingScreen() {
                       color={
                         selectedRole === 'worker'
                           ? WorkerTheme.headerBg
-                          : WorkerTheme.dockActiveTint
+                          : WorkerTheme.accent
                       }
                     />
                   </View>
 
                   <View style={styles.roleTitleCol}>
-                    <Text style={styles.roleTitleWorker}>Skilled Worker</Text>
-                    <Text style={styles.roleDescWorker}>
+                    <Text
+                      style={[
+                        styles.roleTitleWorker,
+                        selectedRole === 'worker' && styles.roleTitleWorkerActive,
+                      ]}
+                    >
+                      Skilled Worker
+                    </Text>
+                    <Text
+                      style={[
+                        styles.roleDescWorker,
+                        selectedRole === 'worker' && styles.roleDescWorkerActive,
+                      ]}
+                    >
                       Receive live dispatch orders for plumbing, electrical, carpentry & more.
                     </Text>
                   </View>
 
                   {selectedRole === 'worker' ? (
-                    <View style={styles.selectedPillWorker}>
-                      <Ionicons name="checkmark-circle" size={15} color={WorkerTheme.headerBg} />
-                      <Text style={styles.selectedPillWorkerText}>Selected</Text>
+                    <View style={styles.selectedBadgeWorker}>
+                      <Ionicons name="checkmark" size={14} color={WorkerTheme.headerBg} />
                     </View>
                   ) : (
-                    <View style={styles.unselectedRadioWorker} />
+                    <View style={styles.unselectedRadio} />
                   )}
                 </View>
 
                 <View style={styles.previewChipsRow}>
-                  <View style={styles.workerPreviewChip}>
+                  <View
+                    style={
+                      selectedRole === 'worker'
+                        ? styles.workerPreviewChip
+                        : styles.previewChipIdle
+                    }
+                  >
                     <Ionicons
                       name="radio-outline"
                       size={12}
-                      color={WorkerTheme.dockActiveTint}
+                      color={
+                        selectedRole === 'worker'
+                          ? WorkerTheme.dockActiveTint
+                          : Colors.textSecondary
+                      }
                     />
-                    <Text style={styles.workerPreviewChipText}>Dispatch Feed</Text>
+                    <Text
+                      style={
+                        selectedRole === 'worker'
+                          ? styles.workerPreviewChipText
+                          : styles.previewChipIdleText
+                      }
+                    >
+                      Dispatch Feed
+                    </Text>
                   </View>
-                  <View style={styles.workerPreviewChip}>
+                  <View
+                    style={
+                      selectedRole === 'worker'
+                        ? styles.workerPreviewChip
+                        : styles.previewChipIdle
+                    }
+                  >
                     <Ionicons
                       name="flash-outline"
                       size={12}
-                      color={WorkerTheme.dockActiveTint}
+                      color={
+                        selectedRole === 'worker'
+                          ? WorkerTheme.dockActiveTint
+                          : Colors.textSecondary
+                      }
                     />
-                    <Text style={styles.workerPreviewChipText}>Online Toggle</Text>
+                    <Text
+                      style={
+                        selectedRole === 'worker'
+                          ? styles.workerPreviewChipText
+                          : styles.previewChipIdleText
+                      }
+                    >
+                      Online Toggle
+                    </Text>
                   </View>
-                  <View style={styles.workerPreviewChipAmber}>
-                    <Ionicons name="briefcase-outline" size={12} color="#FBBF24" />
-                    <Text style={styles.workerPreviewChipAmberText}>Job Orders</Text>
+                  <View
+                    style={
+                      selectedRole === 'worker'
+                        ? styles.workerPreviewChipAmber
+                        : styles.previewChipIdle
+                    }
+                  >
+                    <Ionicons
+                      name="briefcase-outline"
+                      size={12}
+                      color={selectedRole === 'worker' ? '#FBBF24' : Colors.textSecondary}
+                    />
+                    <Text
+                      style={
+                        selectedRole === 'worker'
+                          ? styles.workerPreviewChipAmberText
+                          : styles.previewChipIdleText
+                      }
+                    >
+                      Job Orders
+                    </Text>
                   </View>
                 </View>
               </ScalePressable>
@@ -768,32 +880,55 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     lineHeight: 17,
   },
-  selectedPillSeeker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+  selectedBadgeSeeker: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     backgroundColor: Colors.accent,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
   },
-  selectedPillText: {
-    fontSize: 10,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textInverse,
+  selectedBadgeWorker: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: WorkerTheme.accentBright,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+    flexShrink: 0,
   },
-  unselectedRadioSeeker: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
+  unselectedRadio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 1.5,
     borderColor: Colors.borderStrong,
     marginTop: 2,
+    flexShrink: 0,
   },
   previewChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.xs + 2,
+  },
+  previewChipIdle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.surfaceSecondary,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  previewChipIdleText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
   },
   seekerPreviewChip: {
     flexDirection: 'row',
@@ -811,25 +946,26 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
   },
-  // Worker Role Preview Card (Carbon-Emerald Field Dispatch)
+  // Worker Role Preview Card (White Unselected -> Carbon-Emerald Selected)
   roleCardWorker: {
-    backgroundColor: WorkerTheme.headerBg,
+    backgroundColor: Colors.surface,
     borderWidth: 1.5,
-    borderColor: WorkerTheme.dockBorder,
-    borderRadius: WorkerTheme.radiusCard,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     padding: Spacing.md + 2,
     gap: Spacing.sm + 2,
-    ...Shadows.elevated,
+    ...Shadows.card,
   },
   roleCardWorkerActive: {
+    backgroundColor: WorkerTheme.headerBg,
     borderColor: WorkerTheme.accentBright,
     borderWidth: 2,
+    borderRadius: WorkerTheme.radiusCard,
+    ...Shadows.elevated,
   },
   roleIconWorkerIdle: {
-    backgroundColor: WorkerTheme.dockActiveBg,
-    borderWidth: 1,
-    borderColor: WorkerTheme.dockActiveBorder,
+    backgroundColor: WorkerTheme.accentLight,
   },
   roleIconWorkerActive: {
     backgroundColor: WorkerTheme.accentBright,
@@ -837,34 +973,18 @@ const styles = StyleSheet.create({
   roleTitleWorker: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  roleTitleWorkerActive: {
     color: Colors.textInverse,
   },
   roleDescWorker: {
     fontSize: Typography.sizes.xs,
-    color: Colors.heroTextMuted,
+    color: Colors.textSecondary,
     lineHeight: 17,
   },
-  selectedPillWorker: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: WorkerTheme.dockActiveTint,
-    borderRadius: WorkerTheme.radiusPill,
-    paddingHorizontal: Spacing.sm + 2,
-    paddingVertical: 4,
-  },
-  selectedPillWorkerText: {
-    fontSize: 10,
-    fontWeight: Typography.weights.bold,
-    color: WorkerTheme.headerBg,
-  },
-  unselectedRadioWorker: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: WorkerTheme.dockInactiveTint,
-    marginTop: 2,
+  roleDescWorkerActive: {
+    color: Colors.heroTextMuted,
   },
   workerPreviewChip: {
     flexDirection: 'row',

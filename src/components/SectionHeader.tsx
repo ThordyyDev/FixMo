@@ -8,7 +8,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { Colors, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 
 export interface SectionHeaderProps {
   title: string;
@@ -16,6 +16,7 @@ export interface SectionHeaderProps {
   actionLabel?: string;
   onActionPress?: () => void;
   rightElement?: React.ReactNode;
+  accentScheme?: 'seeker' | 'worker';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -28,8 +29,10 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   actionLabel,
   onActionPress,
   rightElement,
+  accentScheme = 'seeker',
   style,
 }) => {
+  const accentColor = accentScheme === 'worker' ? WorkerTheme.accent : Colors.accent;
   return (
     <View style={[styles.container, style]}>
       <View style={styles.textBlock}>
@@ -52,8 +55,8 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
           hitSlop={8}
           style={({ pressed }) => [styles.actionBtn, pressed && styles.actionPressed]}
         >
-          <Text style={styles.actionText}>{actionLabel}</Text>
-          <Ionicons name="chevron-forward" size={14} color={Colors.accent} />
+          <Text style={[styles.actionText, { color: accentColor }]}>{actionLabel}</Text>
+          <Ionicons name="chevron-forward" size={14} color={accentColor} />
         </Pressable>
       ) : null}
     </View>

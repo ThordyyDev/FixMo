@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { supabase } from './supabase';
 
@@ -62,6 +63,22 @@ export const TINAGO_PUROK_PINS: TinagoPurokPin[] = [
     mapYPercent: 72,
   },
 ];
+
+/**
+ * Checks whether foreground location permission is already granted without
+ * prompting the user. On web, returns true when navigator.geolocation exists.
+ */
+export const hasForegroundLocationPermission = async (): Promise<boolean> => {
+  if (Platform.OS === 'web') {
+    return typeof navigator !== 'undefined' && Boolean(navigator.geolocation);
+  }
+  try {
+    const { status } = await Location.getForegroundPermissionsAsync();
+    return status === 'granted';
+  } catch {
+    return false;
+  }
+};
 
 /**
  * Requests foreground location permission and returns the device's current GPS coordinates.
@@ -228,11 +245,12 @@ export const resolveFallbackTinagoCoords = (address?: string | null): Coordinate
  */
 export const updateWorkerLiveLocation = async (
   requestId: string,
-  coords: Coordinates
+  coords: Coordinates,
+  workerId?: string
 ): Promise<void> => {
   if (!requestId) return;
   try {
-    await supabase
+    let query = supabase
       .from('service_requests')
       .update({
         worker_latitude: coords.latitude,
@@ -240,6 +258,12 @@ export const updateWorkerLiveLocation = async (
         worker_location_updated_at: new Date().toISOString(),
       })
       .eq('id', requestId);
+
+    if (workerId) {
+      query = query.eq('worker_id', workerId);
+    }
+
+    await query;
   } catch {
     // non-fatal
   }

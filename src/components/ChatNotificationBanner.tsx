@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { IncomingChatNotification } from '@/hooks/useChatNotifications';
@@ -11,13 +11,16 @@ interface ChatNotificationBannerProps {
   notification: IncomingChatNotification | null;
   onPress: (requestId: string) => void;
   onDismiss: () => void;
+  accentScheme?: 'seeker' | 'worker';
 }
 
 export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
   notification,
   onPress,
   onDismiss,
+  accentScheme = 'seeker',
 }) => {
+  const isWorker = accentScheme === 'worker';
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
 
@@ -159,9 +162,13 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
             onDismiss();
             onPress(reqId);
           }}
-          style={({ pressed }) => [styles.banner, pressed && { opacity: 0.94 }]}
+          style={({ pressed }) => [
+            styles.banner,
+            isWorker && styles.bannerWorker,
+            pressed && { opacity: 0.94 },
+          ]}
         >
-          <View style={styles.iconCircle}>
+          <View style={[styles.iconCircle, isWorker && styles.iconCircleWorker]}>
             <Ionicons name="chatbubble-ellipses" size={18} color={Colors.textInverse} />
           </View>
           <View style={styles.textWrap}>
@@ -169,7 +176,10 @@ export const ChatNotificationBanner: React.FC<ChatNotificationBannerProps> = ({
               <Text style={styles.senderName} numberOfLines={1}>
                 {notification.senderName}
               </Text>
-              <Text style={styles.categoryTag} numberOfLines={1}>
+              <Text
+                style={[styles.categoryTag, isWorker && styles.categoryTagWorker]}
+                numberOfLines={1}
+              >
                 {notification.categoryName}
               </Text>
             </View>
@@ -216,6 +226,9 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.sm + 2,
     ...Shadows.floating,
   },
+  bannerWorker: {
+    borderColor: WorkerTheme.accentBorder,
+  },
   iconCircle: {
     width: 36,
     height: 36,
@@ -223,6 +236,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconCircleWorker: {
+    backgroundColor: WorkerTheme.accent,
   },
   textWrap: {
     flex: 1,
@@ -247,6 +263,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: BorderRadius.full,
+  },
+  categoryTagWorker: {
+    color: WorkerTheme.accent,
+    backgroundColor: WorkerTheme.accentLight,
   },
   bodyPreview: {
     fontSize: Typography.sizes.xs,

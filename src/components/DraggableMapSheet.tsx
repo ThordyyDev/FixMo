@@ -57,11 +57,18 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
+  const [grabHeight, setGrabHeight] = useState(94);
 
-  const screenHeight = Math.max(windowHeight, 560);
+  const screenHeight = Math.max(windowHeight, 320);
   const expandedHeight = Math.round(screenHeight * 0.84);
-  const midVisibleHeight = Math.round(screenHeight * 0.52);
-  const collapsedVisibleHeight = 132 + insets.bottom;
+  const midVisibleHeight = Math.min(
+    expandedHeight - 60,
+    Math.max(Math.round(screenHeight * 0.56), Math.min(370, screenHeight - 220))
+  );
+  const collapsedVisibleHeight = Math.min(
+    grabHeight + insets.bottom + 8,
+    expandedHeight - 40
+  );
 
   const snapOffsets = useMemo<Record<MapSheetSnap, number>>(
     () => ({
@@ -204,6 +211,15 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
     extrapolate: 'clamp',
   });
 
+  // Fade scroll body out as sheet nears collapsed so zero card sliver is sliced off
+  const bodyFadeStart = Math.max(0, snapOffsets.collapsed - 72);
+  const bodyFadeEnd = Math.max(bodyFadeStart + 1, snapOffsets.collapsed - 4);
+  const bodyOpacity = translateY.interpolate({
+    inputRange: [bodyFadeStart, bodyFadeEnd],
+    outputRange: [1, 0],
+    extrapolate: 'clamp',
+  });
+
   return (
     <View style={styles.root}>
       {/* Full-bleed interactive map with zero dimming scrim */}
@@ -224,25 +240,35 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
         </View>
       ) : null}
 
-      {/* Floating circular map expand/collapse toggle on map right edge */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={isCollapsed ? 'Show job details' : 'Expand full map'}
-        onPress={handleTogglePill}
-        hitSlop={8}
-        style={({ pressed }) => [
-          styles.mapToggleBtn,
-          isWorker ? styles.mapToggleBtnWorker : styles.mapToggleBtnSeeker,
-          { top: insets.top + 62 },
-          pressed && styles.mapToggleBtnPressed,
+      {/* Floating circular map toggle anchored 12px above top-right of the sheet */}
+      <Animated.View
+        pointerEvents="box-none"
+        style={[
+          styles.mapToggleAnchor,
+          {
+            bottom: expandedHeight + 12,
+            transform: [{ translateY }],
+          },
         ]}
       >
-        <Ionicons
-          name={isCollapsed ? 'contract-outline' : 'expand-outline'}
-          size={19}
-          color={isWorker ? WorkerTheme.dockActiveTint : Colors.textPrimary}
-        />
-      </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isCollapsed ? 'Show job details' : 'Expand full map'}
+          onPress={handleTogglePill}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.mapToggleBtn,
+            isWorker ? styles.mapToggleBtnWorker : styles.mapToggleBtnSeeker,
+            pressed && styles.mapToggleBtnPressed,
+          ]}
+        >
+          <Ionicons
+            name={isCollapsed ? 'contract-outline' : 'expand-outline'}
+            size={19}
+            color={isWorker ? WorkerTheme.dockActiveTint : Colors.textPrimary}
+          />
+        </Pressable>
+      </Animated.View>
 
       {/* 3-Detent Draggable Bottom Sheet */}
       <Animated.View
@@ -256,7 +282,16 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
         ]}
       >
         {/* Dedicated PanResponder grab zone: Centered Handle + Header */}
-        <View {...panResponder.panHandlers} style={styles.grabZone}>
+        <View
+          {...panResponder.panHandlers}
+          style={styles.grabZone}
+          onLayout={(e) => {
+            const nextHeight = Math.round(e.nativeEvent.layout.height);
+            if (nextHeight > 40 && Math.abs(nextHeight - grabHeight) > 1) {
+              setGrabHeight(nextHeight);
+            }
+          }}
+        >
           <View style={styles.handleBarRow}>
             <Pressable
               accessibilityRole="button"
@@ -283,26 +318,31 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
           <View style={styles.headerSlot}>{headerContent}</View>
         </View>
 
-        <View
-          style={[
-            styles.headerDivider,
-            isWorker ? styles.headerDividerWorker : styles.headerDividerSeeker,
-          ]}
-        />
-
-        {/* Independent inner ScrollView — zero gesture conflict with grab zone */}
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={[
-            styles.scrollContent,
-            { paddingBottom: extraScrollPadding },
-          ]}
-          scrollEnabled={!isCollapsed}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+        <Animated.View
+          pointerEvents={isCollapsed ? 'none' : 'auto'}
+          style={[styles.bodyFadeWrap, { opacity: bodyOpacity }]}
         >
-          {children}
-        </ScrollView>
+          <View
+            style={[
+              styles.headerDivider,
+              isWorker ? styles.headerDividerWorker : styles.headerDividerSeeker,
+            ]}
+          />
+
+          {/* Independent inner ScrollView — zero gesture conflict with grab zone */}
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: extraScrollPadding },
+            ]}
+            scrollEnabled={!isCollapsed}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {children}
+          </ScrollView>
+        </Animated.View>
       </Animated.View>
 
       {/* Sticky Footer Action Dock (smoothly slides/fades away as sheet drags toward collapsed) */}
@@ -338,10 +378,12 @@ const styles = StyleSheet.create({
     right: Spacing.lg,
     zIndex: 10,
   },
-  mapToggleBtn: {
+  mapToggleAnchor: {
     position: 'absolute',
     right: Spacing.lg,
-    zIndex: 15,
+    zIndex: 25,
+  },
+  mapToggleBtn: {
     width: 40,
     height: 40,
     borderRadius: 20,
@@ -349,6 +391,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.card,
+  },
+  bodyFadeWrap: {
+    flex: 1,
   },
   mapToggleBtnSeeker: {
     backgroundColor: Colors.surface,

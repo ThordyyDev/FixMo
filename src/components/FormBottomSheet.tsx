@@ -30,6 +30,7 @@ export interface FormBottomSheetProps {
   primaryDisabled?: boolean;
   secondaryLabel?: string;
   onSecondaryPress?: () => void;
+  accentScheme?: 'seeker' | 'worker';
   maxHeightRatio?: number;
   children: React.ReactNode;
 }
@@ -50,6 +51,7 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
   primaryDisabled = false,
   secondaryLabel,
   onSecondaryPress,
+  accentScheme = 'seeker',
   maxHeightRatio = 0.9,
   children,
 }) => {
@@ -57,9 +59,14 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
   const reducedMotion = useReducedMotion();
   const [translateY] = useState(() => new Animated.Value(420));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [closingLock] = useState(() => new Set<number>());
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      closingLock.clear();
+      return;
+    }
+    closingLock.clear();
 
     if (reducedMotion) {
       translateY.setValue(0);
@@ -87,10 +94,11 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
-  }, [visible, reducedMotion, translateY, backdropOpacity]);
+  }, [visible, reducedMotion, translateY, backdropOpacity, closingLock]);
 
   const handleAnimatedClose = useCallback(() => {
-    if (primaryLoading) return;
+    if (primaryLoading || closingLock.size > 0) return;
+    closingLock.add(1);
     if (reducedMotion) {
       onClose();
       return;
@@ -109,7 +117,7 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
     ]).start(() => {
       onClose();
     });
-  }, [primaryLoading, reducedMotion, translateY, backdropOpacity, onClose]);
+  }, [primaryLoading, closingLock, reducedMotion, translateY, backdropOpacity, onClose]);
 
   const panResponder = useMemo(
     () =>
@@ -136,7 +144,9 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
     [primaryLoading, translateY, handleAnimatedClose]
   );
 
-  const hasFooter = Boolean(primaryLabel && onPrimaryPress);
+  const hasPrimary = Boolean(primaryLabel && onPrimaryPress);
+  const hasSecondary = Boolean(secondaryLabel && onSecondaryPress);
+  const hasFooter = hasPrimary || hasSecondary;
   const clampedMaxHeight = `${Math.round(Math.min(0.94, Math.max(0.5, maxHeightRatio)) * 100)}%` as `${number}%`;
 
   return (
@@ -210,34 +220,39 @@ export const FormBottomSheet: React.FC<FormBottomSheetProps> = ({
             {children}
           </ScrollView>
 
-          {/* Sticky Primary CTA Footer */}
-          {hasFooter && primaryLabel && onPrimaryPress ? (
+          {/* Sticky Primary / Secondary CTA Footer */}
+          {hasFooter ? (
             <View
               style={[
                 styles.footer,
                 { paddingBottom: Math.max(insets.bottom + Spacing.md, Spacing.lg) },
               ]}
             >
-              {secondaryLabel && onSecondaryPress ? (
+              {hasSecondary && secondaryLabel && onSecondaryPress ? (
                 <Button
                   title={secondaryLabel}
                   variant="outline"
+                  accentScheme={accentScheme}
                   size="md"
                   disabled={primaryLoading}
                   onPress={onSecondaryPress}
-                  style={styles.footerSecondaryBtn}
+                  fullWidth={!hasPrimary}
+                  style={hasPrimary ? styles.footerSecondaryBtn : undefined}
                 />
               ) : null}
-              <Button
-                title={primaryLabel}
-                variant={primaryVariant}
-                size="md"
-                loading={primaryLoading}
-                disabled={primaryDisabled || primaryLoading}
-                onPress={onPrimaryPress}
-                fullWidth={!secondaryLabel}
-                style={secondaryLabel ? styles.footerPrimaryBtn : undefined}
-              />
+              {hasPrimary && primaryLabel && onPrimaryPress ? (
+                <Button
+                  title={primaryLabel}
+                  variant={primaryVariant}
+                  accentScheme={accentScheme}
+                  size="md"
+                  loading={primaryLoading}
+                  disabled={primaryDisabled || primaryLoading}
+                  onPress={onPrimaryPress}
+                  fullWidth={!hasSecondary}
+                  style={hasSecondary ? styles.footerPrimaryBtn : undefined}
+                />
+              ) : null}
             </View>
           ) : null}
         </Animated.View>

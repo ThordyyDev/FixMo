@@ -7,7 +7,7 @@ import {
   StyleProp,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { Button } from './Button';
 
 export interface EmptyStateProps {
@@ -18,6 +18,7 @@ export interface EmptyStateProps {
   actionText?: string;
   onActionPress?: () => void;
   compact?: boolean;
+  accentScheme?: 'seeker' | 'worker';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -29,18 +30,34 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   actionText,
   onActionPress,
   compact = false,
+  accentScheme = 'seeker',
   style,
 }) => {
+  const isWorker = accentScheme === 'worker';
+
   return (
-    <View style={[styles.container, compact && styles.containerCompact, style]}>
-      <View style={[styles.iconCircle, compact && styles.iconCircleCompact]}>
+    <View
+      style={[
+        styles.container,
+        isWorker && styles.containerWorker,
+        compact && styles.containerCompact,
+        style,
+      ]}
+    >
+      <View
+        style={[
+          styles.iconCircle,
+          isWorker ? styles.iconCircleWorker : styles.iconCircleSeeker,
+          compact && styles.iconCircleCompact,
+        ]}
+      >
         {customIcon ? (
           customIcon
         ) : (
           <Ionicons
             name={iconName}
-            size={compact ? 24 : 34}
-            color={Colors.textSecondary}
+            size={compact ? 24 : 30}
+            color={isWorker ? WorkerTheme.accent : Colors.accent}
           />
         )}
       </View>
@@ -60,6 +77,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
             onPress={onActionPress}
             size={compact ? 'sm' : 'md'}
             variant="outline"
+            accentScheme={accentScheme}
           />
         </View>
       )}
@@ -69,23 +87,41 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
 const styles = StyleSheet.create({
   container: {
-    paddingVertical: Spacing.xxxl,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    paddingVertical: Spacing.xxl,
     paddingHorizontal: Spacing.xl,
     alignItems: 'center',
     justifyContent: 'center',
+    ...Shadows.subtle,
+  },
+  containerWorker: {
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusCard,
   },
   containerCompact: {
     paddingVertical: Spacing.xl,
     paddingHorizontal: Spacing.lg,
   },
   iconCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: Colors.surfaceSecondary,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.md,
+  },
+  iconCircleSeeker: {
+    backgroundColor: Colors.accentLight,
+    borderColor: Colors.accentBorder,
+  },
+  iconCircleWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
   },
   iconCircleCompact: {
     width: 48,

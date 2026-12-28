@@ -154,6 +154,73 @@ export const isActiveStatus = (status: ServiceRequestStatus): boolean => {
 };
 
 /**
+ * Single-source-of-truth progress fraction (0..1) for a service request status.
+ */
+export const getServiceRequestProgress = (
+  status?: ServiceRequestStatus | null
+): number => {
+  switch (status) {
+    case 'pending':
+      return 0.15;
+    case 'accepted':
+      return 0.35;
+    case 'on_the_way':
+      return 0.55;
+    case 'arrived':
+      return 0.72;
+    case 'in_service':
+      return 0.86;
+    case 'completed':
+      return 1.0;
+    default:
+      return 0;
+  }
+};
+
+export interface WorkerAvailabilityDisplay {
+  isAvailable: boolean;
+  label: 'Online' | 'Offline';
+  statusSubtitle: string;
+  ctaLabel: string;
+}
+
+/**
+ * Single-source-of-truth display mapping for a worker's availability_status.
+ */
+export const getWorkerAvailabilityDisplay = (
+  availabilityStatus?: string | null
+): WorkerAvailabilityDisplay => {
+  if (availabilityStatus === 'available') {
+    return {
+      isAvailable: true,
+      label: 'Online',
+      statusSubtitle: 'Available now',
+      ctaLabel: 'Request Service',
+    };
+  }
+  return {
+    isAvailable: false,
+    label: 'Offline',
+    statusSubtitle: 'Currently offline',
+    ctaLabel: 'Worker Offline',
+  };
+};
+
+/**
+ * Single-source-of-truth formatter for Barangay Tinago addresses.
+ * Avoids duplicate ", Barangay Tinago" suffixes when already present.
+ */
+export const formatTinagoAddress = (address?: string | null): string => {
+  const trimmed = (address || '').trim();
+  if (!trimmed) {
+    return 'Barangay Tinago, Cebu City';
+  }
+  return trimmed.toLowerCase().includes('tinago')
+    ? trimmed
+    : `${trimmed}, Barangay Tinago`;
+};
+
+/**
  * Retrieves all service requests created by the currently authenticated seeker.
  * Results are ordered by created_at descending (newest first).
  *
@@ -583,39 +650,61 @@ export const getAllowedWorkerTransitions = (
 export interface PrimaryWorkerTransition {
   nextStatus: ServiceRequestStatus;
   buttonLabel: string;
+  label: string;
   confirmRequired: boolean;
+  confirmTitle?: string;
+  confirmMessage?: string;
 }
 
 /**
  * Returns the primary sequential next lifecycle action for an active worker job.
+ * When serviceMode is 'visit_technician', skips travel stages ('on_the_way'/'arrived')
+ * and transitions directly from 'accepted' -> 'in_service'.
  */
 export const getPrimaryNextWorkerTransition = (
-  currentStatus: ServiceRequestStatus
+  currentStatus: ServiceRequestStatus,
+  serviceMode?: ServiceMode | null
 ): PrimaryWorkerTransition | null => {
   switch (currentStatus) {
     case 'accepted':
+      if (serviceMode === 'visit_technician') {
+        return {
+          nextStatus: 'in_service',
+          buttonLabel: 'Start Shop Service',
+          label: 'Start Shop Service',
+          confirmRequired: true,
+          confirmTitle: 'Start Service at Workshop?',
+          confirmMessage: 'Confirm the resident has arrived and repair work is starting.',
+        };
+      }
       return {
         nextStatus: 'on_the_way',
         buttonLabel: 'Mark On the Way',
+        label: 'Mark On the Way',
         confirmRequired: false,
       };
     case 'on_the_way':
       return {
         nextStatus: 'arrived',
         buttonLabel: 'Mark Arrived',
+        label: 'Mark Arrived',
         confirmRequired: false,
       };
     case 'arrived':
       return {
         nextStatus: 'in_service',
         buttonLabel: 'Start Service',
+        label: 'Start Service',
         confirmRequired: false,
       };
     case 'in_service':
       return {
         nextStatus: 'completed',
         buttonLabel: 'Complete Job',
+        label: 'Complete Job',
         confirmRequired: true,
+        confirmTitle: 'Complete This Job?',
+        confirmMessage: 'Confirm that the repair service has been finished for this resident.',
       };
     default:
       return null;
@@ -659,13 +748,19 @@ export const updateWorkerServiceRequestStatus = async (
 
     const workerId = authData.user.id;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('service_requests')
       .update({ status: nextStatus })
       .eq('id', cleanId)
-      .eq('worker_id', workerId)
+      .eq('worker_id', workerId);
+
+    if (currentStatus) {
+      query = query.eq('status', currentStatus);
+    }
+
+    const { data, error } = await query
       .select(SERVICE_REQUEST_SELECT_QUERY)
-      .single();
+      .maybeSingle();
 
     if (error) {
       if (__DEV__) {
@@ -689,7 +784,11 @@ export const updateWorkerServiceRequestStatus = async (
     if (!data) {
       return {
         data: null,
-        error: new Error('Service request not found or not assigned to your account.'),
+        error: new Error(
+          currentStatus
+            ? 'This request was already updated or cancelled.'
+            : 'Service request not found or not assigned to your account.'
+        ),
       };
     }
 

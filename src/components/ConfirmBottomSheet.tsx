@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { hapticLight } from '@/utils/haptics';
@@ -29,6 +29,7 @@ export interface ConfirmBottomSheetProps {
   onConfirm?: () => void;
   confirmLoading?: boolean;
   cancelLabel?: string;
+  accentScheme?: 'seeker' | 'worker';
   children?: React.ReactNode;
 }
 
@@ -54,14 +55,20 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
   onConfirm,
   confirmLoading = false,
   cancelLabel = 'Close',
+  accentScheme = 'seeker',
   children,
 }) => {
   const reducedMotion = useReducedMotion();
   const [translateY] = useState(() => new Animated.Value(360));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [closingLock] = useState(() => new Set<number>());
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      closingLock.clear();
+      return;
+    }
+    closingLock.clear();
 
     if (reducedMotion) {
       translateY.setValue(0);
@@ -89,10 +96,11 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
-  }, [visible, reducedMotion, translateY, backdropOpacity]);
+  }, [visible, reducedMotion, translateY, backdropOpacity, closingLock]);
 
   const handleAnimatedClose = useCallback(() => {
-    if (confirmLoading) return;
+    if (confirmLoading || closingLock.size > 0) return;
+    closingLock.add(1);
     if (reducedMotion) {
       onClose();
       return;
@@ -111,7 +119,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
     ]).start(() => {
       onClose();
     });
-  }, [confirmLoading, reducedMotion, translateY, backdropOpacity, onClose]);
+  }, [confirmLoading, closingLock, reducedMotion, translateY, backdropOpacity, onClose]);
 
   const panResponder = useMemo(
     () =>
@@ -146,7 +154,10 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
     onConfirm();
   }, [onConfirm, confirmLoading, confirmVariant]);
 
-  const tone = TONE_COLORS[iconTone];
+  const tone =
+    accentScheme === 'worker' && iconTone === 'accent'
+      ? { bg: WorkerTheme.accentLight, fg: WorkerTheme.accent }
+      : TONE_COLORS[iconTone];
   const insets = useSafeAreaInsets();
 
   return (
@@ -199,6 +210,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
                 <Button
                   title={cancelLabel}
                   variant="outline"
+                  accentScheme={accentScheme}
                   size="md"
                   disabled={confirmLoading}
                   onPress={handleAnimatedClose}
@@ -207,6 +219,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
                 <Button
                   title={confirmLabel}
                   variant={confirmVariant}
+                  accentScheme={accentScheme}
                   size="md"
                   loading={confirmLoading}
                   disabled={confirmLoading}
@@ -219,6 +232,7 @@ export const ConfirmBottomSheet: React.FC<ConfirmBottomSheetProps> = ({
                 <Button
                   title={cancelLabel}
                   variant="secondary"
+                  accentScheme={accentScheme}
                   size="md"
                   fullWidth
                   onPress={handleAnimatedClose}
@@ -254,7 +268,7 @@ const styles = StyleSheet.create({
     ...Shadows.sheet,
   },
   handleZone: {
-    height: 48,
+    height: 32,
     alignItems: 'center',
     justifyContent: 'center',
   },

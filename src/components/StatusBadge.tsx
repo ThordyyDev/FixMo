@@ -8,7 +8,7 @@ import {
   TextStyle,
   StyleProp,
 } from 'react-native';
-import { Colors, Spacing, BorderRadius, Typography } from '@/constants/theme';
+import { Colors, Spacing, BorderRadius, Typography, WorkerTheme } from '@/constants/theme';
 
 export type BadgeStatus = 'neutral' | 'success' | 'warning' | 'error' | 'accent';
 export type BadgeSize = 'sm' | 'md';
@@ -18,6 +18,7 @@ export interface StatusBadgeProps {
   status?: BadgeStatus;
   size?: BadgeSize;
   showDot?: boolean;
+  accentScheme?: 'seeker' | 'worker';
   style?: StyleProp<ViewStyle>;
 }
 
@@ -26,13 +27,16 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   status = 'neutral',
   size = 'md',
   showDot = false,
+  accentScheme = 'seeker',
   style,
 }) => {
+  const isWorkerAccent = accentScheme === 'worker' && status === 'accent';
   return (
     <View
       style={[
         styles.badge,
         badgeVariantStyles[status],
+        isWorkerAccent && styles.badgeAccentWorker,
         badgeSizeStyles[size],
         style,
       ]}
@@ -42,6 +46,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
           style={[
             styles.dot,
             dotVariantStyles[status],
+            isWorkerAccent && styles.dotAccentWorker,
             size === 'sm' && styles.dotSmall,
           ]}
         />
@@ -50,6 +55,7 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         style={[
           styles.text,
           textVariantStyles[status],
+          isWorkerAccent && styles.textAccentWorker,
           textSizeStyles[size],
         ]}
       >
@@ -82,6 +88,16 @@ const styles = StyleSheet.create({
   text: {
     fontWeight: Typography.weights.semibold,
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
+  },
+  badgeAccentWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
+  },
+  dotAccentWorker: {
+    backgroundColor: WorkerTheme.accent,
+  },
+  textAccentWorker: {
+    color: WorkerTheme.accent,
   },
 });
 

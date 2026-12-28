@@ -11,7 +11,7 @@ import {
   StyleProp,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, BorderRadius, Typography, Layout } from '@/constants/theme';
+import { Colors, Spacing, BorderRadius, Typography, Layout, WorkerTheme } from '@/constants/theme';
 
 export type TextInputSurface = 'default' | 'subtle';
 
@@ -24,6 +24,7 @@ export interface TextInputProps extends RNTextInputProps {
   isPassword?: boolean;
   /** 'default' = pure white surface (Auth/Admin); 'subtle' = #F4F7FB canvas fill for inputs inside white sheets/cards */
   surface?: TextInputSurface;
+  accentScheme?: 'seeker' | 'worker';
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
   wrapperStyle?: StyleProp<ViewStyle>;
@@ -40,6 +41,7 @@ export const TextInput = React.forwardRef<RNTextInputRef, TextInputProps>(({
   rightIcon,
   isPassword = false,
   surface = 'default',
+  accentScheme = 'seeker',
   containerStyle,
   inputStyle,
   wrapperStyle,
@@ -80,7 +82,10 @@ export const TextInput = React.forwardRef<RNTextInputRef, TextInputProps>(({
           styles.inputWrapper,
           surface === 'subtle' && styles.inputWrapperSubtle,
           wrapperStyle,
-          isFocused && styles.inputWrapperFocused,
+          isFocused &&
+            (accentScheme === 'worker'
+              ? styles.inputWrapperFocusedWorker
+              : styles.inputWrapperFocused),
           hasError && styles.inputWrapperError,
           !editable && styles.inputWrapperDisabled,
         ]}
@@ -180,6 +185,10 @@ const styles = StyleSheet.create({
   },
   inputWrapperFocused: {
     borderColor: Colors.accent,
+    backgroundColor: Colors.surface,
+  },
+  inputWrapperFocusedWorker: {
+    borderColor: WorkerTheme.accent,
     backgroundColor: Colors.surface,
   },
   inputWrapperError: {

@@ -10,7 +10,7 @@ import {
   TextStyle,
   StyleProp,
 } from 'react-native';
-import { Colors, Spacing, BorderRadius, Typography, Layout } from '@/constants/theme';
+import { Colors, Spacing, BorderRadius, Typography, Layout, WorkerTheme } from '@/constants/theme';
 import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { hapticLight } from '@/utils/haptics';
@@ -18,6 +18,7 @@ import { hapticLight } from '@/utils/haptics';
 export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 export type ButtonShape = 'rounded' | 'pill';
+export type ButtonAccentScheme = 'seeker' | 'worker';
 
 export interface ButtonProps {
   title: string;
@@ -25,6 +26,7 @@ export interface ButtonProps {
   variant?: ButtonVariant;
   size?: ButtonSize;
   shape?: ButtonShape;
+  accentScheme?: ButtonAccentScheme;
   disabled?: boolean;
   loading?: boolean;
   fullWidth?: boolean;
@@ -41,6 +43,7 @@ export const Button: React.FC<ButtonProps> = ({
   variant = 'primary',
   size = 'md',
   shape = 'rounded',
+  accentScheme = 'seeker',
   disabled = false,
   loading = false,
   fullWidth = false,
@@ -50,6 +53,7 @@ export const Button: React.FC<ButtonProps> = ({
   textStyle,
   testID,
 }) => {
+  const isWorker = accentScheme === 'worker';
   const isInteractive = !disabled && !loading;
   const reducedMotion = useReducedMotion();
   const [scale] = useState(() => new Animated.Value(1));
@@ -101,8 +105,9 @@ export const Button: React.FC<ButtonProps> = ({
           shape === 'pill' && styles.pill,
           sizeStyles[size],
           variantStyles[variant],
+          isWorker && workerVariantStyles[variant],
           fullWidth && styles.fullWidth,
-          pressed && isInteractive && pressedStyles[variant],
+          pressed && isInteractive && (isWorker ? workerPressedStyles[variant] : pressedStyles[variant]),
           disabled && styles.disabled,
         ]}
       >
@@ -112,6 +117,8 @@ export const Button: React.FC<ButtonProps> = ({
             color={
               variant === 'primary' || variant === 'danger'
                 ? Colors.textInverse
+                : isWorker
+                ? WorkerTheme.accent
                 : Colors.accent
             }
           />
@@ -123,6 +130,7 @@ export const Button: React.FC<ButtonProps> = ({
                 styles.textBase,
                 textSizeStyles[size],
                 textVariantStyles[variant],
+                isWorker && workerTextVariantStyles[variant],
                 disabled && styles.textDisabled,
                 textStyle,
               ]}
@@ -272,5 +280,54 @@ const textVariantStyles = StyleSheet.create<Record<ButtonVariant, TextStyle>>({
   },
   danger: {
     color: Colors.textInverse,
+  },
+});
+
+const workerVariantStyles = StyleSheet.create<Partial<Record<ButtonVariant, ViewStyle>>>({
+  primary: {
+    backgroundColor: WorkerTheme.accent,
+    borderColor: WorkerTheme.accent,
+  },
+  secondary: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
+  },
+  outline: {
+    backgroundColor: Colors.surface,
+    borderColor: WorkerTheme.accentBorder,
+  },
+  ghost: {
+    backgroundColor: 'transparent',
+  },
+});
+
+const workerPressedStyles = StyleSheet.create<Record<ButtonVariant, ViewStyle>>({
+  primary: {
+    backgroundColor: '#047857',
+    borderColor: '#047857',
+  },
+  secondary: {
+    backgroundColor: '#D1FAE5',
+    borderColor: WorkerTheme.accent,
+  },
+  outline: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accent,
+  },
+  ghost: {
+    backgroundColor: WorkerTheme.accentLight,
+  },
+  danger: {
+    backgroundColor: Colors.errorDark,
+    borderColor: Colors.errorDark,
+  },
+});
+
+const workerTextVariantStyles = StyleSheet.create<Partial<Record<ButtonVariant, TextStyle>>>({
+  secondary: {
+    color: WorkerTheme.accent,
+  },
+  ghost: {
+    color: WorkerTheme.accent,
   },
 });

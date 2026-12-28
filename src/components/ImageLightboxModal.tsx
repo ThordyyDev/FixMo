@@ -1,10 +1,13 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -19,7 +22,7 @@ export interface ImageLightboxModalProps {
 }
 
 /**
- * Inset-safe full-screen photo viewer.
+ * Inset-safe full-screen photo viewer with pinch-to-zoom and loading indicator.
  * Replaces ad-hoc image preview `Modal`s across request details and worker documents.
  */
 export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
@@ -29,8 +32,18 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const [loadedUri, setLoadedUri] = useState<string | null>(null);
 
   if (!uri) return null;
+
+  const loading = visible && loadedUri !== uri;
+
+  const stageWidth = Math.max(width - Spacing.md * 2, 200);
+  const stageHeight = Math.max(
+    height - Math.max(insets.top + Spacing.sm, Spacing.lg) - Math.max(insets.bottom + Spacing.lg, Spacing.xxl) - 72,
+    240
+  );
 
   return (
     <Modal
@@ -41,6 +54,13 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
       onRequestClose={onClose}
     >
       <View style={styles.backdrop}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close photo preview"
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+        />
+
         <View
           style={[
             styles.header,
@@ -60,21 +80,39 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           </Pressable>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close photo preview"
-          style={styles.imageStage}
-          onPress={onClose}
+        <View
+          style={[
+            styles.imageStage,
+            { paddingBottom: Math.max(insets.bottom + Spacing.lg, Spacing.xxl) },
+          ]}
+          pointerEvents="box-none"
         >
-          <Image
-            source={{ uri }}
-            style={[
-              styles.image,
-              { marginBottom: Math.max(insets.bottom + Spacing.lg, Spacing.xxl) },
-            ]}
-            resizeMode="contain"
-          />
-        </Pressable>
+          {loading ? (
+            <View style={styles.loadingOverlay} pointerEvents="none">
+              <ActivityIndicator size="large" color={Colors.textInverse} />
+            </View>
+          ) : null}
+
+          <ScrollView
+            style={styles.zoomScroll}
+            contentContainerStyle={styles.zoomContent}
+            maximumZoomScale={3}
+            minimumZoomScale={1}
+            centerContent
+            bouncesZoom
+            showsHorizontalScrollIndicator={false}
+            showsVerticalScrollIndicator={false}
+          >
+            <Image
+              source={{ uri }}
+              style={{ width: stageWidth, height: stageHeight }}
+              resizeMode="contain"
+              onLoadStart={() => setLoadedUri((prev) => (prev === uri ? null : prev))}
+              onLoadEnd={() => setLoadedUri(uri)}
+              onError={() => setLoadedUri(uri)}
+            />
+          </ScrollView>
+        </View>
       </View>
     </Modal>
   );
@@ -92,6 +130,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.md,
+    zIndex: 2,
   },
   title: {
     flex: 1,
@@ -116,8 +155,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: Spacing.md,
   },
-  image: {
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  zoomScroll: {
+    flex: 1,
     width: '100%',
-    height: '100%',
+  },
+  zoomContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

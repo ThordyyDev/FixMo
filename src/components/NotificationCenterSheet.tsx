@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Shadows, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 import { MotionDuration, MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
 import { hapticSelection } from '@/utils/haptics';
@@ -23,6 +23,7 @@ export interface NotificationCenterSheetProps {
   notifications: AppNotification[];
   onPressNotification: (notification: AppNotification) => void;
   onMarkAllRead: () => void;
+  accentScheme?: 'seeker' | 'worker';
 }
 
 const formatRelativeTime = (iso: string): string => {
@@ -41,9 +42,12 @@ const formatRelativeTime = (iso: string): string => {
 };
 
 const getNotifMeta = (
-  item: AppNotification
+  item: AppNotification,
+  isWorker = false
 ): { name: keyof typeof Ionicons.glyphMap; bg: string; fg: string } => {
   const titleLower = (item.title || '').toLowerCase();
+  const accentBg = isWorker ? WorkerTheme.accentLight : Colors.accentLight;
+  const accentFg = isWorker ? WorkerTheme.accent : Colors.accent;
 
   if (item.type === 'review_received' || titleLower.includes('review')) {
     return { name: 'star', bg: Colors.warningLight, fg: Colors.warning };
@@ -55,7 +59,7 @@ const getNotifMeta = (
     return { name: 'checkmark-circle', bg: Colors.successLight, fg: Colors.success };
   }
   if (titleLower.includes('started') || titleLower.includes('in service')) {
-    return { name: 'construct', bg: Colors.accentLight, fg: Colors.accent };
+    return { name: 'construct', bg: accentBg, fg: accentFg };
   }
   if (titleLower.includes('arrived') || titleLower.includes('on the way')) {
     return { name: 'navigate', bg: Colors.skyLight, fg: Colors.sky };
@@ -67,9 +71,9 @@ const getNotifMeta = (
     return { name: 'close-circle', bg: Colors.errorLight, fg: Colors.error };
   }
   if (item.type === 'request_created') {
-    return { name: 'briefcase', bg: Colors.accentLight, fg: Colors.accent };
+    return { name: 'briefcase', bg: accentBg, fg: accentFg };
   }
-  return { name: 'notifications', bg: Colors.accentLight, fg: Colors.accent };
+  return { name: 'notifications', bg: accentBg, fg: accentFg };
 };
 
 export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = ({
@@ -78,15 +82,30 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
   notifications,
   onPressNotification,
   onMarkAllRead,
+  accentScheme = 'seeker',
 }) => {
+  const isWorker = accentScheme === 'worker';
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [prevVisible, setPrevVisible] = useState(visible);
   const [translateY] = useState(() => new Animated.Value(420));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [closingLock] = useState(() => new Set<number>());
+
+  if (visible !== prevVisible) {
+    setPrevVisible(visible);
+    if (visible) {
+      setFilter('all');
+    }
+  }
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      closingLock.clear();
+      return;
+    }
+    closingLock.clear();
 
     if (reducedMotion) {
       translateY.setValue(0);
@@ -114,9 +133,11 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
         useNativeDriver: USE_NATIVE_DRIVER,
       }),
     ]).start();
-  }, [visible, reducedMotion, translateY, backdropOpacity]);
+  }, [visible, reducedMotion, translateY, backdropOpacity, closingLock]);
 
   const handleAnimatedClose = useCallback(() => {
+    if (closingLock.size > 0) return;
+    closingLock.add(1);
     if (reducedMotion) {
       onClose();
       return;
@@ -135,7 +156,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
     ]).start(() => {
       onClose();
     });
-  }, [reducedMotion, translateY, backdropOpacity, onClose]);
+  }, [closingLock, reducedMotion, translateY, backdropOpacity, onClose]);
 
   const panResponder = useMemo(
     () =>
@@ -195,8 +216,20 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             <View style={styles.headerLeft}>
               <Text style={styles.title}>Notifications</Text>
               {unreadCount > 0 ? (
-                <View style={styles.unreadCountPill}>
-                  <Text style={styles.unreadCountPillText}>{unreadCount}</Text>
+                <View
+                  style={[
+                    styles.unreadCountPill,
+                    isWorker && styles.unreadCountPillWorker,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.unreadCountPillText,
+                      isWorker && styles.unreadCountPillTextWorker,
+                    ]}
+                  >
+                    {unreadCount}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -247,7 +280,11 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                 }}
                 hitSlop={8}
               >
-                <Text style={styles.markAllText}>Mark all read</Text>
+                <Text
+                  style={[styles.markAllText, isWorker && styles.markAllTextWorker]}
+                >
+                  Mark all read
+                </Text>
               </Pressable>
             ) : null}
           </View>
@@ -272,7 +309,7 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
             </View>
           ) : (
             <FlatList
-              data={visibleItems.slice(0, 25)}
+              data={visibleItems}
               keyExtractor={(item) => item.id}
               showsVerticalScrollIndicator={false}
               ItemSeparatorComponent={() => <View style={styles.rowDivider} />}
@@ -281,14 +318,14 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
               }}
               renderItem={({ item }) => {
                 const isUnread = !item.read_at;
-                const icon = getNotifMeta(item);
+                const icon = getNotifMeta(item, isWorker);
 
                 return (
                   <Pressable
                     onPress={() => onPressNotification(item)}
                     style={({ pressed }) => [
                       styles.row,
-                      isUnread && styles.rowUnread,
+                      isUnread && (isWorker ? styles.rowUnreadWorker : styles.rowUnread),
                       pressed && styles.rowPressed,
                     ]}
                   >
@@ -311,7 +348,11 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
                       </Text>
                     </View>
 
-                    {isUnread ? <View style={styles.unreadDot} /> : null}
+                    {isUnread ? (
+                      <View
+                        style={[styles.unreadDot, isWorker && styles.unreadDotWorker]}
+                      />
+                    ) : null}
                   </Pressable>
                 );
               }}
@@ -379,11 +420,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
   },
+  unreadCountPillWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+  },
   unreadCountPillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
     fontVariant: ['tabular-nums'],
+  },
+  unreadCountPillTextWorker: {
+    color: WorkerTheme.accent,
   },
   closeBtn: {
     width: 36,
@@ -426,6 +473,9 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.bold,
     color: Colors.accent,
   },
+  markAllTextWorker: {
+    color: WorkerTheme.accent,
+  },
   headerDivider: {
     height: 1,
     backgroundColor: Colors.divider,
@@ -440,6 +490,9 @@ const styles = StyleSheet.create({
   },
   rowUnread: {
     backgroundColor: '#F4F8FF',
+  },
+  rowUnreadWorker: {
+    backgroundColor: WorkerTheme.accentLight,
   },
   rowPressed: {
     backgroundColor: Colors.surfaceHover,
@@ -493,6 +546,9 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: Colors.accent,
     marginTop: 6,
+  },
+  unreadDotWorker: {
+    backgroundColor: WorkerTheme.accent,
   },
   emptyBox: {
     alignItems: 'center',
