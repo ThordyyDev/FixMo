@@ -31,7 +31,15 @@ import {
   TextInput,
   ToastBanner,
 } from '@/components';
-import { BorderRadius, Colors, Layout, Shadows, Spacing, Typography } from '@/constants/theme';
+import {
+  BorderRadius,
+  Colors,
+  Layout,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
 import { AppNotification, WorkerReview } from '@/types';
 
 const COLOR_SWATCHES = [
@@ -116,11 +124,11 @@ export default function DesignSystemGalleryScreen() {
     <ScreenContainer scrollable padding={false}>
       <Header
         title="FixMo Design System"
-        subtitle="V3 Atmospheric Bento Gallery (__DEV__)"
+        subtitle="V3.5 Dual-Persona Bento & Dispatch Gallery (__DEV__)"
         onBack={() => router.back()}
         backButtonStyle="circle"
         showBorder
-        rightAction={<StatusBadge label="V3.0" status="accent" size="sm" />}
+        rightAction={<StatusBadge label="V3.5" status="accent" size="sm" />}
       />
 
       <View style={styles.body}>
@@ -141,7 +149,7 @@ export default function DesignSystemGalleryScreen() {
                 </View>
               }
               title="Kumusta, Maria"
-              subtitle="4 verified pros nearby ready to help"
+              subtitle="4 verified workers nearby ready to help"
               rightAction={<Avatar name="Maria Santos" size="md" isVerified />}
               overlapSlot={
                 <ScalePressable
@@ -254,6 +262,52 @@ export default function DesignSystemGalleryScreen() {
               ))}
             </View>
           </Card>
+
+          {/* V3.5 WorkerTheme + Carbon Header + DraggableMapSheet Notes */}
+          <View style={styles.v35Wrap}>
+            <View style={styles.v3HeaderPreviewWrap}>
+              <AtmosphericHeader
+                tone="carbon"
+                includeTopInset={false}
+                eyebrow={
+                  <View style={styles.v35CarbonEyebrow}>
+                    <PulseBeacon tone="success" size={7} />
+                    <Text style={styles.v35CarbonEyebrowText}>ONLINE · FIELD DISPATCH</Text>
+                  </View>
+                }
+                title="Worker Console (Carbon)"
+                subtitle="Distinct Carbon-Emerald tokens via WorkerTheme"
+              />
+            </View>
+
+            <Card variant="grouped" padding="lg">
+              <Text style={styles.cardSampleTitle}>WorkerTheme & DraggableMapSheet (V3.5)</Text>
+              <Text style={[styles.cardSampleBody, { marginTop: 4 }]}>
+                Worker screens use WorkerTheme (Carbon #0B1220 header, #0F172A dock, #059669 /
+                #34D399 emerald accents, #D97706 lead accents, 14px workbench cards).
+              </Text>
+              <View style={styles.v35SwatchRow}>
+                {[
+                  { label: 'Header', hex: WorkerTheme.headerBg },
+                  { label: 'Dock', hex: WorkerTheme.dockBg },
+                  { label: 'Emerald', hex: WorkerTheme.accentBright },
+                  { label: 'Lead', hex: WorkerTheme.leadAccent },
+                ].map((item) => (
+                  <View key={item.label} style={styles.v35SwatchChip}>
+                    <View style={[styles.v35SwatchDot, { backgroundColor: item.hex }]} />
+                    <Text style={styles.v35SwatchLabel}>{item.label}</Text>
+                  </View>
+                ))}
+              </View>
+              <Divider spacing={Spacing.md} />
+              <Text style={styles.cardSampleTitle}>DraggableMapSheet (3-Detent)</Text>
+              <Text style={[styles.cardSampleBody, { marginTop: 4 }]}>
+                Non-modal undimmed sheet over full-bleed mapContent. Detents: collapsed (132px +
+                inset, ~85% map), mid (52%), expanded (84%). Supports PanResponder fling + 1-tap
+                Full Map / Show Details pill and variant=&apos;seeker&apos; | &apos;worker&apos;.
+              </Text>
+            </Card>
+          </View>
         </View>
 
         {/* 1. Design Tokens & Color Palettes */}
@@ -991,5 +1045,53 @@ const styles = StyleSheet.create({
   v3BentoTileTitle: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
+  },
+  v35Wrap: {
+    gap: Spacing.sm,
+    marginTop: Spacing.xs,
+  },
+  v35CarbonEyebrow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: WorkerTheme.dockActiveBg,
+    borderWidth: 1,
+    borderColor: WorkerTheme.dockActiveBorder,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+  },
+  v35CarbonEyebrowText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.dockActiveTint,
+    letterSpacing: 0.5,
+  },
+  v35SwatchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs + 2,
+    marginTop: Spacing.sm,
+  },
+  v35SwatchChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: WorkerTheme.surfaceSubtle,
+    borderWidth: 1,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+  },
+  v35SwatchDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+  },
+  v35SwatchLabel: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
   },
 });

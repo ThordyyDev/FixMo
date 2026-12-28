@@ -2,7 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { BorderRadius, Colors, Layout, Shadows, Spacing, Typography } from '@/constants/theme';
+import {
+  BorderRadius,
+  Colors,
+  Layout,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
 import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ChatNotificationBanner } from '@/components';
 import { useChatNotifications, useReducedMotion } from '@/hooks';
@@ -121,7 +129,7 @@ function AnimatedWorkerTabItem({
           <Ionicons
             name={isFocused ? iconFocused : icon}
             size={20}
-            color={isFocused ? Colors.accent : Colors.textSecondary}
+            color={isFocused ? WorkerTheme.dockActiveTint : WorkerTheme.dockInactiveTint}
           />
           {badgeCount > 0 ? (
             <View style={styles.tabBadge}>
@@ -239,7 +247,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   outerWrap: {
-    backgroundColor: Colors.background,
+    backgroundColor: WorkerTheme.canvas,
     paddingHorizontal: Spacing.md,
     paddingTop: Spacing.xs,
   },
@@ -248,10 +256,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.dockBg,
     borderWidth: 1,
-    borderColor: Colors.bentoBorder,
-    borderRadius: BorderRadius.tabPill,
+    borderColor: WorkerTheme.dockBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     ...Shadows.floating,
@@ -269,7 +277,7 @@ const styles = StyleSheet.create({
     position: 'relative',
     width: 44,
     height: 28,
-    borderRadius: BorderRadius.full,
+    borderRadius: WorkerTheme.radiusPill,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -279,10 +287,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    borderRadius: BorderRadius.full,
-    backgroundColor: Colors.accentLight,
+    borderRadius: WorkerTheme.radiusPill,
+    backgroundColor: WorkerTheme.dockActiveBg,
     borderWidth: 1,
-    borderColor: Colors.accentBorder,
+    borderColor: WorkerTheme.dockActiveBorder,
   },
   tabBadge: {
     position: 'absolute',
@@ -296,7 +304,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
     borderWidth: 1.5,
-    borderColor: Colors.surface,
+    borderColor: WorkerTheme.dockBg,
   },
   tabBadgeText: {
     fontSize: 9,
@@ -311,10 +319,10 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.medium,
   },
   tabLabelActive: {
-    color: Colors.accent,
+    color: WorkerTheme.dockActiveTint,
     fontWeight: Typography.weights.bold,
   },
   tabLabelInactive: {
-    color: Colors.textSecondary,
+    color: WorkerTheme.dockInactiveTint,
   },
 });

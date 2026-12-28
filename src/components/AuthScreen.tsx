@@ -9,12 +9,16 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import { useAuth } from '@/contexts/AuthContext';
 import { validateUsername } from '@/services/profile';
-import { Button } from './Button';
+import { AtmosphericHeader } from './AtmosphericHeader';
+import { PulseBeacon } from './PulseBeacon';
+import { ScalePressable } from './ScalePressable';
+import { StaggerReveal } from './StaggerReveal';
 import { TextInput } from './TextInput';
 
 export interface AuthScreenProps {
@@ -23,7 +27,38 @@ export interface AuthScreenProps {
 
 type AuthStep = 'welcome' | 'options' | 'email-login' | 'email-signup';
 
+const WELCOME_HIGHLIGHTS: {
+  icon: keyof typeof Ionicons.glyphMap;
+  iconBg: string;
+  iconColor: string;
+  title: string;
+  description: string;
+}[] = [
+  {
+    icon: 'scan-outline',
+    iconBg: 'rgba(37, 99, 235, 0.24)',
+    iconColor: '#60A5FA',
+    title: 'AI Damage Scan',
+    description: 'Snap a photo for instant issue analysis & fair estimate',
+  },
+  {
+    icon: 'shield-checkmark-outline',
+    iconBg: 'rgba(18, 183, 106, 0.22)',
+    iconColor: '#34D399',
+    title: 'Barangay-Verified Workers',
+    description: 'Cleared local plumbers, electricians & repair technicians',
+  },
+  {
+    icon: 'navigate-outline',
+    iconBg: 'rgba(14, 165, 233, 0.22)',
+    iconColor: '#38BDF8',
+    title: 'Live Map Tracking',
+    description: 'Follow worker arrival and job updates across Tinago',
+  },
+];
+
 export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' }) => {
+  const insets = useSafeAreaInsets();
   const { signIn, signUp, signInWithGoogle } = useAuth();
 
   const [step, setStep] = useState<AuthStep>(
@@ -128,115 +163,120 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
     }
   };
 
-  // ==================== STEP 1: MOVEIT-INSPIRED WELCOME LANDING ====================
+  // ==================== STEP 1: V3.5 ATMOSPHERIC WELCOME ====================
   if (step === 'welcome') {
     return (
       <View style={styles.welcomeRoot}>
-        <SafeAreaView edges={['top', 'left', 'right']} style={styles.welcomeHero}>
-          <View style={styles.brandBlock}>
+        {/* Full-bleed atmospheric deep-navy canvas with layered orbs */}
+        <View style={styles.welcomeAtmosphere} pointerEvents="none">
+          <View style={styles.welcomeMidWash} />
+          <View style={styles.welcomeOrbCobalt} />
+          <View style={styles.welcomeOrbEmerald} />
+        </View>
+
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.welcomeHeroScroll,
+            { paddingTop: Math.max(insets.top, Spacing.lg) + Spacing.md },
+          ]}
+          showsVerticalScrollIndicator={false}
+          bounces={false}
+        >
+          {/* Brand emblem + live Barangay Tinago pill */}
+          <View style={styles.welcomeBrandGroup}>
             <View style={styles.brandRow}>
               <View style={styles.brandIconBox}>
-                <Ionicons name="construct-outline" size={22} color={Colors.textInverse} />
+                <Ionicons name="construct" size={22} color={Colors.textInverse} />
               </View>
               <Text style={styles.brandWordmark}>FixMo</Text>
             </View>
-            <Text style={styles.brandSubtitle}>Barangay Tinago, Cebu City</Text>
-          </View>
 
-          {/* Subtle minimalist skyline silhouette */}
-          <View style={styles.skylineWrap} pointerEvents="none">
-            <View style={styles.skylineRow}>
-              <View style={[styles.skylineBar, { height: 42 }]} />
-              <View style={[styles.skylineBar, { height: 74 }]} />
-              <View style={[styles.skylineBar, { height: 34 }]} />
-              <View style={[styles.skylineBar, { height: 92 }]} />
-              <View style={[styles.skylineBar, { height: 56 }]} />
-              <View style={[styles.skylineBar, { height: 108 }]} />
-              <View style={[styles.skylineBar, { height: 64 }]} />
-              <View style={[styles.skylineBar, { height: 82 }]} />
-              <View style={[styles.skylineBar, { height: 48 }]} />
+            <View style={styles.liveLocationPill}>
+              <PulseBeacon tone="success" size={7} />
+              <Text style={styles.liveLocationText}>Barangay Tinago, Cebu City</Text>
             </View>
           </View>
-        </SafeAreaView>
 
-        <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.welcomeSheet}>
-          <Pressable
+          {/* Hero headline */}
+          <View style={styles.welcomeHeadlineBlock}>
+            <Text style={styles.welcomeHeadline}>Home repairs made simple & verified</Text>
+            <Text style={styles.welcomeSubheadline}>
+              Connect with trusted local workers in minutes — backed by Barangay verification.
+            </Text>
+          </View>
+
+          {/* 3 Staggered Value-Prop Rows */}
+          <View style={styles.highlightsList}>
+            {WELCOME_HIGHLIGHTS.map((item, idx) => (
+              <StaggerReveal key={item.title} index={idx} delayStep={55}>
+                <View style={styles.highlightRow}>
+                  <View style={[styles.highlightIconBox, { backgroundColor: item.iconBg }]}>
+                    <Ionicons name={item.icon} size={18} color={item.iconColor} />
+                  </View>
+                  <View style={styles.highlightTextCol}>
+                    <Text style={styles.highlightTitle}>{item.title}</Text>
+                    <Text style={styles.highlightDesc}>{item.description}</Text>
+                  </View>
+                </View>
+              </StaggerReveal>
+            ))}
+          </View>
+        </ScrollView>
+
+        {/* Elevated Bottom Action Sheet */}
+        <View
+          style={[
+            styles.welcomeSheet,
+            { paddingBottom: Math.max(insets.bottom, Spacing.lg) + Spacing.xs },
+          ]}
+        >
+          {errorMessage ? (
+            <View style={styles.errorBannerCompact}>
+              <Ionicons name="alert-circle" size={16} color={Colors.error} />
+              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          <ScalePressable
             accessibilityRole="button"
+            accessibilityLabel="Log In"
+            haptic="light"
+            pressedScale={MotionScalePress.cardPressedScale}
             onPress={() => {
               clearFeedback();
               setStep('options');
             }}
-            style={({ pressed }) => [
-              styles.welcomePrimaryBtn,
-              pressed && styles.pressedScale,
-            ]}
+            contentStyle={styles.primaryCtaBtn}
           >
-            <Text style={styles.welcomePrimaryBtnText}>Log In</Text>
-          </Pressable>
+            <Text style={styles.primaryCtaText}>Log In</Text>
+            <Ionicons name="arrow-forward" size={17} color={Colors.textInverse} />
+          </ScalePressable>
 
-          <Pressable
+          <ScalePressable
             accessibilityRole="button"
+            accessibilityLabel="Create Account"
+            haptic="selection"
+            pressedScale={MotionScalePress.cardPressedScale}
             onPress={() => {
               clearFeedback();
               setStep('email-signup');
             }}
-            style={({ pressed }) => [
-              styles.welcomeSecondaryBtn,
-              pressed && styles.pressedScale,
-            ]}
+            contentStyle={styles.secondaryCtaBtn}
           >
-            <Text style={styles.welcomeSecondaryBtnText}>Sign Up</Text>
-          </Pressable>
-        </SafeAreaView>
-      </View>
-    );
-  }
+            <Text style={styles.secondaryCtaText}>Create Account</Text>
+          </ScalePressable>
 
-  // ==================== STEP 2: DARK NAVY LOGIN OPTIONS ====================
-  if (step === 'options') {
-    return (
-      <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.optionsRoot}>
-        <View>
-          <View style={styles.optionsTopBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back to Welcome"
-              onPress={() => setStep('welcome')}
-              style={styles.optionsBackBtn}
-              hitSlop={12}
-            >
-              <Ionicons name="chevron-back" size={26} color={Colors.textInverse} />
-            </Pressable>
-          </View>
-
-          <View style={styles.optionsBrandBlock}>
-            <View style={styles.brandRow}>
-              <View style={styles.brandIconBox}>
-                <Ionicons name="construct-outline" size={22} color={Colors.textInverse} />
-              </View>
-              <Text style={styles.brandWordmark}>FixMo</Text>
-            </View>
-            <Text style={styles.brandSubtitle}>Official Barangay Tinago Network</Text>
-          </View>
-        </View>
-
-        <View style={styles.optionsActions}>
-          {errorMessage ? (
-            <View style={styles.optionsErrorBanner}>
-              <Ionicons name="alert-circle" size={16} color="#FCA5A5" />
-              <Text style={styles.optionsErrorText}>{errorMessage}</Text>
-            </View>
-          ) : null}
-
-          <Pressable
+          <ScalePressable
             accessibilityRole="button"
-            accessibilityLabel="Continue With Google"
+            accessibilityLabel="Continue with Google"
+            haptic="selection"
             disabled={googleSubmitting}
+            pressedScale={MotionScalePress.cardPressedScale}
             onPress={handleGoogleSignIn}
-            style={({ pressed }) => [
-              styles.whitePillBtn,
+            contentStyle={[
+              styles.googleCtaBtn,
               googleSubmitting && styles.btnDisabled,
-              pressed && styles.pressedScale,
             ]}
           >
             {googleSubmitting ? (
@@ -244,192 +284,359 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ initialMode = 'login' })
             ) : (
               <Ionicons name="logo-google" size={18} color="#EA4335" />
             )}
-            <Text style={styles.whitePillBtnText}>
-              {googleSubmitting ? 'Connecting to Google...' : 'Continue With Google'}
+            <Text style={styles.googleCtaText}>
+              {googleSubmitting ? 'Connecting to Google...' : 'Continue with Google'}
             </Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Continue With Email"
-            disabled={googleSubmitting}
-            onPress={() => {
-              clearFeedback();
-              setStep('email-login');
-            }}
-            style={({ pressed }) => [styles.whitePillBtn, pressed && styles.pressedScale]}
-          >
-            <Ionicons name="mail-outline" size={18} color={Colors.textPrimary} />
-            <Text style={styles.whitePillBtnText}>Continue With Email</Text>
-          </Pressable>
-
-          <View style={styles.orRow}>
-            <View style={styles.orLine} />
-            <Text style={styles.orText}>or</Text>
-            <View style={styles.orLine} />
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Create Account with Email"
-            disabled={googleSubmitting}
-            onPress={() => {
-              clearFeedback();
-              setStep('email-signup');
-            }}
-            style={({ pressed }) => [styles.cobaltPillBtn, pressed && styles.pressedScale]}
-          >
-            <Ionicons name="person-add-outline" size={17} color={Colors.textInverse} />
-            <Text style={styles.cobaltPillBtnText}>Sign Up With Email</Text>
-          </Pressable>
+          </ScalePressable>
         </View>
-      </SafeAreaView>
+      </View>
     );
   }
 
-  // ==================== STEP 3: CLEAN WHITE EMAIL LOGIN / SIGN UP ====================
+  // ==================== STEP 2: CURVED HEADER + ELEVATED OPTIONS CARD ====================
+  if (step === 'options') {
+    return (
+      <View style={styles.screenCanvas}>
+        <ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.authScrollContent,
+            { paddingBottom: Math.max(insets.bottom, Spacing.xl) },
+          ]}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          <AtmosphericHeader
+            tone="navy"
+            eyebrow={
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Back to Welcome"
+                haptic="selection"
+                onPress={() => {
+                  clearFeedback();
+                  setStep('welcome');
+                }}
+                contentStyle={styles.headerBackChip}
+              >
+                <Ionicons name="chevron-back" size={18} color={Colors.textInverse} />
+                <Text style={styles.headerBackText}>Back</Text>
+              </ScalePressable>
+            }
+            title="Sign in to FixMo"
+            subtitle="Choose how you want to access the Barangay Tinago repair network."
+            overlapSlot={
+              <View style={styles.elevatedCard}>
+                {errorMessage ? (
+                  <View style={styles.errorBanner}>
+                    <Ionicons name="alert-circle" size={16} color={Colors.error} />
+                    <Text style={styles.errorBannerText}>{errorMessage}</Text>
+                  </View>
+                ) : null}
+
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue with Google"
+                  haptic="light"
+                  disabled={googleSubmitting}
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  onPress={handleGoogleSignIn}
+                  contentStyle={[
+                    styles.googleCtaBtn,
+                    googleSubmitting && styles.btnDisabled,
+                  ]}
+                >
+                  {googleSubmitting ? (
+                    <ActivityIndicator size="small" color={Colors.accent} />
+                  ) : (
+                    <Ionicons name="logo-google" size={18} color="#EA4335" />
+                  )}
+                  <Text style={styles.googleCtaText}>
+                    {googleSubmitting ? 'Connecting to Google...' : 'Continue with Google'}
+                  </Text>
+                </ScalePressable>
+
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue with Email"
+                  haptic="light"
+                  disabled={googleSubmitting}
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  onPress={() => {
+                    clearFeedback();
+                    setStep('email-login');
+                  }}
+                  contentStyle={styles.primaryCtaBtn}
+                >
+                  <Ionicons name="mail-outline" size={18} color={Colors.textInverse} />
+                  <Text style={styles.primaryCtaText}>Continue with Email</Text>
+                </ScalePressable>
+
+                <View style={styles.orRow}>
+                  <View style={styles.orLine} />
+                  <Text style={styles.orText}>New to FixMo?</Text>
+                  <View style={styles.orLine} />
+                </View>
+
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Create Account with Email"
+                  haptic="selection"
+                  disabled={googleSubmitting}
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  onPress={() => {
+                    clearFeedback();
+                    setStep('email-signup');
+                  }}
+                  contentStyle={styles.secondaryCtaBtn}
+                >
+                  <Ionicons name="person-add-outline" size={17} color={Colors.accent} />
+                  <Text style={styles.secondaryCtaText}>Create Account with Email</Text>
+                </ScalePressable>
+              </View>
+            }
+          />
+
+          <View style={styles.trustFooter}>
+            <Ionicons name="shield-checkmark-outline" size={14} color={Colors.textTertiary} />
+            <Text style={styles.trustFooterText}>
+              Official Barangay Tinago Skilled Trades Utility
+            </Text>
+          </View>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // ==================== STEP 3: CURVED HEADER + ELEVATED EMAIL LOGIN / SIGN UP ====================
   const isSignUp = step === 'email-signup';
 
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.formRoot}>
-      <KeyboardAvoidingView
+    <KeyboardAvoidingView
+      style={styles.screenCanvas}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        contentContainerStyle={[
+          styles.authScrollContent,
+          { paddingBottom: Math.max(insets.bottom, Spacing.xl) },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.formHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-            onPress={() => {
-              clearFeedback();
-              setStep(isSignUp ? 'welcome' : 'options');
-            }}
-            style={styles.circleBackBtn}
-            hitSlop={8}
-          >
-            <Ionicons name="chevron-back" size={20} color={Colors.textPrimary} />
-          </Pressable>
-          <Text style={styles.formHeaderTitle}>{isSignUp ? 'Get Started' : 'Log In'}</Text>
-          <View style={styles.headerSpacer} />
-        </View>
+        <AtmosphericHeader
+          tone="navy"
+          eyebrow={
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              haptic="selection"
+              onPress={() => {
+                clearFeedback();
+                setStep(isSignUp ? 'welcome' : 'options');
+              }}
+              contentStyle={styles.headerBackChip}
+            >
+              <Ionicons name="chevron-back" size={18} color={Colors.textInverse} />
+              <Text style={styles.headerBackText}>Back</Text>
+            </ScalePressable>
+          }
+          title={isSignUp ? 'Create your account' : 'Welcome back'}
+          subtitle={
+            isSignUp
+              ? 'Join Barangay Tinago residents and verified local workers.'
+              : 'Sign in with your registered email and password.'
+          }
+          overlapSlot={
+            <View style={styles.elevatedCard}>
+              {errorMessage ? (
+                <View style={styles.errorBanner}>
+                  <Ionicons name="alert-circle" size={16} color={Colors.error} />
+                  <Text style={styles.errorBannerText}>{errorMessage}</Text>
+                </View>
+              ) : null}
 
-        <ScrollView
-          contentContainerStyle={styles.formScroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <Text style={styles.formHeading}>
-            {isSignUp ? 'Create your FixMo account' : 'Welcome back to FixMo'}
-          </Text>
-          <Text style={styles.formSubheading}>
-            {isSignUp
-              ? 'Join Barangay Tinago residents and verified skilled workers.'
-              : 'Sign in with your registered email and password.'}
-          </Text>
+              {successMessage ? (
+                <View style={styles.successBanner}>
+                  <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
+                  <Text style={styles.successBannerText}>{successMessage}</Text>
+                </View>
+              ) : null}
 
-          {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Ionicons name="alert-circle" size={16} color={Colors.error} />
-              <Text style={styles.errorBannerText}>{errorMessage}</Text>
-            </View>
-          ) : null}
-
-          {successMessage ? (
-            <View style={styles.successBanner}>
-              <Ionicons name="checkmark-circle" size={16} color={Colors.success} />
-              <Text style={styles.successBannerText}>{successMessage}</Text>
-            </View>
-          ) : null}
-
-          {isSignUp ? (
-            <TextInput
-              label="Username"
-              placeholder="e.g. juan_tinago"
-              value={username}
-              onChangeText={setUsername}
-              autoCapitalize="none"
-              autoCorrect={false}
-              containerStyle={styles.inputGap}
-            />
-          ) : null}
-
-          <TextInput
-            label="Email Address"
-            placeholder="name@example.com"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            containerStyle={styles.inputGap}
-          />
-
-          <TextInput
-            label="Password"
-            placeholder="Enter your password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            rightIcon={
-              <Pressable onPress={() => setShowPassword((prev) => !prev)} hitSlop={8}>
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={19}
-                  color={Colors.textSecondary}
+              {isSignUp ? (
+                <TextInput
+                  label="Username"
+                  surface="subtle"
+                  placeholder="e.g. juan_tinago"
+                  value={username}
+                  onChangeText={(text) => {
+                    setUsername(text);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  leftIcon={
+                    <Ionicons name="at-outline" size={17} color={Colors.textSecondary} />
+                  }
+                  containerStyle={styles.inputGap}
                 />
+              ) : null}
+
+              <TextInput
+                label="Email Address"
+                surface="subtle"
+                placeholder="name@example.com"
+                value={email}
+                onChangeText={(text) => {
+                  setEmail(text);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                leftIcon={
+                  <Ionicons name="mail-outline" size={17} color={Colors.textSecondary} />
+                }
+                containerStyle={styles.inputGap}
+              />
+
+              <TextInput
+                label="Password"
+                surface="subtle"
+                placeholder="Enter your password"
+                value={password}
+                onChangeText={(text) => {
+                  setPassword(text);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                leftIcon={
+                  <Ionicons name="lock-closed-outline" size={17} color={Colors.textSecondary} />
+                }
+                rightIcon={
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                      size={19}
+                      color={Colors.textSecondary}
+                    />
+                  </Pressable>
+                }
+                containerStyle={styles.inputGap}
+              />
+
+              {isSignUp ? (
+                <TextInput
+                  label="Confirm Password"
+                  surface="subtle"
+                  placeholder="Re-enter your password"
+                  value={confirmPassword}
+                  onChangeText={(text) => {
+                    setConfirmPassword(text);
+                    if (errorMessage) setErrorMessage(null);
+                  }}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  leftIcon={
+                    <Ionicons
+                      name="shield-checkmark-outline"
+                      size={17}
+                      color={Colors.textSecondary}
+                    />
+                  }
+                  containerStyle={styles.inputGap}
+                />
+              ) : null}
+
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel={isSignUp ? 'Create Account' : 'Log In'}
+                haptic="light"
+                disabled={submitting || googleSubmitting}
+                pressedScale={MotionScalePress.cardPressedScale}
+                onPress={isSignUp ? handleSignUp : handleSignIn}
+                contentStyle={[
+                  styles.primaryCtaBtn,
+                  styles.submitBtnGap,
+                  submitting && styles.btnDisabled,
+                ]}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color={Colors.textInverse} />
+                ) : null}
+                <Text style={styles.primaryCtaText}>
+                  {submitting
+                    ? isSignUp
+                      ? 'Creating Account...'
+                      : 'Signing In...'
+                    : isSignUp
+                    ? 'Create Account'
+                    : 'Log In'}
+                </Text>
+              </ScalePressable>
+
+              <View style={styles.orRow}>
+                <View style={styles.orLine} />
+                <Text style={styles.orText}>or</Text>
+                <View style={styles.orLine} />
+              </View>
+
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Continue with Google"
+                haptic="selection"
+                disabled={googleSubmitting || submitting}
+                pressedScale={MotionScalePress.cardPressedScale}
+                onPress={handleGoogleSignIn}
+                contentStyle={[
+                  styles.googleCtaBtn,
+                  googleSubmitting && styles.btnDisabled,
+                ]}
+              >
+                {googleSubmitting ? (
+                  <ActivityIndicator size="small" color={Colors.accent} />
+                ) : (
+                  <Ionicons name="logo-google" size={18} color="#EA4335" />
+                )}
+                <Text style={styles.googleCtaText}>
+                  {googleSubmitting ? 'Connecting to Google...' : 'Continue with Google'}
+                </Text>
+              </ScalePressable>
+
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  clearFeedback();
+                  setStep(isSignUp ? 'email-login' : 'email-signup');
+                }}
+                style={styles.switchStepRow}
+              >
+                <Text style={styles.switchStepText}>
+                  {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
+                  <Text style={styles.switchStepAccent}>
+                    {isSignUp ? 'Log In' : 'Sign Up'}
+                  </Text>
+                </Text>
               </Pressable>
-            }
-            containerStyle={styles.inputGap}
-          />
+            </View>
+          }
+        />
 
-          {isSignUp ? (
-            <TextInput
-              label="Confirm Password"
-              placeholder="Re-enter your password"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              containerStyle={styles.inputGap}
-            />
-          ) : null}
-
-          <Button
-            title={isSignUp ? 'Create Account' : 'Log In'}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={submitting}
-            disabled={submitting}
-            onPress={isSignUp ? handleSignUp : handleSignIn}
-            style={styles.submitPillBtn}
-          />
-
-          <Pressable
-            onPress={() => {
-              clearFeedback();
-              setStep(isSignUp ? 'email-login' : 'email-signup');
-            }}
-            style={styles.switchStepRow}
-          >
-            <Text style={styles.switchStepText}>
-              {isSignUp ? 'Already have an account? ' : "Don't have an account? "}
-              <Text style={styles.switchStepAccent}>
-                {isSignUp ? 'Log In' : 'Sign Up'}
-              </Text>
-            </Text>
-          </Pressable>
-        </ScrollView>
-
-        <View style={styles.formFooter}>
+        <View style={styles.trustFooter}>
           <Ionicons name="shield-checkmark-outline" size={14} color={Colors.textTertiary} />
-          <Text style={styles.formFooterText}>
+          <Text style={styles.trustFooterText}>
             Official Barangay Tinago Skilled Trades Utility
           </Text>
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 };
 
@@ -437,25 +644,65 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  pressedScale: {
-    opacity: 0.9,
-    transform: [{ scale: 0.985 }],
+  screenCanvas: {
+    flex: 1,
+    backgroundColor: Colors.background,
   },
-  // Welcome Step
+  authScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+  },
+  // ==================== WELCOME ====================
   welcomeRoot: {
     flex: 1,
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.heroNavy,
   },
-  welcomeHero: {
-    flex: 1,
-    backgroundColor: Colors.heroDark,
-    justifyContent: 'space-between',
+  welcomeAtmosphere: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     overflow: 'hidden',
   },
-  brandBlock: {
-    paddingTop: Spacing.huge + 16,
-    alignItems: 'center',
-    gap: Spacing.xs,
+  welcomeMidWash: {
+    position: 'absolute',
+    top: -40,
+    left: -30,
+    right: -30,
+    height: '58%',
+    backgroundColor: Colors.heroIndigo,
+    opacity: 0.65,
+    borderBottomLeftRadius: 140,
+    borderBottomRightRadius: 140,
+  },
+  welcomeOrbCobalt: {
+    position: 'absolute',
+    top: -70,
+    right: -60,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: Colors.orbCobalt,
+  },
+  welcomeOrbEmerald: {
+    position: 'absolute',
+    top: 210,
+    left: -80,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: Colors.orbEmerald,
+  },
+  welcomeHeroScroll: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.xl,
+    paddingBottom: Spacing.xl,
+    gap: Spacing.lg,
+  },
+  welcomeBrandGroup: {
+    gap: Spacing.sm + 2,
   },
   brandRow: {
     flexDirection: 'row',
@@ -463,218 +710,209 @@ const styles = StyleSheet.create({
     gap: Spacing.sm + 2,
   },
   brandIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: BorderRadius.md + 2,
+    width: 44,
+    height: 44,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Shadows.subtle,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.22)',
+    ...Shadows.glowAccent,
   },
   brandWordmark: {
-    fontSize: 32,
+    fontSize: 30,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+    letterSpacing: -0.6,
+  },
+  liveLocationPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+  },
+  liveLocationText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.heroTextSubtle,
+  },
+  welcomeHeadlineBlock: {
+    gap: Spacing.xs + 2,
+  },
+  welcomeHeadline: {
+    fontSize: Typography.sizes.display,
+    lineHeight: Typography.lineHeights.display,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
     letterSpacing: -0.5,
   },
-  brandSubtitle: {
-    fontSize: Typography.sizes.xs,
-    color: '#CBD5E1',
-    fontWeight: Typography.weights.medium,
+  welcomeSubheadline: {
+    fontSize: Typography.sizes.sm,
+    lineHeight: Typography.lineHeights.sm,
+    color: Colors.heroTextMuted,
   },
-  skylineWrap: {
-    width: '100%',
-    paddingHorizontal: Spacing.md,
+  highlightsList: {
+    gap: Spacing.sm + 2,
   },
-  skylineRow: {
+  highlightRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    gap: 6,
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm + 3,
   },
-  skylineBar: {
+  highlightIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: BorderRadius.md,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  highlightTextCol: {
     flex: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
-    borderTopLeftRadius: 6,
-    borderTopRightRadius: 6,
+    gap: 1,
+  },
+  highlightTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  highlightDesc: {
+    fontSize: Typography.sizes.xs,
+    lineHeight: Typography.lineHeights.xs,
+    color: Colors.heroTextMuted,
   },
   welcomeSheet: {
     backgroundColor: Colors.surface,
-    borderTopLeftRadius: BorderRadius.xxl,
-    borderTopRightRadius: BorderRadius.xxl,
-    marginTop: -20,
-    paddingHorizontal: Spacing.xxl,
+    borderTopLeftRadius: BorderRadius.hero,
+    borderTopRightRadius: BorderRadius.hero,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.xl,
     paddingTop: Spacing.xl,
-    paddingBottom: Spacing.xxl,
     gap: Spacing.sm + 2,
+    ...Shadows.sheet,
   },
-  welcomePrimaryBtn: {
-    backgroundColor: Colors.textPrimary,
-    borderRadius: BorderRadius.full,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  welcomePrimaryBtnText: {
-    color: Colors.textInverse,
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-  },
-  welcomeSecondaryBtn: {
-    backgroundColor: Colors.accentLight,
-    borderRadius: BorderRadius.full,
-    paddingVertical: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  welcomeSecondaryBtnText: {
-    color: Colors.accent,
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-  },
-  // Options Step
-  optionsRoot: {
-    flex: 1,
-    backgroundColor: Colors.heroDark,
-    justifyContent: 'space-between',
-  },
-  optionsTopBar: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-  },
-  optionsBackBtn: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  optionsBrandBlock: {
-    paddingTop: Spacing.huge + 8,
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  optionsActions: {
-    paddingHorizontal: Spacing.xxl,
-    paddingBottom: Spacing.xxxl,
-    gap: Spacing.md,
-  },
-  optionsErrorBanner: {
+  // ==================== SHARED BUTTONS & CARDS ====================
+  headerBackChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.sm,
-    backgroundColor: 'rgba(239, 68, 68, 0.16)',
+    gap: 4,
+    backgroundColor: Colors.heroSurface,
     borderWidth: 1,
-    borderColor: 'rgba(248, 113, 113, 0.4)',
-    borderRadius: BorderRadius.md,
-    padding: Spacing.md,
-  },
-  optionsErrorText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: '#FECACA',
-    lineHeight: Typography.lineHeights.xs,
-  },
-  btnDisabled: {
-    opacity: 0.7,
-  },
-  whitePillBtn: {
-    backgroundColor: Colors.surface,
+    borderColor: Colors.heroBorder,
     borderRadius: BorderRadius.full,
-    paddingVertical: 14,
+    paddingLeft: Spacing.xs + 2,
+    paddingRight: Spacing.md,
+    paddingVertical: 6,
+  },
+  headerBackText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
+  },
+  elevatedCard: {
+    backgroundColor: Colors.surface,
+    borderRadius: BorderRadius.xxl,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    padding: Spacing.xl,
+    gap: Spacing.sm + 2,
+    ...Shadows.elevated,
+  },
+  primaryCtaBtn: {
+    height: 50,
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    ...Shadows.glowAccent,
+  },
+  primaryCtaText: {
+    color: Colors.textInverse,
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+  },
+  secondaryCtaBtn: {
+    height: 48,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+  },
+  secondaryCtaText: {
+    color: Colors.accent,
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+  },
+  googleCtaBtn: {
+    height: 48,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.borderStrong,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm + 2,
     ...Shadows.subtle,
   },
-  whitePillBtnText: {
+  googleCtaText: {
     color: Colors.textPrimary,
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
   },
-  cobaltPillBtn: {
-    backgroundColor: Colors.accent,
-    borderRadius: BorderRadius.full,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.sm,
-  },
-  cobaltPillBtnText: {
-    color: Colors.textInverse,
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
+  btnDisabled: {
+    opacity: 0.7,
   },
   orRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    paddingVertical: 2,
+    paddingVertical: Spacing.xs,
   },
   orLine: {
     flex: 1,
     height: 1,
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    backgroundColor: Colors.border,
   },
   orText: {
     fontSize: Typography.sizes.xs,
-    color: '#94A3B8',
-  },
-  // Email Form Step
-  formRoot: {
-    flex: 1,
-    backgroundColor: Colors.surface,
-  },
-  formHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.sm + 2,
-  },
-  circleBackBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: Colors.background,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  formHeaderTitle: {
-    fontSize: Typography.sizes.md,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  headerSpacer: {
-    width: 36,
-  },
-  formScroll: {
-    paddingHorizontal: Spacing.xl,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.xxl,
-  },
-  formHeading: {
-    fontSize: Typography.sizes.xl,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    marginBottom: 4,
-  },
-  formSubheading: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.sm,
-    marginBottom: Spacing.xl,
+    fontWeight: Typography.weights.medium,
+    color: Colors.textTertiary,
   },
   inputGap: {
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
   },
-  submitPillBtn: {
-    marginTop: Spacing.sm,
-    borderRadius: BorderRadius.full,
+  submitBtnGap: {
+    marginTop: Spacing.xs,
   },
   switchStepRow: {
-    marginTop: Spacing.lg,
+    marginTop: Spacing.xs,
     alignItems: 'center',
     paddingVertical: Spacing.xs,
   },
@@ -684,7 +922,7 @@ const styles = StyleSheet.create({
   },
   switchStepAccent: {
     color: Colors.accent,
-    fontWeight: Typography.weights.semibold,
+    fontWeight: Typography.weights.bold,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -695,12 +933,23 @@ const styles = StyleSheet.create({
     borderColor: Colors.errorBorder,
     borderRadius: BorderRadius.md,
     padding: Spacing.md,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
+  },
+  errorBannerCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Colors.errorLight,
+    borderWidth: 1,
+    borderColor: Colors.errorBorder,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.sm + 2,
   },
   errorBannerText: {
     flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.errorDark,
+    lineHeight: Typography.lineHeights.xs,
   },
   successBanner: {
     flexDirection: 'row',
@@ -711,22 +960,25 @@ const styles = StyleSheet.create({
     borderColor: Colors.successBorder,
     borderRadius: BorderRadius.md,
     padding: Spacing.md,
-    marginBottom: Spacing.md,
+    marginBottom: Spacing.xs,
   },
   successBannerText: {
     flex: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.successDark,
+    lineHeight: Typography.lineHeights.xs,
   },
-  formFooter: {
+  trustFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: Spacing.md,
+    paddingTop: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
   },
-  formFooterText: {
+  trustFooterText: {
     fontSize: Typography.sizes.xxs,
     color: Colors.textTertiary,
+    fontWeight: Typography.weights.medium,
   },
 });

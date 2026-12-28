@@ -223,3 +223,35 @@ export const Layout = {
   floatingTabBarHeight: 62,
   floatingTabFabOverhang: 24,
 };
+
+/**
+ * FixMo V3.5 — Worker Field Dispatch Console Theme Tokens
+ *
+ * Distinct Carbon-Slate + Emerald + Amber palette for Skilled Workers,
+ * intentionally separated from the Seeker Cobalt Marketplace identity.
+ */
+export const WorkerTheme = {
+  headerBg: '#0B1220',
+  headerLayer: '#111C30',
+  canvas: '#F1F5F9',
+  surface: '#FFFFFF',
+  surfaceSubtle: '#F8FAFC',
+  border: '#DCE3EE',
+  borderStrong: '#CBD5E1',
+  dockBg: '#0F172A',
+  dockBorder: 'rgba(255,255,255,0.10)',
+  dockActiveBg: 'rgba(16,185,129,0.18)',
+  dockActiveBorder: 'rgba(16,185,129,0.40)',
+  dockActiveTint: '#34D399',
+  dockInactiveTint: '#94A3B8',
+  accent: '#059669',
+  accentBright: '#10B981',
+  accentLight: '#ECFDF5',
+  accentBorder: '#A7F3D0',
+  leadAccent: '#D97706',
+  leadLight: '#FFFBEB',
+  leadBorder: '#FDE68A',
+  radiusCard: 14,
+  radiusTile: 12,
+  radiusPill: 10,
+} as const;

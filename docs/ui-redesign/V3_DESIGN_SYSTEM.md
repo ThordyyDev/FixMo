@@ -64,7 +64,7 @@ import { AtmosphericHeader, PulseBeacon, ScalePressable } from '@/components';
     </View>
   }
   title="Kumusta, Juan"
-  subtitle="Trusted neighborhood repair pros nearby"
+  subtitle="Trusted neighborhood repair workers nearby"
   rightAction={<Avatar name="Juan" size="md" />}
   overlapSlot={
     <ScalePressable onPress={onSearch} haptic="selection" contentStyle={styles.searchBridge}>
@@ -73,7 +73,8 @@ import { AtmosphericHeader, PulseBeacon, ScalePressable } from '@/components';
   }
 />
 ```
-- **Props:** `title?`, `subtitle?`, `eyebrow?`, `rightAction?`, `children?`, `overlapSlot?`, `tone?: 'navy' | 'indigo' | 'emerald'`, `includeTopInset?: boolean` (default `true`), `roundedBottom?: boolean` (default `true`), `style?`.
+- **Props:** `title?`, `subtitle?`, `eyebrow?`, `rightAction?`, `children?`, `overlapSlot?`, `tone?: 'navy' | 'indigo' | 'emerald' | 'carbon'`, `includeTopInset?: boolean` (default `true`), `roundedBottom?: boolean` (default `true`), `style?`.
+- **`tone="carbon"` (V3.5 Worker Field Dispatch):** Uses `WorkerTheme.headerBg` (`#0B1220`), `WorkerTheme.headerLayer` (`#111C30`), emerald + subtle slate-cyan orbs, and a sharper `BorderRadius.bento` (`20px`) bottom curve.
 - Note: When placing `AtmosphericHeader` at the top of a screen inside `ScreenContainer`, pass `edges={[]}` or `edges={['bottom']}` on `ScreenContainer` (or set `includeTopInset={false}` if `ScreenContainer` already applies top safe area) so top safe-area padding is never double-applied!
 
 ### `StaggerReveal`
@@ -136,3 +137,53 @@ Both `src/app/(seeker)/_layout.tsx` and `src/app/(worker)/_layout.tsx` now featu
 - Spring-animated active pill backgrounds (`MotionSpring.tabIndicator`) and tactile press scale (`MotionSpring.press`).
 - Seeker center AI Scan FAB upgraded with `Shadows.glowAccent`, crisp inner highlight ring, and `MotionScalePress.fabPressedScale`.
 - Exact V2 geometry preserved (`Layout.floatingTabBarHeight = 62`, `Layout.floatingTabFabOverhang = 24`), so `useFloatingTabClearance({ hasFabOverhang })` works out of the box with zero regressions.
+- **V3.5 Worker Floating Dispatch Dock (`(worker)/_layout.tsx`):** Dark Carbon dock (`WorkerTheme.dockBg` `#0F172A`, `WorkerTheme.dockBorder`, emerald active pill `WorkerTheme.dockActiveBg` / `WorkerTheme.dockActiveBorder`, `#34D399` active icon/label, `#94A3B8` inactive icon/label, `BorderRadius.bento` pill bar).
+
+---
+
+## 6. V3.5 Additions: `WorkerTheme` & `DraggableMapSheet`
+
+### `WorkerTheme` (`@/constants/theme`)
+Dedicated Carbon-Slate + Emerald + Amber design tokens for all Worker Field Dispatch screens:
+
+| Token | Value | Usage |
+| --- | --- | --- |
+| `headerBg` / `headerLayer` | `#0B1220` / `#111C30` | Carbon atmospheric header & dark cards |
+| `canvas` / `surface` / `surfaceSubtle` | `#F1F5F9` / `#FFFFFF` / `#F8FAFC` | Cool slate screen canvas & crisp workbench cards |
+| `border` / `borderStrong` | `#DCE3EE` / `#CBD5E1` | Higher-contrast card & section borders |
+| `dockBg` / `dockBorder` | `#0F172A` / `rgba(255,255,255,0.10)` | Dark Carbon Floating Dispatch Dock |
+| `dockActiveBg` / `dockActiveBorder` | `rgba(16,185,129,0.18)` / `rgba(16,185,129,0.40)` | Emerald active tab pill on dark dock |
+| `dockActiveTint` / `dockInactiveTint` | `#34D399` / `#94A3B8` | Active/inactive icon & label tint on dock |
+| `accent` / `accentBright` | `#059669` / `#10B981` | Primary worker dispatch CTA & online accent |
+| `accentLight` / `accentBorder` | `#ECFDF5` / `#A7F3D0` | Soft emerald badge & status tint |
+| `leadAccent` / `leadLight` / `leadBorder` | `#D97706` / `#FFFBEB` / `#FDE68A` | Pending / en-route / urgent lead callouts |
+| `radiusCard` / `radiusTile` / `radiusPill` | `14` / `12` / `10` | Sharper workbench geometry |
+
+### `DraggableMapSheet` (`@/components`)
+Pure RN `Animated` + `PanResponder` 3-detent non-modal bottom sheet over a full-bleed interactive map (zero dimming scrim):
+
+```tsx
+import { DraggableMapSheet, MapSheetSnap } from '@/components';
+
+<DraggableMapSheet
+  variant="seeker" // 'seeker' | 'worker'
+  initialSnap="mid" // 'collapsed' | 'mid' | 'expanded'
+  onSnapChange={(snap: MapSheetSnap) => {}}
+  mapContent={<TinagoMapView ... />}
+  topOverlay={<FloatingBackAndStatusBar />}
+  headerContent={<JobSummaryHeader />}
+  footerContent={<StickyActionButtons />}
+>
+  {/* Scrollable job details, photos, timeline, etc. */}
+</DraggableMapSheet>
+```
+
+- **Detents:**
+  - `collapsed`: `132px + insets.bottom` visible peek bar (reveals ~82–85% of the live interactive map; hides `footerContent`).
+  - `mid`: `Math.round(screenHeight * 0.52)` visible (default balanced state).
+  - `expanded`: `Math.round(screenHeight * 0.84)` visible (full job inspection).
+- **Gestures & Web/A11y Fallback:** `PanResponder` is attached strictly to the top handle + `headerContent` grab zone so inner `ScrollView` never conflicts. Includes a 1-tap `Full Map` / `Show Details` pill and tap-to-cycle grab handle.
+- **Variants:** `variant="seeker"` uses `26px` rounded top corners with Cobalt pill accents; `variant="worker"` uses `18px` sharper top corners with `WorkerTheme` Emerald accents.
+
+### Canonical Terminology (V3.5)
+Never use `"Verified Pro"`, `"New Pro"`, or `"Tinago Pros"` in UI copy. Always use **`Verified Worker`**, **`New Worker`**, and **`Tinago Workers`** / **`Top-Rated Workers`**.

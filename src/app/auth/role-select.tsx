@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -8,10 +9,25 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Shadows, Spacing, Typography } from '@/constants/theme';
-import { Button, LoadingIndicator, TextInput } from '@/components';
+import {
+  BorderRadius,
+  Colors,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
+import {
+  AtmosphericHeader,
+  LoadingIndicator,
+  PulseBeacon,
+  ScalePressable,
+  StaggerReveal,
+  TextInput,
+} from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   getCategoryIconName,
@@ -39,6 +55,7 @@ function suggestUsername(raw: string): string {
 }
 
 export default function RoleSelectOnboardingScreen() {
+  const insets = useSafeAreaInsets();
   const { user, completeRoleOnboarding, signOut } = useAuth();
 
   const initialFullName = useMemo(() => {
@@ -168,50 +185,66 @@ export default function RoleSelectOnboardingScreen() {
     }
   };
 
+  const isWorker = selectedRole === 'worker';
+
   return (
-    <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.screen}>
-      <KeyboardAvoidingView
+    <KeyboardAvoidingView
+      style={[styles.screen, isWorker && styles.screenWorker]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: Math.max(insets.bottom, Spacing.xl) + Spacing.lg },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          {/* Dark Navy Onboarding Banner */}
-          <View style={styles.heroCard}>
-            <View style={styles.heroTopRow}>
-              <View style={styles.brandChip}>
-                <Ionicons name="construct-outline" size={14} color={Colors.textInverse} />
-                <Text style={styles.brandChipText}>FixMo • Barangay Tinago</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                onPress={handleSignOut}
-                disabled={signingOut}
-                style={styles.switchAcctBtn}
-              >
-                <Text style={styles.switchAcctText}>
-                  {signingOut ? 'Signing out...' : 'Sign Out'}
-                </Text>
-              </Pressable>
+        {/* Dynamic Role-Reactive Atmospheric Header */}
+        <AtmosphericHeader
+          tone={isWorker ? 'carbon' : 'navy'}
+          eyebrow={
+            <View
+              style={[
+                styles.personaEyebrow,
+                isWorker ? styles.personaEyebrowWorker : styles.personaEyebrowSeeker,
+              ]}
+            >
+              <PulseBeacon tone={isWorker ? 'success' : 'accent'} size={7} />
+              <Text style={styles.personaEyebrowText}>
+                {isWorker ? 'FIELD DISPATCH CONSOLE' : 'WARM CIVIC MARKETPLACE'}
+              </Text>
             </View>
+          }
+          title="Complete Your Account"
+          subtitle="Choose how you will use FixMo in Barangay Tinago and complete your required profile details."
+          rightAction={
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Sign Out"
+              haptic="selection"
+              disabled={signingOut}
+              onPress={handleSignOut}
+              contentStyle={styles.signOutPill}
+            >
+              <Text style={styles.signOutText}>
+                {signingOut ? 'Signing out...' : 'Sign Out'}
+              </Text>
+            </ScalePressable>
+          }
+        >
+          {user?.email ? (
+            <View style={styles.signedInPill}>
+              <Ionicons name="mail-outline" size={13} color={Colors.heroTextSubtle} />
+              <Text style={styles.signedInText} numberOfLines={1}>
+                {user.email}
+              </Text>
+            </View>
+          ) : null}
+        </AtmosphericHeader>
 
-            <Text style={styles.heroTitle}>Complete Your Account</Text>
-            <Text style={styles.heroSubtitle}>
-              Choose how you will use FixMo in Barangay Tinago and complete your required profile details.
-            </Text>
-            {user?.email ? (
-              <View style={styles.signedInPill}>
-                <Ionicons name="mail-outline" size={13} color="#CBD5E1" />
-                <Text style={styles.signedInText} numberOfLines={1}>
-                  {user.email}
-                </Text>
-              </View>
-            ) : null}
-          </View>
-
+        <View style={styles.body}>
           {/* Error Banner */}
           {errorMessage ? (
             <View style={styles.errorBanner}>
@@ -220,270 +253,364 @@ export default function RoleSelectOnboardingScreen() {
             </View>
           ) : null}
 
-          {/* Role Selection (Seeker or Worker only — never Admin) */}
-          <View style={styles.sectionBlock}>
+          {/* 1. Dynamic Seeker vs Worker Role Preview Cards */}
+          <StaggerReveal index={0} style={styles.sectionBlock}>
             <Text style={styles.sectionHeading}>1. Select Your Role</Text>
             <Text style={styles.sectionSubtext}>
               Your role is fixed to your account for community safety and Barangay accountability.
             </Text>
 
-            <View style={styles.roleCardsRow}>
-              <Pressable
+            <View style={styles.roleStack}>
+              {/* Resident / Seeker — Cobalt Marketplace Preview Card */}
+              <ScalePressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedRole === 'seeker' }}
+                haptic="selection"
+                pressedScale={MotionScalePress.cardPressedScale}
                 onPress={() => {
                   setSelectedRole('seeker');
                   setErrorMessage(null);
                 }}
-                style={[
-                  styles.roleCard,
-                  selectedRole === 'seeker' && styles.roleCardActive,
+                contentStyle={[
+                  styles.roleCardSeeker,
+                  selectedRole === 'seeker' && styles.roleCardSeekerActive,
                 ]}
               >
-                <View
-                  style={[
-                    styles.roleIconBox,
-                    selectedRole === 'seeker' && styles.roleIconBoxActive,
-                  ]}
-                >
-                  <Ionicons
-                    name="home-outline"
-                    size={22}
-                    color={selectedRole === 'seeker' ? Colors.textInverse : Colors.accent}
-                  />
-                </View>
-                <Text style={styles.roleTitle}>Service Seeker</Text>
-                <Text style={styles.roleDesc}>
-                  Resident looking for verified repair workers in Tinago.
-                </Text>
-                {selectedRole === 'seeker' ? (
-                  <View style={styles.selectedCheckBadge}>
-                    <Ionicons name="checkmark-circle" size={16} color={Colors.accent} />
-                    <Text style={styles.selectedCheckText}>Selected</Text>
+                <View style={styles.roleCardTopRow}>
+                  <View
+                    style={[
+                      styles.roleIconBox,
+                      selectedRole === 'seeker'
+                        ? styles.roleIconSeekerActive
+                        : styles.roleIconSeekerIdle,
+                    ]}
+                  >
+                    <Ionicons
+                      name="home-outline"
+                      size={21}
+                      color={selectedRole === 'seeker' ? Colors.textInverse : Colors.accent}
+                    />
                   </View>
-                ) : null}
-              </Pressable>
 
-              <Pressable
+                  <View style={styles.roleTitleCol}>
+                    <Text style={styles.roleTitleSeeker}>Resident / Service Seeker</Text>
+                    <Text style={styles.roleDescSeeker}>
+                      Book barangay-verified workers for home repairs across Tinago.
+                    </Text>
+                  </View>
+
+                  {selectedRole === 'seeker' ? (
+                    <View style={styles.selectedPillSeeker}>
+                      <Ionicons name="checkmark-circle" size={15} color={Colors.textInverse} />
+                      <Text style={styles.selectedPillText}>Selected</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.unselectedRadioSeeker} />
+                  )}
+                </View>
+
+                <View style={styles.previewChipsRow}>
+                  <View style={styles.seekerPreviewChip}>
+                    <Ionicons name="scan-outline" size={12} color={Colors.accent} />
+                    <Text style={styles.seekerPreviewChipText}>AI Scan</Text>
+                  </View>
+                  <View style={styles.seekerPreviewChip}>
+                    <Ionicons name="map-outline" size={12} color={Colors.accent} />
+                    <Text style={styles.seekerPreviewChipText}>Live Map</Text>
+                  </View>
+                  <View style={styles.seekerPreviewChip}>
+                    <Ionicons name="shield-checkmark-outline" size={12} color={Colors.accent} />
+                    <Text style={styles.seekerPreviewChipText}>Verified Workers</Text>
+                  </View>
+                </View>
+              </ScalePressable>
+
+              {/* Skilled Worker — Carbon-Emerald Field Dispatch Preview Card */}
+              <ScalePressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedRole === 'worker' }}
+                haptic="selection"
+                pressedScale={MotionScalePress.cardPressedScale}
                 onPress={() => {
                   setSelectedRole('worker');
                   setErrorMessage(null);
                 }}
-                style={[
-                  styles.roleCard,
-                  selectedRole === 'worker' && styles.roleCardActive,
+                contentStyle={[
+                  styles.roleCardWorker,
+                  selectedRole === 'worker' && styles.roleCardWorkerActive,
                 ]}
               >
-                <View
-                  style={[
-                    styles.roleIconBox,
-                    selectedRole === 'worker' && styles.roleIconBoxActive,
-                  ]}
-                >
-                  <Ionicons
-                    name="construct-outline"
-                    size={22}
-                    color={selectedRole === 'worker' ? Colors.textInverse : Colors.accent}
+                <View style={styles.roleCardTopRow}>
+                  <View
+                    style={[
+                      styles.roleIconBox,
+                      selectedRole === 'worker'
+                        ? styles.roleIconWorkerActive
+                        : styles.roleIconWorkerIdle,
+                    ]}
+                  >
+                    <Ionicons
+                      name="construct-outline"
+                      size={21}
+                      color={
+                        selectedRole === 'worker'
+                          ? WorkerTheme.headerBg
+                          : WorkerTheme.dockActiveTint
+                      }
+                    />
+                  </View>
+
+                  <View style={styles.roleTitleCol}>
+                    <Text style={styles.roleTitleWorker}>Skilled Worker</Text>
+                    <Text style={styles.roleDescWorker}>
+                      Receive live dispatch orders for plumbing, electrical, carpentry & more.
+                    </Text>
+                  </View>
+
+                  {selectedRole === 'worker' ? (
+                    <View style={styles.selectedPillWorker}>
+                      <Ionicons name="checkmark-circle" size={15} color={WorkerTheme.headerBg} />
+                      <Text style={styles.selectedPillWorkerText}>Selected</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.unselectedRadioWorker} />
+                  )}
+                </View>
+
+                <View style={styles.previewChipsRow}>
+                  <View style={styles.workerPreviewChip}>
+                    <Ionicons
+                      name="radio-outline"
+                      size={12}
+                      color={WorkerTheme.dockActiveTint}
+                    />
+                    <Text style={styles.workerPreviewChipText}>Dispatch Feed</Text>
+                  </View>
+                  <View style={styles.workerPreviewChip}>
+                    <Ionicons
+                      name="flash-outline"
+                      size={12}
+                      color={WorkerTheme.dockActiveTint}
+                    />
+                    <Text style={styles.workerPreviewChipText}>Online Toggle</Text>
+                  </View>
+                  <View style={styles.workerPreviewChipAmber}>
+                    <Ionicons name="briefcase-outline" size={12} color="#FBBF24" />
+                    <Text style={styles.workerPreviewChipAmberText}>Job Orders</Text>
+                  </View>
+                </View>
+              </ScalePressable>
+            </View>
+          </StaggerReveal>
+
+          {/* 2. Personal Information Card (Both Seeker & Worker) */}
+          <StaggerReveal index={1}>
+            <View style={[styles.formCard, isWorker && styles.formCardWorker]}>
+              <Text style={styles.cardHeading}>2. Personal Information</Text>
+              <Text style={styles.cardSubtext}>
+                Required for Barangay Tinago identification and booking coordination.
+              </Text>
+
+              <TextInput
+                label="Legal / Full Name"
+                surface="subtle"
+                required
+                placeholder="e.g. Juan Dela Cruz"
+                value={fullName}
+                onChangeText={(text) => {
+                  setFullName(text);
+                  setErrorMessage(null);
+                }}
+                autoCapitalize="words"
+                containerStyle={styles.fieldGap}
+              />
+
+              <View style={styles.twoColRow}>
+                <View style={styles.ageCol}>
+                  <TextInput
+                    label="Age"
+                    surface="subtle"
+                    required
+                    placeholder="e.g. 26"
+                    value={age}
+                    onChangeText={(text) => {
+                      setAge(text.replace(/[^0-9]/g, ''));
+                      setErrorMessage(null);
+                    }}
+                    keyboardType="numeric"
+                    maxLength={3}
+                    containerStyle={styles.fieldGap}
                   />
                 </View>
-                <Text style={styles.roleTitle}>Skilled Worker</Text>
-                <Text style={styles.roleDesc}>
-                  Technician offering plumbing, electrical, carpentry, or appliance repair.
-                </Text>
-                {selectedRole === 'worker' ? (
-                  <View style={styles.selectedCheckBadge}>
-                    <Ionicons name="checkmark-circle" size={16} color={Colors.accent} />
-                    <Text style={styles.selectedCheckText}>Selected</Text>
-                  </View>
-                ) : null}
-              </Pressable>
+                <View style={styles.usernameCol}>
+                  <TextInput
+                    label="Username"
+                    surface="subtle"
+                    required
+                    placeholder="e.g. juan_tinago"
+                    value={username}
+                    onChangeText={(text) => {
+                      setUsername(text);
+                      setErrorMessage(null);
+                    }}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    containerStyle={styles.fieldGap}
+                  />
+                </View>
+              </View>
+
+              <TextInput
+                label="Mobile Number (+63)"
+                surface="subtle"
+                required
+                placeholder="e.g. 0917 123 4567"
+                value={phone}
+                onChangeText={(text) => {
+                  setPhone(text);
+                  setErrorMessage(null);
+                }}
+                keyboardType="phone-pad"
+                helperText="Used by workers or residents to contact you about active bookings"
+                containerStyle={styles.lastFieldGap}
+              />
             </View>
-          </View>
+          </StaggerReveal>
 
-          {/* Personal Information Card (Both Seeker & Worker) */}
-          <View style={styles.formCard}>
-            <Text style={styles.cardHeading}>2. Personal Information</Text>
-            <Text style={styles.cardSubtext}>
-              Required for Barangay Tinago identification and booking coordination.
-            </Text>
+          {/* 3. Worker Trade Details Card (Only when Skilled Worker is selected) */}
+          {isWorker ? (
+            <StaggerReveal index={2}>
+              <View style={[styles.formCard, styles.formCardWorker]}>
+                <Text style={styles.cardHeading}>3. Skilled Worker Details</Text>
+                <Text style={styles.cardSubtext}>
+                  Select your specialties so Barangay Tinago residents can match with you once
+                  verified.
+                </Text>
 
-            <TextInput
-              label="Legal / Full Name"
-              required
-              placeholder="e.g. Juan Dela Cruz"
-              value={fullName}
-              onChangeText={(text) => {
-                setFullName(text);
-                setErrorMessage(null);
-              }}
-              autoCapitalize="words"
-              containerStyle={styles.fieldGap}
-            />
+                <Text style={styles.fieldLabel}>
+                  Trade / Specialty <Text style={styles.requiredAsterisk}>*</Text>
+                </Text>
 
-            <View style={styles.twoColRow}>
-              <View style={styles.ageCol}>
+                {loadingCategories ? (
+                  <View style={styles.categoriesLoading}>
+                    <LoadingIndicator size="small" message="Loading trades..." />
+                  </View>
+                ) : (
+                  <View style={styles.categoryChipsWrap}>
+                    {categories.map((cat) => {
+                      const isSelected = selectedCategoryIds.includes(cat.id);
+                      const iconName = getCategoryIconName(cat.icon, cat.name);
+                      return (
+                        <Pressable
+                          key={cat.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          onPress={() => toggleCategory(cat.id)}
+                          style={[
+                            styles.categoryChip,
+                            isSelected && styles.categoryChipWorkerActive,
+                          ]}
+                        >
+                          <Ionicons
+                            name={iconName}
+                            size={15}
+                            color={isSelected ? Colors.textInverse : WorkerTheme.accent}
+                          />
+                          <Text
+                            style={[
+                              styles.categoryChipText,
+                              isSelected && styles.categoryChipTextActive,
+                            ]}
+                          >
+                            {cat.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+
                 <TextInput
-                  label="Age"
-                  required
-                  placeholder="e.g. 26"
-                  value={age}
+                  label="Years of Experience"
+                  surface="subtle"
+                  placeholder="e.g. 5"
+                  value={experienceYears}
                   onChangeText={(text) => {
-                    setAge(text.replace(/[^0-9]/g, ''));
+                    setExperienceYears(text.replace(/[^0-9]/g, ''));
                     setErrorMessage(null);
                   }}
                   keyboardType="numeric"
-                  maxLength={3}
+                  maxLength={2}
+                  helperText="Optional — whole number of years"
                   containerStyle={styles.fieldGap}
                 />
-              </View>
-              <View style={styles.usernameCol}>
+
                 <TextInput
-                  label="Username"
-                  required
-                  placeholder="e.g. juan_tinago"
-                  value={username}
-                  onChangeText={(text) => {
-                    setUsername(text);
-                    setErrorMessage(null);
-                  }}
-                  autoCapitalize="none"
-                  autoCorrect={false}
+                  label="Service Area in Tinago"
+                  surface="subtle"
+                  placeholder="e.g. Barangay Tinago, Purok 1-4"
+                  value={serviceArea}
+                  onChangeText={setServiceArea}
                   containerStyle={styles.fieldGap}
                 />
-              </View>
-            </View>
 
-            <TextInput
-              label="Mobile Number (+63)"
-              required
-              placeholder="e.g. 0917 123 4567"
-              value={phone}
-              onChangeText={(text) => {
-                setPhone(text);
-                setErrorMessage(null);
-              }}
-              keyboardType="phone-pad"
-              helperText="Used by workers or residents to contact you about active bookings"
-              containerStyle={styles.lastFieldGap}
-            />
-          </View>
+                <TextInput
+                  label="Short Bio (Optional)"
+                  surface="subtle"
+                  placeholder="Describe your tools, experience, and repair specialties..."
+                  value={bio}
+                  onChangeText={setBio}
+                  multiline
+                  numberOfLines={3}
+                  containerStyle={styles.fieldGap}
+                />
 
-          {/* Worker Trade Details Card (Only when Skilled Worker is selected) */}
-          {selectedRole === 'worker' ? (
-            <View style={styles.formCard}>
-              <Text style={styles.cardHeading}>3. Skilled Worker Details</Text>
-              <Text style={styles.cardSubtext}>
-                Select your specialties so Barangay Tinago residents can match with you once verified.
-              </Text>
-
-              <Text style={styles.fieldLabel}>
-                Trade / Specialty <Text style={styles.requiredAsterisk}>*</Text>
-              </Text>
-
-              {loadingCategories ? (
-                <View style={styles.categoriesLoading}>
-                  <LoadingIndicator size="small" message="Loading trades..." />
+                <View style={styles.pendingInfoBox}>
+                  <Ionicons name="shield-half-outline" size={18} color={WorkerTheme.leadAccent} />
+                  <Text style={styles.pendingInfoText}>
+                    Your account will start as{' '}
+                    <Text style={styles.pendingInfoBold}>Pending Verification</Text>. You can
+                    access the Worker Dashboard right away while Barangay Tinago administrators
+                    review your credentials.
+                  </Text>
                 </View>
-              ) : (
-                <View style={styles.categoryChipsWrap}>
-                  {categories.map((cat) => {
-                    const isSelected = selectedCategoryIds.includes(cat.id);
-                    const iconName = getCategoryIconName(cat.icon, cat.name);
-                    return (
-                      <Pressable
-                        key={cat.id}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: isSelected }}
-                        onPress={() => toggleCategory(cat.id)}
-                        style={[
-                          styles.categoryChip,
-                          isSelected && styles.categoryChipActive,
-                        ]}
-                      >
-                        <Ionicons
-                          name={iconName}
-                          size={15}
-                          color={isSelected ? Colors.textInverse : Colors.accent}
-                        />
-                        <Text
-                          style={[
-                            styles.categoryChipText,
-                            isSelected && styles.categoryChipTextActive,
-                          ]}
-                        >
-                          {cat.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              )}
-
-              <TextInput
-                label="Years of Experience"
-                placeholder="e.g. 5"
-                value={experienceYears}
-                onChangeText={(text) => {
-                  setExperienceYears(text.replace(/[^0-9]/g, ''));
-                  setErrorMessage(null);
-                }}
-                keyboardType="numeric"
-                maxLength={2}
-                helperText="Optional — whole number of years"
-                containerStyle={styles.fieldGap}
-              />
-
-              <TextInput
-                label="Service Area in Tinago"
-                placeholder="e.g. Barangay Tinago, Purok 1-4"
-                value={serviceArea}
-                onChangeText={setServiceArea}
-                containerStyle={styles.fieldGap}
-              />
-
-              <TextInput
-                label="Short Bio (Optional)"
-                placeholder="Describe your tools, experience, and repair specialties..."
-                value={bio}
-                onChangeText={setBio}
-                multiline
-                numberOfLines={3}
-                containerStyle={styles.fieldGap}
-              />
-
-              <View style={styles.pendingInfoBox}>
-                <Ionicons name="shield-half-outline" size={18} color={Colors.warningDark} />
-                <Text style={styles.pendingInfoText}>
-                  Your account will start as{' '}
-                  <Text style={styles.pendingInfoBold}>Pending Verification</Text>. You can
-                  access the Worker Dashboard right away while Barangay Tinago administrators
-                  review your credentials.
-                </Text>
               </View>
-            </View>
+            </StaggerReveal>
           ) : null}
 
-          <Button
-            title={
-              submitting
-                ? 'Setting up your account...'
-                : selectedRole === 'worker'
-                ? 'Complete Worker Registration'
-                : 'Continue as Service Seeker'
-            }
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={submitting}
+          {/* Role-Reactive Submit CTA */}
+          <ScalePressable
+            accessibilityRole="button"
+            haptic="light"
             disabled={submitting}
+            pressedScale={MotionScalePress.cardPressedScale}
             onPress={handleSubmit}
-            style={styles.submitBtn}
-          />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+            contentStyle={[
+              styles.submitBtn,
+              isWorker ? styles.submitBtnWorker : styles.submitBtnSeeker,
+              submitting && styles.btnDisabled,
+            ]}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color={Colors.textInverse} />
+            ) : (
+              <Ionicons
+                name={isWorker ? 'construct-outline' : 'arrow-forward'}
+                size={18}
+                color={Colors.textInverse}
+              />
+            )}
+            <Text style={styles.submitBtnText}>
+              {submitting
+                ? 'Setting up your account...'
+                : isWorker
+                ? 'Complete Worker Registration'
+                : 'Continue as Service Seeker'}
+            </Text>
+          </ScalePressable>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -495,73 +622,67 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Colors.background,
   },
+  screenWorker: {
+    backgroundColor: WorkerTheme.canvas,
+  },
   scrollContent: {
-    padding: Spacing.lg,
-    paddingBottom: Spacing.huge,
-    gap: Spacing.lg,
+    flexGrow: 1,
   },
-  heroCard: {
-    backgroundColor: Colors.heroDark,
-    borderRadius: BorderRadius.xxl,
-    padding: Spacing.lg,
-    gap: Spacing.sm,
-    ...Shadows.card,
-  },
-  heroTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: Spacing.xs,
-  },
-  brandChip: {
+  personaEyebrow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(37, 99, 235, 0.28)',
-    borderWidth: 1,
-    borderColor: 'rgba(96, 165, 250, 0.35)',
     borderRadius: BorderRadius.full,
+    borderWidth: 1,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
   },
-  brandChipText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textInverse,
+  personaEyebrowSeeker: {
+    backgroundColor: 'rgba(37, 99, 235, 0.22)',
+    borderColor: 'rgba(96, 165, 250, 0.35)',
   },
-  switchAcctBtn: {
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: 4,
+  personaEyebrowWorker: {
+    backgroundColor: WorkerTheme.dockActiveBg,
+    borderColor: WorkerTheme.dockActiveBorder,
   },
-  switchAcctText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.semibold,
-    color: '#93C5FD',
-  },
-  heroTitle: {
-    fontSize: Typography.sizes.xl,
+  personaEyebrowText: {
+    fontSize: 10,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
+    letterSpacing: 0.6,
   },
-  heroSubtitle: {
+  signOutPill: {
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+  },
+  signOutText: {
     fontSize: Typography.sizes.xs,
-    color: '#CBD5E1',
-    lineHeight: Typography.lineHeights.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.heroTextSubtle,
   },
   signedInPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 4,
-    marginTop: 2,
   },
   signedInText: {
     fontSize: Typography.sizes.xxs,
-    color: '#E2E8F0',
+    color: Colors.heroTextSubtle,
+  },
+  body: {
+    padding: Spacing.lg,
+    gap: Spacing.lg,
   },
   errorBanner: {
     flexDirection: 'row',
@@ -580,7 +701,7 @@ const styles = StyleSheet.create({
     lineHeight: Typography.lineHeights.xs,
   },
   sectionBlock: {
-    gap: Spacing.sm,
+    gap: Spacing.xs + 2,
   },
   sectionHeading: {
     fontSize: Typography.sizes.md,
@@ -592,65 +713,203 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     lineHeight: Typography.lineHeights.xs,
   },
-  roleCardsRow: {
-    flexDirection: 'row',
-    gap: Spacing.sm,
+  roleStack: {
+    gap: Spacing.sm + 2,
     marginTop: Spacing.xs,
   },
-  roleCard: {
-    flex: 1,
+  // Seeker Role Preview Card (Cobalt Marketplace)
+  roleCardSeeker: {
     backgroundColor: Colors.surface,
     borderWidth: 1.5,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
-    padding: Spacing.md,
-    gap: Spacing.xs,
-    ...Shadows.subtle,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    padding: Spacing.md + 2,
+    gap: Spacing.sm + 2,
+    ...Shadows.card,
   },
-  roleCardActive: {
+  roleCardSeekerActive: {
     borderColor: Colors.accent,
+    borderWidth: 2,
     backgroundColor: '#F8FBFF',
   },
   roleIconBox: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: BorderRadius.md + 2,
-    backgroundColor: Colors.accentLight,
+    borderCurve: 'continuous',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
+    flexShrink: 0,
   },
-  roleIconBoxActive: {
+  roleIconSeekerIdle: {
+    backgroundColor: Colors.accentLight,
+  },
+  roleIconSeekerActive: {
     backgroundColor: Colors.accent,
   },
-  roleTitle: {
-    fontSize: Typography.sizes.sm,
+  roleCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  roleTitleCol: {
+    flex: 1,
+    gap: 2,
+  },
+  roleTitleSeeker: {
+    fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
   },
-  roleDesc: {
-    fontSize: Typography.sizes.xxs,
+  roleDescSeeker: {
+    fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    lineHeight: 16,
+    lineHeight: 17,
   },
-  selectedCheckBadge: {
+  selectedPillSeeker: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    marginTop: 4,
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
   },
-  selectedCheckText: {
+  selectedPillText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  unselectedRadioSeeker: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.borderStrong,
+    marginTop: 2,
+  },
+  previewChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs + 2,
+  },
+  seekerPreviewChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  seekerPreviewChipText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
     color: Colors.accent,
   },
+  // Worker Role Preview Card (Carbon-Emerald Field Dispatch)
+  roleCardWorker: {
+    backgroundColor: WorkerTheme.headerBg,
+    borderWidth: 1.5,
+    borderColor: WorkerTheme.dockBorder,
+    borderRadius: WorkerTheme.radiusCard,
+    borderCurve: 'continuous',
+    padding: Spacing.md + 2,
+    gap: Spacing.sm + 2,
+    ...Shadows.elevated,
+  },
+  roleCardWorkerActive: {
+    borderColor: WorkerTheme.accentBright,
+    borderWidth: 2,
+  },
+  roleIconWorkerIdle: {
+    backgroundColor: WorkerTheme.dockActiveBg,
+    borderWidth: 1,
+    borderColor: WorkerTheme.dockActiveBorder,
+  },
+  roleIconWorkerActive: {
+    backgroundColor: WorkerTheme.accentBright,
+  },
+  roleTitleWorker: {
+    fontSize: Typography.sizes.md,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  roleDescWorker: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.heroTextMuted,
+    lineHeight: 17,
+  },
+  selectedPillWorker: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: WorkerTheme.dockActiveTint,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  selectedPillWorkerText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.headerBg,
+  },
+  unselectedRadioWorker: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: WorkerTheme.dockInactiveTint,
+    marginTop: 2,
+  },
+  workerPreviewChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: WorkerTheme.dockActiveBg,
+    borderWidth: 1,
+    borderColor: WorkerTheme.dockActiveBorder,
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  workerPreviewChipText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: WorkerTheme.dockActiveTint,
+  },
+  workerPreviewChipAmber: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(217, 119, 6, 0.18)',
+    borderWidth: 1,
+    borderColor: 'rgba(251, 191, 36, 0.38)',
+    borderRadius: WorkerTheme.radiusPill,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 4,
+  },
+  workerPreviewChipAmberText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: '#FBBF24',
+  },
+  // Form Cards
   formCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
     padding: Spacing.lg,
-    ...Shadows.subtle,
+    ...Shadows.card,
+  },
+  formCardWorker: {
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusCard,
   },
   cardHeading: {
     fontSize: Typography.sizes.md,
@@ -702,16 +961,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: Colors.surface,
+    backgroundColor: WorkerTheme.surfaceSubtle,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.full,
+    borderColor: WorkerTheme.border,
+    borderRadius: WorkerTheme.radiusPill,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
   },
-  categoryChipActive: {
-    backgroundColor: Colors.accent,
-    borderColor: Colors.accent,
+  categoryChipWorkerActive: {
+    backgroundColor: WorkerTheme.accent,
+    borderColor: WorkerTheme.accent,
   },
   categoryChipText: {
     fontSize: Typography.sizes.xs,
@@ -726,10 +985,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: Spacing.sm,
-    backgroundColor: Colors.warningLight,
+    backgroundColor: WorkerTheme.leadLight,
     borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    borderRadius: BorderRadius.md,
+    borderColor: WorkerTheme.leadBorder,
+    borderRadius: WorkerTheme.radiusTile,
     padding: Spacing.md,
   },
   pendingInfoText: {
@@ -742,6 +1001,29 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.bold,
   },
   submitBtn: {
-    borderRadius: BorderRadius.full,
+    height: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    borderCurve: 'continuous',
+  },
+  submitBtnSeeker: {
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.lg,
+    ...Shadows.glowAccent,
+  },
+  submitBtnWorker: {
+    backgroundColor: WorkerTheme.accent,
+    borderRadius: WorkerTheme.radiusTile,
+    ...Shadows.elevated,
+  },
+  submitBtnText: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  btnDisabled: {
+    opacity: 0.7,
   },
 });

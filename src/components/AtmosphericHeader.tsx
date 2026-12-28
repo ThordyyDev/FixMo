@@ -1,9 +1,9 @@
 import React from 'react';
 import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Spacing, Typography, WorkerTheme } from '@/constants/theme';
 
-export type AtmosphericHeaderTone = 'navy' | 'indigo' | 'emerald';
+export type AtmosphericHeaderTone = 'navy' | 'indigo' | 'emerald' | 'carbon';
 
 export interface AtmosphericHeaderProps {
   /** Primary headline text */
@@ -52,6 +52,12 @@ const TONE_PALETTE: Record<
     orbPrimary: Colors.orbEmerald,
     orbSecondary: Colors.orbSky,
   },
+  carbon: {
+    base: WorkerTheme.headerBg,
+    layer: WorkerTheme.headerLayer,
+    orbPrimary: Colors.orbEmerald,
+    orbSecondary: 'rgba(56, 189, 248, 0.12)',
+  },
 };
 
 /**
@@ -87,7 +93,8 @@ export const AtmosphericHeader: React.FC<AtmosphericHeaderProps> = ({
             paddingTop: topPadding,
             paddingBottom: bottomPadding,
           },
-          roundedBottom && styles.roundedBottom,
+          roundedBottom &&
+            (tone === 'carbon' ? styles.roundedBottomCarbon : styles.roundedBottom),
           style,
         ]}
       >
@@ -149,6 +156,11 @@ const styles = StyleSheet.create({
   roundedBottom: {
     borderBottomLeftRadius: BorderRadius.hero,
     borderBottomRightRadius: BorderRadius.hero,
+    borderCurve: 'continuous',
+  },
+  roundedBottomCarbon: {
+    borderBottomLeftRadius: BorderRadius.bento,
+    borderBottomRightRadius: BorderRadius.bento,
     borderCurve: 'continuous',
   },
   midBand: {
