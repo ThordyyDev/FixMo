@@ -19,6 +19,7 @@ import {
   Shadows,
 } from '@/constants/theme';
 import {
+  AnimatedProgressBar,
   Avatar,
   BadgeStatus,
   Button,
@@ -29,6 +30,7 @@ import {
   Header,
   ImageLightboxModal,
   LoadingIndicator,
+  PulseBeacon,
   RatingPromptCard,
   RouteMetrics,
   StatusBadge,
@@ -149,6 +151,23 @@ const getStepIndex = (status: ServiceRequestStatus): number => {
     case 'rejected':
     case 'cancelled':
       return -1;
+    default:
+      return 0;
+  }
+};
+
+const getStepProgress = (status: ServiceRequestStatus): number => {
+  switch (status) {
+    case 'pending':
+      return 0.25;
+    case 'accepted':
+      return 0.5;
+    case 'on_the_way':
+    case 'arrived':
+    case 'in_service':
+      return 0.75;
+    case 'completed':
+      return 1;
     default:
       return 0;
   }
@@ -336,42 +355,53 @@ export default function SeekerRequestDetailsScreen() {
       : `Waiting for ${workerDisplayName}`;
 
   const renderStepper = () => (
-    <View style={styles.stepperRow}>
-      {PROGRESS_STEPS.map((step, idx) => {
-        const isDone = idx < activeStepIdx;
-        const isCurrent = idx === activeStepIdx;
-        return (
-          <React.Fragment key={step.id}>
-            <View style={styles.stepNode}>
-              <View
-                style={[
-                  styles.stepCircle,
-                  isDone && styles.stepCircleDone,
-                  isCurrent && styles.stepCircleCurrent,
-                ]}
-              >
-                <Ionicons
-                  name={isDone ? 'checkmark' : step.icon}
-                  size={14}
-                  color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
-                />
+    <View style={styles.stepperWrap}>
+      {request ? (
+        <AnimatedProgressBar
+          progress={getStepProgress(request.status)}
+          height={6}
+          fillColor={request.status === 'completed' ? Colors.success : Colors.accent}
+          accessibilityLabel="Service request stage progress"
+          style={styles.stepperProgressBar}
+        />
+      ) : null}
+      <View style={styles.stepperRow}>
+        {PROGRESS_STEPS.map((step, idx) => {
+          const isDone = idx < activeStepIdx;
+          const isCurrent = idx === activeStepIdx;
+          return (
+            <React.Fragment key={step.id}>
+              <View style={styles.stepNode}>
+                <View
+                  style={[
+                    styles.stepCircle,
+                    isDone && styles.stepCircleDone,
+                    isCurrent && styles.stepCircleCurrent,
+                  ]}
+                >
+                  <Ionicons
+                    name={isDone ? 'checkmark' : step.icon}
+                    size={14}
+                    color={isDone || isCurrent ? Colors.surface : Colors.textTertiary}
+                  />
+                </View>
+                <Text
+                  style={[
+                    styles.stepLabel,
+                    (isDone || isCurrent) && styles.stepLabelActive,
+                  ]}
+                  numberOfLines={1}
+                >
+                  {step.label}
+                </Text>
               </View>
-              <Text
-                style={[
-                  styles.stepLabel,
-                  (isDone || isCurrent) && styles.stepLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                {step.label}
-              </Text>
-            </View>
-            {idx < PROGRESS_STEPS.length - 1 ? (
-              <View style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]} />
-            ) : null}
-          </React.Fragment>
-        );
-      })}
+              {idx < PROGRESS_STEPS.length - 1 ? (
+                <View style={[styles.stepLine, idx < activeStepIdx && styles.stepLineDone]} />
+              ) : null}
+            </React.Fragment>
+          );
+        })}
+      </View>
     </View>
   );
 
@@ -467,12 +497,7 @@ export default function SeekerRequestDetailsScreen() {
           </Pressable>
 
           <View style={[styles.floatingEtaPill, { top: insets.top + 12 }]}>
-            <View
-              style={[
-                styles.liveTrackDot,
-                { backgroundColor: isEnRoute ? Colors.success : Colors.accent },
-              ]}
-            />
+            <PulseBeacon tone={isEnRoute ? 'success' : 'accent'} size={8} />
             <Text style={styles.floatingEtaPillText} numberOfLines={1}>
               {isEnRoute
                 ? `${hasLiveGps ? 'Live GPS' : 'En Route'} • ${formatDistanceLabel(distKm)}`
@@ -514,7 +539,12 @@ export default function SeekerRequestDetailsScreen() {
             {/* Flat Inline Worker Row + 46x46 Circular Quick Actions */}
             <View style={styles.quickActionRow}>
               <View style={styles.quickWorkerLeft}>
-                <Avatar name={workerDisplayName} size="lg" isVerified={isVerifiedWorker} />
+                <Avatar
+                  name={workerDisplayName}
+                  source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
+                  size="lg"
+                  isVerified={isVerifiedWorker}
+                />
                 <View style={styles.flexOne}>
                   <Text style={styles.workerName} numberOfLines={1}>
                     {workerDisplayName}
@@ -801,7 +831,12 @@ export default function SeekerRequestDetailsScreen() {
 
             {/* Flat Inline Assigned Worker Row */}
             <View style={styles.workerRow}>
-              <Avatar name={workerDisplayName} size="lg" isVerified={isVerifiedWorker} />
+              <Avatar
+                name={workerDisplayName}
+                source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
+                size="lg"
+                isVerified={isVerifiedWorker}
+              />
               <View style={styles.flexOne}>
                 <Text style={styles.workerName}>{workerDisplayName}</Text>
                 <Text style={styles.workerSub}>
@@ -840,6 +875,12 @@ export default function SeekerRequestDetailsScreen() {
 const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
+  },
+  stepperWrap: {
+    gap: Spacing.sm,
+  },
+  stepperProgressBar: {
+    marginBottom: 2,
   },
   pressedFade: {
     opacity: 0.85,

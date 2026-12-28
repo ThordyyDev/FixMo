@@ -25,6 +25,7 @@ import {
   FormBottomSheet,
   Header,
   LoadingIndicator,
+  PulseBeacon,
   SegmentedControl,
   StatusBadge,
   TextInput,
@@ -571,12 +572,7 @@ export default function SeekerRequestScreen() {
 
         {/* Floating Map Status Pill */}
         <View style={[styles.floatingPinPill, { top: insets.top + 12 }]}>
-          <View
-            style={[
-              styles.floatingPinDot,
-              { backgroundColor: serviceCoords ? Colors.success : Colors.accent },
-            ]}
-          />
+          <PulseBeacon tone={serviceCoords ? 'success' : 'accent'} size={7} />
           <Text style={styles.floatingPinPillText} numberOfLines={1}>
             {gpsStatusNote
               ? gpsStatusNote
@@ -633,6 +629,7 @@ export default function SeekerRequestScreen() {
           <View style={styles.workerHeaderStrip}>
             <Avatar
               name={workerDisplayName}
+              source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
               size="md"
               isVerified={worker.verification_status === 'verified'}
             />

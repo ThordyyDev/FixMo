@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,13 +11,17 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
   Avatar,
   Divider,
   EmptyState,
   ErrorMessage,
+  PulseBeacon,
+  ScalePressable,
   SegmentedControl,
   SkeletonCard,
+  StaggerReveal,
   StatusBadge,
 } from '@/components';
 import { useFloatingTabClearance } from '@/hooks';
@@ -131,7 +134,7 @@ export default function SeekerMessagesScreen() {
           <Text style={styles.screenTitle}>Messages</Text>
           {totalUnread > 0 ? (
             <View style={styles.headerUnreadPill}>
-              <View style={styles.headerUnreadDot} />
+              <PulseBeacon tone="error" size={7} />
               <Text style={styles.headerUnreadText}>{totalUnread} Unread</Text>
             </View>
           ) : null}
@@ -186,23 +189,25 @@ export default function SeekerMessagesScreen() {
         ) : (
           <View style={styles.listGroup}>
             {visibleChats.map((chat, idx) => (
-              <View key={chat.requestId}>
-                <Pressable
+              <StaggerReveal key={chat.requestId} index={Math.min(idx, 6)}>
+                <ScalePressable
                   accessibilityRole="button"
+                  pressedScale={MotionScalePress.cardPressedScale}
+                  haptic="selection"
                   onPress={() =>
                     router.push({
                       pathname: '/(seeker)/chat',
                       params: { requestId: chat.requestId },
                     })
                   }
-                  style={({ pressed }) => [
+                  contentStyle={[
                     styles.chatRow,
                     chat.unreadCount > 0 && styles.chatRowUnread,
-                    pressed && styles.chatRowPressed,
                   ]}
                 >
                   <Avatar
                     name={chat.counterpartName}
+                    source={chat.counterpartAvatarUrl ? { uri: chat.counterpartAvatarUrl } : undefined}
                     size="md"
                     isVerified={chat.counterpartVerified}
                     style={styles.avatarSpacing}
@@ -254,9 +259,9 @@ export default function SeekerMessagesScreen() {
                       )}
                     </View>
                   </View>
-                </Pressable>
+                </ScalePressable>
                 {idx < visibleChats.length - 1 ? <Divider insetLeft={68} /> : null}
-              </View>
+              </StaggerReveal>
             ))}
           </View>
         )}

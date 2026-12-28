@@ -1,23 +1,30 @@
-import React, { useState } from 'react';
-import { useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
-  ScrollView,
-  Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
+import * as ImagePicker from 'expo-image-picker';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AtmosphericHeader,
   Avatar,
   Button,
   Card,
   ConfirmBottomSheet,
   FormBottomSheet,
   ListItem,
+  ScalePressable,
   SectionHeader,
+  StaggerReveal,
   SupabaseConnectionCard,
   TextInput,
   ToastBanner,
@@ -25,13 +32,32 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
 import { hapticSelection, hapticSuccess } from '@/utils/haptics';
-import { updateProfile, validateAge, validatePhoneNumber } from '@/services/profile';
+import {
+  getSeekerServiceRequests,
+  updateProfile,
+  uploadProfileAvatar,
+  validateAge,
+  validatePhoneNumber,
+} from '@/services';
 
 export default function SeekerProfileScreen() {
   const router = useRouter();
   const bottomClearance = useFloatingTabClearance({ hasFabOverhang: true });
   const { user, profile, signOut, refreshProfile } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
+  const [showSignOutSheet, setShowSignOutSheet] = useState(false);
+
+  // Live Resident Activity Stats
+  const [requestStats, setRequestStats] = useState({
+    total: 0,
+    active: 0,
+    completed: 0,
+  });
+
+  // Avatar Upload State
+  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
 
   // Edit Personal Info sheet state
   const [showEditSheet, setShowEditSheet] = useState(false);
@@ -46,6 +72,26 @@ export default function SeekerProfileScreen() {
   const [infoSheet, setInfoSheet] = useState<'helpdesk' | 'about' | null>(null);
   const [showDevTools, setShowDevTools] = useState(false);
 
+  const loadRequestStats = useCallback(async () => {
+    const { data } = await getSeekerServiceRequests();
+    if (!data) return;
+    const total = data.length;
+    const completed = data.filter((r) => r.status === 'completed').length;
+    const active = data.filter(
+      (r) =>
+        r.status !== 'completed' &&
+        r.status !== 'cancelled' &&
+        r.status !== 'rejected'
+    ).length;
+    setRequestStats({ total, active, completed });
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadRequestStats();
+    }, [loadRequestStats])
+  );
+
   const handleOpenEditSheet = () => {
     hapticSelection();
     setFullNameInput(profile?.full_name || '');
@@ -53,6 +99,93 @@ export default function SeekerProfileScreen() {
     setPhoneInput(profile?.phone || '');
     setProfileFormError(null);
     setShowEditSheet(true);
+  };
+
+  const handleOpenAvatarSheet = () => {
+    if (uploadingAvatar) return;
+    hapticSelection();
+    setAvatarError(null);
+    setShowAvatarSheet(true);
+  };
+
+  const handlePickAvatar = async (source: 'camera' | 'gallery') => {
+    if (!user?.id || uploadingAvatar) return;
+    setAvatarError(null);
+
+    try {
+      if (source === 'camera' && Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setAvatarError('Camera permission is required to take a profile photo.');
+          return;
+        }
+      } else if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setAvatarError('Photo library permission is required to choose a profile photo.');
+          return;
+        }
+      }
+
+      const pickerResult =
+        source === 'camera' && Platform.OS !== 'web'
+          ? await ImagePicker.launchCameraAsync({
+              mediaTypes: ['images'],
+              allowsEditing: true,
+              aspect: [1, 1],
+              quality: 0.8,
+            })
+          : await ImagePicker.launchImageLibraryAsync({
+              mediaTypes: ['images'],
+              allowsEditing: true,
+              aspect: [1, 1],
+              quality: 0.8,
+            });
+
+      if (pickerResult.canceled || !pickerResult.assets?.[0]?.uri) {
+        return;
+      }
+
+      setShowAvatarSheet(false);
+      setUploadingAvatar(true);
+
+      const { error } = await uploadProfileAvatar(user.id, pickerResult.assets[0].uri);
+      if (error) {
+        setAvatarError(error.message);
+        setShowAvatarSheet(true);
+        return;
+      }
+
+      await refreshProfile();
+      hapticSuccess();
+      setToastMessage('Profile photo updated!');
+    } catch (err: unknown) {
+      setAvatarError(
+        err instanceof Error ? err.message : 'Unable to update profile photo right now.'
+      );
+      setShowAvatarSheet(true);
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    if (!user?.id || uploadingAvatar) return;
+    setShowAvatarSheet(false);
+    setUploadingAvatar(true);
+    try {
+      const { error } = await updateProfile(user.id, { avatar_url: null });
+      if (error) {
+        setAvatarError(error.message);
+        setShowAvatarSheet(true);
+        return;
+      }
+      await refreshProfile();
+      hapticSuccess();
+      setToastMessage('Profile photo removed');
+    } finally {
+      setUploadingAvatar(false);
+    }
   };
 
   const handleSavePersonalInfo = async () => {
@@ -104,6 +237,7 @@ export default function SeekerProfileScreen() {
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
+      setShowSignOutSheet(false);
       await signOut();
     } finally {
       setSigningOut(false);
@@ -136,139 +270,292 @@ export default function SeekerProfileScreen() {
   const contactSummary = [profile?.phone, displayEmail].filter(Boolean).join(' • ');
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+    <View style={styles.screen}>
+      <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottomClearance + 24 },
+        ]}
       >
-        {/* Clean 3-Line Profile Header Card */}
-        <Card variant="grouped" padding="lg" style={styles.profileCard}>
-          <View style={styles.profileRow}>
+        {/* Atmospheric Indigo Profile Header + 3-Tile Resident Activity Strip */}
+        <AtmosphericHeader
+          tone="indigo"
+          overlapSlot={
+            <View style={styles.statsStrip}>
+              <View style={styles.statTile}>
+                <Text style={styles.statValue}>{requestStats.total}</Text>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  Total
+                </Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statTile}>
+                <Text style={[styles.statValue, { color: Colors.accent }]}>
+                  {requestStats.active}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  Active
+                </Text>
+              </View>
+              <View style={styles.statDivider} />
+              <View style={styles.statTile}>
+                <Text style={[styles.statValue, { color: Colors.successDark }]}>
+                  {requestStats.completed}
+                </Text>
+                <Text style={styles.statLabel} numberOfLines={1}>
+                  Completed
+                </Text>
+              </View>
+            </View>
+          }
+        >
+          <View style={styles.heroIdentityRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Edit personal information"
-              onPress={handleOpenEditSheet}
-              style={styles.avatarWrapper}
+              accessibilityLabel="Update profile photo"
+              onPress={handleOpenAvatarSheet}
+              disabled={uploadingAvatar}
+              style={({ pressed }) => [
+                styles.avatarWrapper,
+                pressed && styles.pressedFade,
+              ]}
             >
-              <Avatar name={displayName} size="lg" isVerified={profile?.role === 'admin'} />
-              <View style={styles.editPencilBadge}>
-                <Ionicons name="pencil" size={11} color={Colors.textPrimary} />
+              <View style={styles.avatarRing}>
+                <Avatar
+                  name={displayName}
+                  size="xl"
+                  source={profile?.avatar_url ? { uri: profile.avatar_url } : undefined}
+                  isVerified={profile?.role === 'admin'}
+                />
+                {uploadingAvatar ? (
+                  <View style={styles.avatarLoadingOverlay}>
+                    <ActivityIndicator size="small" color={Colors.textInverse} />
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.cameraEditBadge}>
+                <Ionicons name="camera" size={13} color={Colors.textInverse} />
               </View>
             </Pressable>
 
-            <View style={styles.profileInfo}>
-              <Text style={styles.userName} numberOfLines={1}>
+            <View style={styles.heroInfo}>
+              <Text style={styles.heroUserName} numberOfLines={1}>
                 {displayName}
               </Text>
-              <Text style={styles.userSubtitle} numberOfLines={1}>
-                {usernameHandle} · {displayRole}
-              </Text>
+              <View style={styles.heroRolePill}>
+                <Text style={styles.heroRoleText} numberOfLines={1}>
+                  {usernameHandle} · {displayRole}
+                </Text>
+              </View>
               {contactSummary ? (
-                <Text style={styles.userMeta} numberOfLines={1}>
+                <Text style={styles.heroContactMeta} numberOfLines={1}>
                   {contactSummary}
                 </Text>
               ) : null}
             </View>
           </View>
-        </Card>
+        </AtmosphericHeader>
 
-        {/* Section: Account */}
-        <View style={styles.sectionContainer}>
-          <SectionHeader title="Account" />
-          <Card variant="grouped" padding="none">
-            <ListItem
-              leftIcon="person-outline"
-              tone="accent"
-              title="Personal Information"
-              subtitle={
-                profile?.phone
-                  ? `${displayName} • ${profile.phone}`
-                  : 'Add full name, age, and mobile number'
-              }
-              showChevron
-              isLast
-              onPress={handleOpenEditSheet}
-            />
-          </Card>
-        </View>
+        {/* Body Content */}
+        <View style={styles.bodyContent}>
+          {/* Section: Account */}
+          <StaggerReveal index={0} style={styles.sectionContainer}>
+            <SectionHeader title="Account" />
+            <Card variant="grouped" padding="none">
+              <ListItem
+                leftIcon="camera-outline"
+                tone="accent"
+                title="Profile Photo"
+                subtitle={
+                  profile?.avatar_url
+                    ? 'Tap to change or remove your photo'
+                    : 'Add a real photo so Tinago pros recognize you'
+                }
+                showChevron
+                onPress={handleOpenAvatarSheet}
+              />
+              <ListItem
+                leftIcon="person-outline"
+                tone="accent"
+                title="Personal Information"
+                subtitle={
+                  profile?.phone
+                    ? `${displayName} • ${profile.phone}`
+                    : 'Add full name, age, and mobile number'
+                }
+                showChevron
+                isLast
+                onPress={handleOpenEditSheet}
+              />
+            </Card>
+          </StaggerReveal>
 
-        {/* Section: Support & Info */}
-        <View style={styles.sectionContainer}>
-          <SectionHeader title="Support & Info" />
-          <Card variant="grouped" padding="none">
-            <ListItem
-              leftIcon="help-circle-outline"
-              tone="success"
-              title="Tinago Community Helpdesk"
-              subtitle="Barangay Tinago Hall assistance & verification"
-              showChevron
+          {/* Section: Support & Info */}
+          <StaggerReveal index={1} style={styles.sectionContainer}>
+            <SectionHeader title="Support & Info" />
+            <Card variant="grouped" padding="none">
+              <ListItem
+                leftIcon="help-circle-outline"
+                tone="success"
+                title="Tinago Community Helpdesk"
+                subtitle="Barangay Tinago Hall assistance & verification"
+                showChevron
+                onPress={() => {
+                  hapticSelection();
+                  setInfoSheet('helpdesk');
+                }}
+              />
+              <ListItem
+                leftIcon="information-circle-outline"
+                title="About FixMo"
+                subtitle="Barangay Tinago Skilled Trades Platform"
+                showChevron
+                isLast
+                onPress={() => {
+                  hapticSelection();
+                  setInfoSheet('about');
+                }}
+              />
+            </Card>
+          </StaggerReveal>
+
+          {/* Sign Out Action */}
+          <StaggerReveal index={2} style={styles.signOutContainer}>
+            <Button
+              title={signingOut ? 'Signing Out...' : 'Sign Out'}
+              variant="outline"
+              size="md"
+              loading={signingOut}
               onPress={() => {
                 hapticSelection();
-                setInfoSheet('helpdesk');
+                setShowSignOutSheet(true);
               }}
+              fullWidth
+              leftIcon={<Ionicons name="log-out-outline" size={18} color={Colors.error} />}
+              textStyle={{ color: Colors.error }}
+              style={{ borderColor: Colors.errorBorder }}
             />
-            <ListItem
-              leftIcon="information-circle-outline"
-              title="About FixMo"
-              subtitle="Barangay Tinago Skilled Trades Platform"
-              showChevron
-              isLast
-              onPress={() => {
-                hapticSelection();
-                setInfoSheet('about');
-              }}
-            />
-          </Card>
-        </View>
+          </StaggerReveal>
 
-        {/* Sign Out Action */}
-        <View style={styles.signOutContainer}>
-          <Button
-            title={signingOut ? 'Signing Out...' : 'Sign Out'}
-            variant="outline"
-            size="md"
-            loading={signingOut}
-            onPress={() => void handleSignOut()}
-            fullWidth
-            leftIcon={<Ionicons name="log-out-outline" size={18} color={Colors.error} />}
-            textStyle={{ color: Colors.error }}
-            style={{ borderColor: Colors.errorBorder }}
-          />
-        </View>
+          {/* Footer + Collapsible Dev Tools (only in __DEV__) */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>FixMo • Service Seeker</Text>
+            <Text style={styles.footerSubtext}>Barangay Tinago, Cebu City</Text>
 
-        {/* Footer + Collapsible Dev Tools (only in __DEV__) */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>FixMo • Service Seeker</Text>
-          <Text style={styles.footerSubtext}>Barangay Tinago, Cebu City</Text>
+            {__DEV__ ? (
+              <View style={styles.devToolsWrap}>
+                <Pressable
+                  onPress={() => setShowDevTools((prev) => !prev)}
+                  style={styles.devToggleBtn}
+                >
+                  <Text style={styles.devToggleText}>
+                    {showDevTools ? 'Hide Developer Tools' : 'Developer Tools'}
+                  </Text>
+                </Pressable>
 
-          {__DEV__ ? (
-            <View style={styles.devToolsWrap}>
-              <Pressable
-                onPress={() => setShowDevTools((prev) => !prev)}
-                style={styles.devToggleBtn}
-              >
-                <Text style={styles.devToggleText}>
-                  {showDevTools ? 'Hide Developer Tools' : 'Developer Tools'}
-                </Text>
-              </Pressable>
-
-              {showDevTools ? (
-                <View style={styles.devToolsPanel}>
-                  <SupabaseConnectionCard />
-                  <Button
-                    title="Open Design System Showcase"
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    onPress={() => router.push('/design-system')}
-                    style={{ marginTop: Spacing.sm }}
-                  />
-                </View>
-              ) : null}
-            </View>
-          ) : null}
+                {showDevTools ? (
+                  <View style={styles.devToolsPanel}>
+                    <SupabaseConnectionCard />
+                    <Button
+                      title="Open Design System Showcase"
+                      variant="secondary"
+                      size="sm"
+                      fullWidth
+                      onPress={() => router.push('/design-system')}
+                      style={{ marginTop: Spacing.sm }}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
         </View>
       </ScrollView>
+
+      {/* Profile Photo Picker Bottom Sheet */}
+      <FormBottomSheet
+        visible={showAvatarSheet}
+        onClose={() => {
+          if (!uploadingAvatar) setShowAvatarSheet(false);
+        }}
+        title="Profile Photo"
+        subtitle="Choose a clear photo so Barangay Tinago workers can easily recognize you."
+        secondaryLabel="Cancel"
+        onSecondaryPress={() => {
+          if (!uploadingAvatar) setShowAvatarSheet(false);
+        }}
+      >
+        {avatarError ? (
+          <View style={styles.errorBanner}>
+            <Ionicons name="alert-circle" size={16} color={Colors.error} />
+            <Text style={styles.errorBannerText}>{avatarError}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.avatarPickerOptions}>
+          {Platform.OS !== 'web' ? (
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Take Photo"
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() => void handlePickAvatar('camera')}
+              contentStyle={styles.avatarPickerOption}
+            >
+              <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.accentLight }]}>
+                <Ionicons name="camera" size={20} color={Colors.accent} />
+              </View>
+              <View style={styles.pickerOptionCopy}>
+                <Text style={styles.pickerOptionTitle}>Take Photo</Text>
+                <Text style={styles.pickerOptionSub}>Capture a new photo with your camera</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+            </ScalePressable>
+          ) : null}
+
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose from Gallery"
+            pressedScale={MotionScalePress.cardPressedScale}
+            haptic="selection"
+            onPress={() => void handlePickAvatar('gallery')}
+            contentStyle={styles.avatarPickerOption}
+          >
+            <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.successLight }]}>
+              <Ionicons name="images" size={20} color={Colors.successDark} />
+            </View>
+            <View style={styles.pickerOptionCopy}>
+              <Text style={styles.pickerOptionTitle}>Choose from Gallery</Text>
+              <Text style={styles.pickerOptionSub}>Pick an existing photo from your device</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+          </ScalePressable>
+
+          {profile?.avatar_url ? (
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove Current Photo"
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="selection"
+              onPress={() => void handleRemoveAvatar()}
+              contentStyle={[styles.avatarPickerOption, styles.avatarPickerOptionDanger]}
+            >
+              <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.errorLight }]}>
+                <Ionicons name="trash-outline" size={20} color={Colors.error} />
+              </View>
+              <View style={styles.pickerOptionCopy}>
+                <Text style={[styles.pickerOptionTitle, { color: Colors.error }]}>
+                  Remove Photo
+                </Text>
+                <Text style={styles.pickerOptionSub}>Revert to your monogram initials</Text>
+              </View>
+            </ScalePressable>
+          ) : null}
+        </View>
+      </FormBottomSheet>
 
       {/* Keyboard-Aware Personal Information Form Bottom Sheet */}
       <FormBottomSheet
@@ -325,6 +612,23 @@ export default function SeekerProfileScreen() {
         />
       </FormBottomSheet>
 
+      {/* Sign Out Confirmation Sheet */}
+      <ConfirmBottomSheet
+        visible={showSignOutSheet}
+        onClose={() => {
+          if (!signingOut) setShowSignOutSheet(false);
+        }}
+        title="Sign Out of FixMo?"
+        subtitle="You can sign back in anytime to track your Barangay Tinago service requests."
+        iconName="log-out-outline"
+        iconTone="error"
+        confirmLabel="Sign Out"
+        confirmVariant="danger"
+        confirmLoading={signingOut}
+        onConfirm={() => void handleSignOut()}
+        cancelLabel="Stay Signed In"
+      />
+
       {/* Helpdesk / About Info Bottom Sheet */}
       <ConfirmBottomSheet
         visible={infoSheet !== null}
@@ -345,7 +649,7 @@ export default function SeekerProfileScreen() {
         tone="success"
         onHide={() => setToastMessage(null)}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -355,14 +659,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    gap: Spacing.lg,
+    flexGrow: 1,
   },
-  profileCard: {
-    ...Shadows.subtle,
-  },
-  profileRow: {
+  heroIdentityRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
@@ -370,38 +669,111 @@ const styles = StyleSheet.create({
   avatarWrapper: {
     position: 'relative',
   },
-  editPencilBadge: {
+  avatarRing: {
+    padding: 3,
+    borderRadius: BorderRadius.full,
+    borderWidth: 2,
+    borderColor: Colors.heroBorder,
+    backgroundColor: Colors.heroSurface,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  avatarLoadingOverlay: {
     position: 'absolute',
-    bottom: -2,
-    right: -2,
-    backgroundColor: Colors.surface,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(11, 21, 40, 0.62)',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    ...Shadows.subtle,
+    borderRadius: BorderRadius.full,
   },
-  profileInfo: {
+  cameraEditBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    backgroundColor: Colors.accent,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: Colors.heroNavy,
+    ...Shadows.card,
+  },
+  pressedFade: {
+    opacity: 0.85,
+  },
+  heroInfo: {
     flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  heroUserName: {
+    fontSize: Typography.sizes.xl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+    letterSpacing: -0.2,
+  },
+  heroRolePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.heroSurface,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  heroRoleText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.heroTextSubtle,
+  },
+  heroContactMeta: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.heroTextMuted,
+    marginTop: 2,
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Colors.bentoBase,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    ...Shadows.floating,
+  },
+  statTile: {
+    flex: 1,
+    alignItems: 'center',
     gap: 2,
   },
-  userName: {
+  statValue: {
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
-  userSubtitle: {
-    fontSize: Typography.sizes.xs,
+  statLabel: {
+    fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.accent,
-  },
-  userMeta: {
-    fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
-    marginTop: 1,
+  },
+  statDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: Colors.divider,
+  },
+  bodyContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    gap: Spacing.lg,
   },
   sectionContainer: {
     gap: Spacing.xs,
@@ -440,6 +812,46 @@ const styles = StyleSheet.create({
   devToolsPanel: {
     width: '100%',
     marginTop: Spacing.sm,
+  },
+  avatarPickerOptions: {
+    gap: Spacing.sm,
+  },
+  avatarPickerOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.bentoSubtle,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    padding: Spacing.md,
+  },
+  avatarPickerOptionDanger: {
+    backgroundColor: Colors.errorLight,
+    borderColor: Colors.errorBorder,
+  },
+  pickerOptionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: BorderRadius.md,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerOptionCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  pickerOptionTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  pickerOptionSub: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
   },
   inputSpacing: {
     marginBottom: Spacing.md,

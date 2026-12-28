@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Platform,
   Pressable,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import {
@@ -18,52 +18,119 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
+import { MotionScalePress } from '@/constants/motion';
 import {
+  AnimatedProgressBar,
+  AtmosphericHeader,
+  Avatar,
   Card,
   ConfirmBottomSheet,
   EmptyState,
   ErrorMessage,
   ListItem,
   NotificationCenterSheet,
+  PulseBeacon,
+  ScalePressable,
   SectionHeader,
   SkeletonBox,
+  StaggerReveal,
   StatusBadge,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
 import { hapticLight, hapticSelection } from '@/utils/haptics';
 import {
-  getServiceCategories,
   getCategoryIconName,
   getSeekerServiceRequests,
+  getServiceCategories,
   getUserNotifications,
+  getVerifiedWorkers,
+  getWorkerRatingSummariesMap,
   markAllNotificationsRead,
   markNotificationRead,
   SERVICE_REQUEST_STATUS_LABELS,
   subscribeToUserNotifications,
 } from '@/services';
-import { AppNotification, ServiceCategory, ServiceRequest } from '@/types';
+import {
+  AppNotification,
+  ServiceCategory,
+  ServiceRequest,
+  ServiceRequestStatus,
+  WorkerDiscoveryProfile,
+  WorkerRatingSummary,
+} from '@/types';
 
-const getCategoryTint = (name: string): { bg: string; fg: string } => {
+const getTimeOfDayGreeting = (): string => {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 18) return 'Good afternoon';
+  return 'Good evening';
+};
+
+const getActiveJobProgress = (status: ServiceRequestStatus): number => {
+  switch (status) {
+    case 'pending':
+      return 0.25;
+    case 'accepted':
+      return 0.5;
+    case 'on_the_way':
+    case 'arrived':
+    case 'in_service':
+      return 0.75;
+    case 'completed':
+      return 1;
+    default:
+      return 0.25;
+  }
+};
+
+const getCategoryV3Style = (
+  name: string
+): { bg: string; border: string; fg: string } => {
   const lower = name.toLowerCase();
-  if (lower.includes('carpentry')) {
-    return { bg: Colors.successLight, fg: Colors.successDark };
+  if (lower.includes('plumb')) {
+    return {
+      bg: Colors.categoryPlumbingBg,
+      border: Colors.categoryPlumbingBorder,
+      fg: Colors.categoryPlumbingText,
+    };
   }
-  if (lower.includes('electrical')) {
-    return { bg: Colors.warningLight, fg: Colors.warningDark };
+  if (lower.includes('electr')) {
+    return {
+      bg: Colors.categoryElectricalBg,
+      border: Colors.categoryElectricalBorder,
+      fg: Colors.categoryElectricalText,
+    };
   }
-  if (lower.includes('plumbing')) {
-    return { bg: Colors.skyLight, fg: Colors.sky };
+  if (lower.includes('carpent')) {
+    return {
+      bg: Colors.categoryCarpentryBg,
+      border: Colors.categoryCarpentryBorder,
+      fg: Colors.categoryCarpentryText,
+    };
   }
-  return { bg: Colors.accentLight, fg: Colors.accent };
+  if (lower.includes('applianc')) {
+    return {
+      bg: Colors.categoryApplianceBg,
+      border: Colors.categoryApplianceBorder,
+      fg: Colors.categoryApplianceText,
+    };
+  }
+  return {
+    bg: Colors.categoryGeneralBg,
+    border: Colors.categoryGeneralBorder,
+    fg: Colors.categoryGeneralText,
+  };
 };
 
 export default function SeekerHomeScreen() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const bottomClearance = useFloatingTabClearance({ hasFabOverhang: true });
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
+  const [verifiedWorkers, setVerifiedWorkers] = useState<WorkerDiscoveryProfile[]>([]);
+  const [ratingsMap, setRatingsMap] = useState<Record<string, WorkerRatingSummary>>({});
   const [loadingCategories, setLoadingCategories] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
@@ -104,16 +171,29 @@ export default function SeekerHomeScreen() {
     }
   }, []);
 
-  const loadCategories = useCallback(
+  const loadHomeData = useCallback(
     async (isPull = false) => {
       if (!isPull) setLoadingCategories(true);
       setCategoriesError(null);
 
-      const { data, error } = await getServiceCategories();
-      if (error) {
-        setCategoriesError(error.message);
+      const [catRes, workersRes] = await Promise.all([
+        getServiceCategories(),
+        getVerifiedWorkers(),
+      ]);
+
+      if (catRes.error) {
+        setCategoriesError(catRes.error.message);
       } else {
-        setCategories(data);
+        setCategories(catRes.data);
+      }
+
+      if (!workersRes.error && workersRes.data) {
+        setVerifiedWorkers(workersRes.data);
+        const ids = workersRes.data.map((w) => w.worker_id);
+        if (ids.length > 0) {
+          const rMap = await getWorkerRatingSummariesMap(ids);
+          setRatingsMap(rMap);
+        }
       }
 
       await loadActiveRequests();
@@ -130,20 +210,38 @@ export default function SeekerHomeScreen() {
   );
 
   useEffect(() => {
-    let active = true;
-    void getServiceCategories().then(({ data, error }) => {
-      if (!active) return;
-      if (error) {
-        setCategoriesError(error.message);
-      } else {
-        setCategories(data);
+    const timer = setTimeout(() => {
+      void loadHomeData(false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [loadHomeData]);
+
+  const categoryWorkerCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const worker of verifiedWorkers) {
+      const seenForWorker = new Set<string>();
+      for (const ws of worker.services || []) {
+        if (ws.category_id && !seenForWorker.has(ws.category_id)) {
+          seenForWorker.add(ws.category_id);
+          counts[ws.category_id] = (counts[ws.category_id] || 0) + 1;
+        }
       }
-      setLoadingCategories(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
+    }
+    return counts;
+  }, [verifiedWorkers]);
+
+  const topRatedWorkers = useMemo(() => {
+    return [...verifiedWorkers]
+      .sort((a, b) => {
+        const aAvail = a.availability_status === 'available' ? 1 : 0;
+        const bAvail = b.availability_status === 'available' ? 1 : 0;
+        if (aAvail !== bAvail) return bAvail - aAvail;
+        const aRating = ratingsMap[a.worker_id]?.averageRating ?? 0;
+        const bRating = ratingsMap[b.worker_id]?.averageRating ?? 0;
+        return bRating - aRating;
+      })
+      .slice(0, 8);
+  }, [verifiedWorkers, ratingsMap]);
 
   const handleCategoryPress = (category: ServiceCategory) => {
     hapticSelection();
@@ -153,277 +251,438 @@ export default function SeekerHomeScreen() {
     });
   };
 
+  const displayName =
+    profile?.full_name ||
+    profile?.username ||
+    user?.user_metadata?.username ||
+    (user?.email ? user.email.split('@')[0] : 'Resident');
+  const firstName = displayName.trim().split(/\s+/)[0] || 'Resident';
+  const greetingTitle = `${getTimeOfDayGreeting()}, ${firstName}`;
+
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
+    <View style={styles.screen}>
+      <StatusBar style="light" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: bottomClearance + 24 },
+        ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              void loadCategories(true);
+              void loadHomeData(true);
             }}
             tintColor={Colors.accent}
             colors={[Colors.accent]}
           />
         }
       >
-        {/* Top Bar: Clean Tinago Location Pin Pill + 40x40 Notification Bell */}
-        <View style={styles.topPillsRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Browse workers in Barangay Tinago, Cebu"
-            onPress={() => {
-              hapticSelection();
-              router.push('/(seeker)/search');
-            }}
-            style={({ pressed }) => [styles.locationPill, pressed && styles.pillPressed]}
-          >
-            <Ionicons name="location" size={14} color={Colors.accent} />
-            <Text style={styles.pillText}>Barangay Tinago, Cebu</Text>
-          </Pressable>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Open notifications"
-            hitSlop={6}
-            onPress={() => {
-              hapticSelection();
-              void loadNotifications();
-              setNotifSheetVisible(true);
-            }}
-            style={({ pressed }) => [styles.bellButton, pressed && styles.pillPressed]}
-          >
-            <Ionicons name="notifications-outline" size={20} color={Colors.textPrimary} />
-            {unreadNotifCount > 0 ? (
-              <View style={styles.bellBadge}>
-                <Text style={styles.bellBadgeText}>
-                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
-        </View>
-
-        {/* Headline */}
-        <Text style={styles.headline}>Need a repair in Tinago?</Text>
-
-        {/* Search Trigger Bar */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search verified plumbers, electricians, and carpenters"
-          onPress={() => {
-            hapticSelection();
-            router.push('/(seeker)/search');
-          }}
-          style={({ pressed }) => [styles.searchBar, pressed && styles.pillPressed]}
-        >
-          <Ionicons name="search" size={18} color={Colors.accent} />
-          <Text style={styles.searchPlaceholder}>
-            Search verified plumbers, electricians...
-          </Text>
-        </Pressable>
-
-        {/* Compact Horizontal Dark-Navy AI Scan Banner (~86px tall) */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Scan damage with AI"
-          onPress={() => {
-            hapticLight();
-            router.push('/(seeker)/scan');
-          }}
-          style={({ pressed }) => [styles.aiBanner, pressed && styles.heroPressed]}
-        >
-          <View style={styles.aiBannerIconBox}>
-            <Ionicons name="camera" size={22} color={Colors.textInverse} />
-          </View>
-          <View style={styles.aiBannerCopy}>
-            <Text style={styles.aiBannerTitle} numberOfLines={1}>
-              Scan Damage with AI
-            </Text>
-            <Text style={styles.aiBannerSubtitle} numberOfLines={1}>
-              Snap a photo for instant diagnosis
-            </Text>
-          </View>
-          <View style={styles.aiBannerCtaPill}>
-            <Text style={styles.aiBannerCtaText}>Scan</Text>
-          </View>
-        </Pressable>
-
-        {/* 2x2 Service Categories Grid */}
-        <View style={styles.sectionBlock}>
-          <SectionHeader
-            title="Service Categories"
-            actionLabel="See All"
-            onActionPress={() => {
-              hapticSelection();
-              router.push('/(seeker)/search');
-            }}
-          />
-
-          {loadingCategories ? (
-            <View style={styles.categoryGrid}>
-              {[0, 1, 2, 3].map((idx) => (
-                <View key={idx} style={styles.categorySkeletonCard}>
-                  <SkeletonBox width={40} height={40} borderRadius={BorderRadius.md} />
-                  <SkeletonBox width="76%" height={13} style={{ marginTop: 10 }} />
-                </View>
-              ))}
-            </View>
-          ) : categoriesError ? (
-            <ErrorMessage
-              message={categoriesError}
-              onRetry={() => loadCategories(false)}
-              retryText="Try Again"
-            />
-          ) : categories.length === 0 ? (
-            <EmptyState
-              compact
-              iconName="grid-outline"
-              title="No Services Available"
-              description="Verified Barangay Tinago repair categories will appear here."
-              actionText="Refresh"
-              onActionPress={() => loadCategories(false)}
-            />
-          ) : (
-            <View style={styles.categoryGrid}>
-              {categories.map((cat) => {
-                const tint = getCategoryTint(cat.name);
-                const iconName = getCategoryIconName(cat.icon, cat.name);
-                return (
-                  <Pressable
-                    key={cat.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Browse ${cat.name} workers`}
-                    onPress={() => handleCategoryPress(cat)}
-                    style={({ pressed }) => [
-                      styles.categoryCard,
-                      pressed && styles.categoryCardPressed,
-                    ]}
-                  >
-                    <View style={[styles.categoryIconBox, { backgroundColor: tint.bg }]}>
-                      <Ionicons name={iconName} size={22} color={tint.fg} />
-                    </View>
-                    <Text style={styles.categoryCardTitle} numberOfLines={1}>
-                      {cat.name}
-                    </Text>
-                    <Text style={styles.categoryCardSub} numberOfLines={1}>
-                      Verified pros nearby
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-        </View>
-
-        {/* Active Job Quick-Track Strip (Right Below Categories) */}
-        {activeRequests.length > 0 ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Track your active service request"
-            onPress={() => {
-              hapticSelection();
-              router.push({
-                pathname: '/(seeker)/request-details',
-                params: { requestId: activeRequests[0].id },
-              });
-            }}
-            style={({ pressed }) => [styles.quickTrackPill, pressed && styles.heroPressed]}
-          >
-            <View style={styles.quickTrackLeft}>
-              <View style={styles.quickTrackPulseDot} />
-              <View style={styles.quickTrackTextWrap}>
-                <Text style={styles.quickTrackEyebrow}>
-                  ACTIVE JOB •{' '}
-                  {(
-                    SERVICE_REQUEST_STATUS_LABELS[activeRequests[0].status] ||
-                    activeRequests[0].status
-                  ).toUpperCase()}
-                </Text>
-                <Text style={styles.quickTrackTitle} numberOfLines={1}>
-                  {activeRequests[0].category?.name || 'Service Request'} —{' '}
-                  {activeRequests[0].service_address}
-                </Text>
-              </View>
-            </View>
-            <View style={styles.quickTrackCta}>
-              <Text style={styles.quickTrackCtaText}>Track</Text>
-            </View>
-          </Pressable>
-        ) : null}
-
-        {/* Barangay Tinago Desks (Grouped Flat ListItem Card) */}
-        <View style={styles.sectionBlock}>
-          <SectionHeader
-            title="Barangay Tinago Desks"
-            rightElement={<StatusBadge label="4 Verified Zones" status="success" size="sm" />}
-          />
-
-          <Card variant="grouped" padding="none">
-            <ListItem
-              leftIcon="home-outline"
-              tone="accent"
-              title="Purok 1 & 2 Coverage"
-              subtitle="Near Tinago Elem. School"
-              showChevron
+        {/* Atmospheric Navy Header with Floating Search Bar Bridge */}
+        <AtmosphericHeader
+          tone="navy"
+          eyebrow={
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Browse workers in Barangay Tinago, Cebu"
               onPress={() => {
                 hapticSelection();
                 router.push('/(seeker)/search');
               }}
-            />
-            <ListItem
-              leftIcon="business-outline"
-              title="Barangay Hall Helpdesk"
-              subtitle="Official worker verification & support"
-              showChevron
-              isLast
-              onPress={() => {
+              style={({ pressed }) => [
+                styles.locationPill,
+                pressed && styles.locationPillPressed,
+              ]}
+            >
+              <PulseBeacon tone="success" size={7} />
+              <Text style={styles.locationPillText} numberOfLines={1}>
+                Barangay Tinago, Cebu
+              </Text>
+            </Pressable>
+          }
+          title={greetingTitle}
+          subtitle="Verified neighborhood technicians ready to help"
+          rightAction={
+            <View style={styles.headerActions}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open profile"
+                hitSlop={6}
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(seeker)/profile');
+                }}
+                style={({ pressed }) => [
+                  styles.avatarButton,
+                  pressed && styles.pillPressed,
+                ]}
+              >
+                <Avatar
+                  name={displayName}
+                  size="md"
+                  source={profile?.avatar_url ? { uri: profile.avatar_url } : undefined}
+                />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open notifications"
+                hitSlop={8}
+                onPress={() => {
+                  hapticSelection();
+                  void loadNotifications();
+                  setNotifSheetVisible(true);
+                }}
+                style={({ pressed }) => [
+                  styles.bellButton,
+                  pressed && styles.locationPillPressed,
+                ]}
+              >
+                <Ionicons name="notifications-outline" size={20} color={Colors.textInverse} />
+                {unreadNotifCount > 0 ? (
+                  <View style={styles.bellBadge}>
+                    <Text style={styles.bellBadgeText}>
+                      {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            </View>
+          }
+          overlapSlot={
+            <View style={styles.searchBridge}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Search verified plumbers, electricians, and carpenters"
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(seeker)/search');
+                }}
+                style={({ pressed }) => [
+                  styles.searchBridgeMain,
+                  pressed && styles.pillPressed,
+                ]}
+              >
+                <Ionicons name="search" size={18} color={Colors.accent} />
+                <Text style={styles.searchPlaceholder} numberOfLines={1}>
+                  Search verified plumbers, electricians...
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open AI Damage Scan"
+                hitSlop={6}
+                onPress={() => {
+                  hapticLight();
+                  router.push('/(seeker)/scan');
+                }}
+                style={({ pressed }) => [
+                  styles.searchScanBtn,
+                  pressed && styles.pillPressed,
+                ]}
+              >
+                <Ionicons name="camera" size={18} color={Colors.accent} />
+              </Pressable>
+            </View>
+          }
+        />
+
+        {/* Body Content */}
+        <View style={styles.bodyContent}>
+          {/* Expressive Bento Spotlight: AI Damage Scan */}
+          <StaggerReveal index={0}>
+            <ScalePressable
+              accessibilityRole="button"
+              accessibilityLabel="Open AI Damage Scan"
+              pressedScale={MotionScalePress.cardPressedScale}
+              haptic="light"
+              onPress={() => router.push('/(seeker)/scan')}
+              contentStyle={styles.aiBentoCard}
+            >
+              <View style={styles.aiBentoGlow} pointerEvents="none" />
+              <View style={styles.aiBentoIconBox}>
+                <Ionicons name="camera" size={22} color={Colors.textInverse} />
+              </View>
+              <View style={styles.aiBentoCopy}>
+                <Text style={styles.aiBentoTitle} numberOfLines={1}>
+                  AI Damage Scan
+                </Text>
+                <Text style={styles.aiBentoSubtitle} numberOfLines={2}>
+                  Snap a photo to auto-match a Tinago pro
+                </Text>
+              </View>
+              <View style={styles.aiBentoPill}>
+                <Text style={styles.aiBentoPillText}>Scan Now</Text>
+              </View>
+            </ScalePressable>
+          </StaggerReveal>
+
+          {/* Expressive Bento Spotlight: Active Job Tracker */}
+          {activeRequests.length > 0 ? (
+            <StaggerReveal index={1}>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Track your active service request"
+                pressedScale={MotionScalePress.cardPressedScale}
+                haptic="selection"
+                onPress={() =>
+                  router.push({
+                    pathname: '/(seeker)/request-details',
+                    params: { requestId: activeRequests[0].id },
+                  })
+                }
+                contentStyle={styles.activeJobCard}
+              >
+                <View style={styles.activeJobTopRow}>
+                  <View style={styles.activeJobStatusRow}>
+                    <PulseBeacon tone="success" size={8} />
+                    <Text style={styles.activeJobEyebrow} numberOfLines={1}>
+                      ACTIVE JOB •{' '}
+                      {(
+                        SERVICE_REQUEST_STATUS_LABELS[activeRequests[0].status] ||
+                        activeRequests[0].status
+                      ).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={styles.activeJobCta}>
+                    <Text style={styles.activeJobCtaText}>Track</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.activeJobTitle} numberOfLines={1}>
+                  {activeRequests[0].category?.name || 'Service Request'} —{' '}
+                  {activeRequests[0].service_address}
+                </Text>
+
+                <AnimatedProgressBar
+                  progress={getActiveJobProgress(activeRequests[0].status)}
+                  height={6}
+                  fillColor={Colors.success}
+                  trackColor={Colors.heroSurface}
+                  accessibilityLabel="Active service request progress"
+                />
+              </ScalePressable>
+            </StaggerReveal>
+          ) : null}
+
+          {/* Service Categories 2x2 Modern Bento Grid */}
+          <View style={styles.sectionBlock}>
+            <SectionHeader
+              title="Service Categories"
+              actionLabel="See All"
+              onActionPress={() => {
                 hapticSelection();
-                setHelpdeskModalVisible(true);
+                router.push('/(seeker)/search');
               }}
             />
-          </Card>
-        </View>
 
-        {/* Tinago Safety & Quality Standards */}
-        <View style={styles.sectionBlock}>
-          <SectionHeader
-            title="Tinago Safety & Standards"
-            subtitle="Barangay-verified protocols for residents"
-          />
+            {loadingCategories ? (
+              <View style={styles.categoryGrid}>
+                {[0, 1, 2, 3].map((idx) => (
+                  <View key={idx} style={styles.categorySkeletonCard}>
+                    <SkeletonBox width={42} height={42} borderRadius={BorderRadius.md} />
+                    <SkeletonBox width="76%" height={13} style={{ marginTop: 10 }} />
+                    <SkeletonBox width="56%" height={11} style={{ marginTop: 6 }} />
+                  </View>
+                ))}
+              </View>
+            ) : categoriesError ? (
+              <ErrorMessage
+                message={categoriesError}
+                onRetry={() => void loadHomeData(false)}
+                retryText="Try Again"
+              />
+            ) : categories.length === 0 ? (
+              <EmptyState
+                compact
+                iconName="grid-outline"
+                title="No Services Available"
+                description="Verified Barangay Tinago repair categories will appear here."
+                actionText="Refresh"
+                onActionPress={() => void loadHomeData(false)}
+              />
+            ) : (
+              <View style={styles.categoryGrid}>
+                {categories.map((cat, idx) => {
+                  const tint = getCategoryV3Style(cat.name);
+                  const iconName = getCategoryIconName(cat.icon, cat.name);
+                  const proCount = categoryWorkerCounts[cat.id] || 0;
+                  const countLabel =
+                    proCount === 0
+                      ? 'Verified in Tinago'
+                      : proCount === 1
+                      ? '1 Verified Pro'
+                      : `${proCount} Verified Pros`;
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.standardsScroll}
-          >
-            <View style={styles.standardCard}>
-              <StatusBadge label="Barangay Verified" status="success" size="sm" showDot />
-              <Text style={styles.standardTitle}>Certified Local Technicians</Text>
-              <Text style={styles.standardDesc} numberOfLines={3}>
-                Every worker completes barangay identity screening and trade review before listing.
-              </Text>
-            </View>
+                  return (
+                    <StaggerReveal
+                      key={cat.id}
+                      index={Math.min(idx + 2, 6)}
+                      style={styles.categoryGridCell}
+                    >
+                      <ScalePressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Browse ${cat.name} workers`}
+                        pressedScale={MotionScalePress.cardPressedScale}
+                        haptic="selection"
+                        onPress={() => handleCategoryPress(cat)}
+                        contentStyle={[
+                          styles.categoryCard,
+                          {
+                            backgroundColor: tint.bg,
+                            borderColor: tint.border,
+                          },
+                        ]}
+                      >
+                        <View style={styles.categoryIconBox}>
+                          <Ionicons name={iconName} size={22} color={tint.fg} />
+                        </View>
+                        <Text style={styles.categoryCardTitle} numberOfLines={1}>
+                          {cat.name}
+                        </Text>
+                        <Text
+                          style={[styles.categoryCardSub, { color: tint.fg }]}
+                          numberOfLines={1}
+                        >
+                          {countLabel}
+                        </Text>
+                      </ScalePressable>
+                    </StaggerReveal>
+                  );
+                })}
+              </View>
+            )}
+          </View>
 
-            <View style={styles.standardCard}>
-              <StatusBadge label="AI Scan Tip" status="accent" size="sm" />
-              <Text style={styles.standardTitle}>Clear Photo Quality</Text>
-              <Text style={styles.standardDesc} numberOfLines={3}>
-                Snap in good lighting within 1 meter of the issue for accurate category matching.
-              </Text>
-            </View>
+          {/* Top-Rated Tinago Pros Horizontal Carousel */}
+          {topRatedWorkers.length > 0 ? (
+            <StaggerReveal index={4} style={styles.sectionBlock}>
+              <SectionHeader
+                title="Top-Rated Tinago Pros"
+                actionLabel="Browse All"
+                onActionPress={() => {
+                  hapticSelection();
+                  router.push('/(seeker)/search');
+                }}
+              />
 
-            <View style={styles.standardCard}>
-              <StatusBadge label="Resident Protection" status="warning" size="sm" />
-              <Text style={styles.standardTitle}>Transparent Requests</Text>
-              <Text style={styles.standardDesc} numberOfLines={3}>
-                Follow every job step from Pending to Completed with direct barangay oversight.
-              </Text>
-            </View>
-          </ScrollView>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.prosScroll}
+              >
+                {topRatedWorkers.map((worker) => {
+                  const workerName = worker.full_name || worker.username;
+                  const primaryTrade =
+                    worker.services?.[0]?.category?.name || 'Skilled Technician';
+                  const ratingSummary = ratingsMap[worker.worker_id];
+                  const isAvailable = worker.availability_status === 'available';
+
+                  return (
+                    <ScalePressable
+                      key={worker.worker_id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View profile of ${workerName}`}
+                      pressedScale={MotionScalePress.cardPressedScale}
+                      haptic="selection"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/(seeker)/worker-profile',
+                          params: { workerId: worker.worker_id },
+                        })
+                      }
+                      contentStyle={styles.proCard}
+                    >
+                      <View style={styles.proCardTop}>
+                        <Avatar
+                          name={workerName}
+                          size="md"
+                          source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
+                          isVerified={worker.verification_status === 'verified'}
+                        />
+                        <View style={styles.proStatusPill}>
+                          <PulseBeacon
+                            tone={isAvailable ? 'success' : 'accent'}
+                            size={6}
+                            active={isAvailable}
+                          />
+                          <Text style={styles.proStatusText} numberOfLines={1}>
+                            {isAvailable ? 'Online' : 'Busy'}
+                          </Text>
+                        </View>
+                      </View>
+
+                      <Text style={styles.proName} numberOfLines={1}>
+                        {workerName}
+                      </Text>
+
+                      <View style={styles.proTradeChip}>
+                        <Text style={styles.proTradeChipText} numberOfLines={1}>
+                          {primaryTrade}
+                        </Text>
+                      </View>
+
+                      <View style={styles.proFooterRow}>
+                        {ratingSummary?.averageRating ? (
+                          <>
+                            <Ionicons name="star" size={12} color={Colors.warning} />
+                            <Text style={styles.proRatingText}>
+                              {ratingSummary.averageRating.toFixed(1)} ({ratingSummary.reviewCount})
+                            </Text>
+                          </>
+                        ) : (
+                          <>
+                            <Ionicons
+                              name="shield-checkmark"
+                              size={12}
+                              color={Colors.successDark}
+                            />
+                            <Text style={styles.proVerifiedText}>Tinago Verified</Text>
+                          </>
+                        )}
+                      </View>
+                    </ScalePressable>
+                  );
+                })}
+              </ScrollView>
+            </StaggerReveal>
+          ) : null}
+
+          {/* Barangay Tinago Quick Coverage / Helpdesk Strip */}
+          <StaggerReveal index={5} style={styles.sectionBlock}>
+            <SectionHeader
+              title="Barangay Tinago Desks"
+              rightElement={<StatusBadge label="4 Verified Zones" status="success" size="sm" />}
+            />
+
+            <Card variant="grouped" padding="none">
+              <ListItem
+                leftIcon="home-outline"
+                tone="accent"
+                title="Purok 1 & 2 Coverage"
+                subtitle="Near Tinago Elem. School"
+                showChevron
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(seeker)/search');
+                }}
+              />
+              <ListItem
+                leftIcon="business-outline"
+                title="Barangay Hall Helpdesk"
+                subtitle="Official worker verification & support"
+                showChevron
+                isLast
+                onPress={() => {
+                  hapticSelection();
+                  setHelpdeskModalVisible(true);
+                }}
+              />
+            </Card>
+          </StaggerReveal>
         </View>
       </ScrollView>
 
@@ -488,7 +747,7 @@ export default function SeekerHomeScreen() {
           }
         }}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -498,38 +757,44 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   scrollContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.sm,
-    gap: Spacing.lg,
-  },
-  topPillsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexGrow: 1,
   },
   locationPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: Colors.surface,
+    gap: 7,
+    backgroundColor: Colors.heroSurface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.heroBorder,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
+    paddingVertical: 6,
   },
-  pillText: {
+  locationPillPressed: {
+    backgroundColor: Colors.heroSurfaceHover,
+  },
+  locationPillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.textPrimary,
+    color: Colors.heroTextSubtle,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  avatarButton: {
+    borderRadius: BorderRadius.full,
+    borderWidth: 1.5,
+    borderColor: Colors.heroBorder,
   },
   bellButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.surface,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.heroSurface,
     borderWidth: 1,
-    borderColor: Colors.border,
+    borderColor: Colors.heroBorder,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -538,15 +803,15 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -3,
     right: -3,
-    minWidth: 17,
-    height: 17,
-    borderRadius: 8.5,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: Colors.error,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: Colors.surface,
+    borderColor: Colors.heroNavy,
   },
   bellBadgeText: {
     fontSize: 9,
@@ -558,76 +823,154 @@ const styles = StyleSheet.create({
   pillPressed: {
     opacity: 0.84,
   },
-  headline: {
-    fontSize: 22,
-    lineHeight: 28,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-    letterSpacing: -0.3,
-  },
-  searchBar: {
+  searchBridge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.bentoBase,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    minHeight: 46,
+    paddingLeft: Spacing.md,
+    paddingRight: Spacing.xs + 2,
+    minHeight: 52,
+    gap: Spacing.xs,
+    ...Shadows.floating,
+  },
+  searchBridgeMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.sm,
-    ...Shadows.subtle,
+    paddingVertical: Spacing.sm,
   },
   searchPlaceholder: {
     flex: 1,
+    flexShrink: 1,
     fontSize: Typography.sizes.sm,
     color: Colors.textTertiary,
   },
-  aiBanner: {
+  searchScanBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: BorderRadius.md + 2,
+    borderCurve: 'continuous',
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bodyContent: {
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.lg,
+    gap: Spacing.lg,
+  },
+  aiBentoCard: {
+    position: 'relative',
+    overflow: 'hidden',
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
-    minHeight: 84,
-    backgroundColor: Colors.heroDark,
-    borderRadius: BorderRadius.xl,
+    minHeight: 86,
+    backgroundColor: Colors.heroIndigo,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md + 2,
     paddingVertical: Spacing.md,
-    ...Shadows.card,
+    ...Shadows.elevated,
   },
-  heroPressed: {
-    opacity: 0.94,
-    transform: [{ scale: 0.985 }],
+  aiBentoGlow: {
+    position: 'absolute',
+    top: -36,
+    right: -24,
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    backgroundColor: Colors.orbCobalt,
   },
-  aiBannerIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: BorderRadius.md + 2,
+  aiBentoIconBox: {
+    width: 46,
+    height: 46,
+    borderRadius: BorderRadius.lg,
     borderCurve: 'continuous',
     backgroundColor: Colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
+    ...Shadows.glowAccent,
   },
-  aiBannerCopy: {
+  aiBentoCopy: {
     flex: 1,
+    minWidth: 0,
   },
-  aiBannerTitle: {
+  aiBentoTitle: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
   },
-  aiBannerSubtitle: {
+  aiBentoSubtitle: {
     fontSize: Typography.sizes.xs,
-    color: '#CBD5E1',
+    color: Colors.heroTextSubtle,
     marginTop: 2,
   },
-  aiBannerCtaPill: {
+  aiBentoPill: {
     backgroundColor: Colors.accent,
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 8,
+    flexShrink: 0,
   },
-  aiBannerCtaText: {
+  aiBentoPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  activeJobCard: {
+    backgroundColor: Colors.heroNavy,
+    borderWidth: 1,
+    borderColor: Colors.heroBorder,
+    borderRadius: BorderRadius.bento,
+    borderCurve: 'continuous',
+    padding: Spacing.md + 2,
+    gap: Spacing.sm,
+    ...Shadows.card,
+  },
+  activeJobTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  activeJobStatusRow: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  activeJobEyebrow: {
+    flex: 1,
+    fontSize: 10,
+    fontWeight: Typography.weights.bold,
+    color: '#93C5FD',
+    letterSpacing: 0.4,
+  },
+  activeJobTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
+  },
+  activeJobCta: {
+    backgroundColor: Colors.accent,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    flexShrink: 0,
+  },
+  activeJobCtaText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
@@ -638,28 +981,25 @@ const styles = StyleSheet.create({
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.sm + 2,
+    justifyContent: 'space-between',
+    rowGap: Spacing.sm + 2,
+  },
+  categoryGridCell: {
+    width: '48.4%',
   },
   categoryCard: {
-    width: '48.2%',
-    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     padding: Spacing.md,
     ...Shadows.subtle,
   },
-  categoryCardPressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
-  },
   categorySkeletonCard: {
-    width: '48.2%',
-    backgroundColor: Colors.surface,
+    width: '48.4%',
+    backgroundColor: Colors.bentoBase,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     padding: Spacing.md,
   },
@@ -668,9 +1008,11 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: BorderRadius.md + 2,
     borderCurve: 'continuous',
+    backgroundColor: Colors.bentoBase,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.sm,
+    ...Shadows.subtle,
   },
   categoryCardTitle: {
     fontSize: Typography.sizes.sm,
@@ -679,84 +1021,84 @@ const styles = StyleSheet.create({
   },
   categoryCardSub: {
     fontSize: Typography.sizes.xxs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  quickTrackPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.heroDark,
-    borderRadius: BorderRadius.xl,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 4,
-    gap: Spacing.sm,
-    ...Shadows.card,
-  },
-  quickTrackLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  quickTrackPulseDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.success,
-  },
-  quickTrackTextWrap: {
-    flex: 1,
-  },
-  quickTrackEyebrow: {
-    fontSize: 10,
-    fontWeight: Typography.weights.bold,
-    color: '#93C5FD',
-    letterSpacing: 0.4,
-  },
-  quickTrackTitle: {
-    fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.semibold,
-    color: Colors.textInverse,
-    marginTop: 1,
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
   },
-  quickTrackCta: {
-    backgroundColor: Colors.accent,
-    borderRadius: BorderRadius.full,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 7,
-  },
-  quickTrackCtaText: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textInverse,
-  },
-  standardsScroll: {
+  prosScroll: {
     gap: Spacing.sm + 2,
     paddingRight: Spacing.md,
   },
-  standardCard: {
-    width: 240,
-    backgroundColor: Colors.surface,
+  proCard: {
+    width: 168,
+    backgroundColor: Colors.bentoBase,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.xl,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.xs + 2,
     ...Shadows.subtle,
   },
-  standardTitle: {
+  proCardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+    marginBottom: 2,
+  },
+  proStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: Colors.bentoSubtle,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+  },
+  proStatusText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textSecondary,
+  },
+  proName: {
     fontSize: Typography.sizes.sm,
     fontWeight: Typography.weights.bold,
     color: Colors.textPrimary,
+  },
+  proTradeChip: {
+    alignSelf: 'flex-start',
+    backgroundColor: Colors.bentoTinted,
+    borderWidth: 1,
+    borderColor: Colors.bentoBorderActive,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    maxWidth: '100%',
+  },
+  proTradeChipText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.accent,
+  },
+  proFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     marginTop: 2,
   },
-  standardDesc: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    lineHeight: Typography.lineHeights.xs + 2,
+  proRatingText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textPrimary,
+    fontVariant: ['tabular-nums'],
+  },
+  proVerifiedText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.successDark,
   },
   sheetInfoCard: {
     backgroundColor: Colors.background,

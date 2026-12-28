@@ -16,7 +16,9 @@ import {
   StatusBadge,
   Card,
   Divider,
+  PulseBeacon,
   SegmentedControl,
+  StaggerReveal,
   TextInput,
   TinagoMapView,
   Button,
@@ -314,7 +316,7 @@ export default function SeekerSearchScreen() {
 
           {/* Floating Top Status Pill over Map */}
           <View style={styles.floatingMapCountPill}>
-            <View style={styles.mapLiveDot} />
+            <PulseBeacon tone="success" size={8} />
             <Text style={styles.mapZoneBadgeText}>
               {filteredWorkers.length} Verified {filteredWorkers.length === 1 ? 'Pro' : 'Pros'} in
               Tinago
@@ -332,6 +334,7 @@ export default function SeekerSearchScreen() {
               <View style={styles.floatingWorkerTop}>
                 <Avatar
                   name={activeMapWorker.full_name || activeMapWorker.username}
+                  source={activeMapWorker.avatar_url ? { uri: activeMapWorker.avatar_url } : undefined}
                   size="md"
                   isVerified={activeMapWorker.verification_status === 'verified'}
                 />
@@ -454,7 +457,7 @@ export default function SeekerSearchScreen() {
                 )}
               </View>
 
-              {filteredWorkers.map((worker) => {
+              {filteredWorkers.map((worker, idx) => {
                 const displayName = worker.full_name || worker.username;
                 const isAvailable = worker.availability_status === 'available';
                 const ratingSummary = ratingsMap[worker.worker_id];
@@ -466,14 +469,16 @@ export default function SeekerSearchScreen() {
                 );
 
                 return (
-                  <Card key={worker.worker_id} variant="outlined" style={styles.workerCard}>
-                    {/* Top Row: Avatar & Profile Info */}
-                    <View style={styles.cardTopRow}>
-                      <Avatar
-                        name={displayName}
-                        size="lg"
-                        isVerified={worker.verification_status === 'verified'}
-                      />
+                  <StaggerReveal key={worker.worker_id} index={Math.min(idx, 6)}>
+                    <Card variant="outlined" style={styles.workerCard}>
+                      {/* Top Row: Avatar & Profile Info */}
+                      <View style={styles.cardTopRow}>
+                        <Avatar
+                          name={displayName}
+                          source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
+                          size="lg"
+                          isVerified={worker.verification_status === 'verified'}
+                        />
 
                       <View style={styles.workerInfo}>
                         <View style={styles.nameStatusRow}>
@@ -591,7 +596,8 @@ export default function SeekerSearchScreen() {
                       disabled={!isAvailable}
                       onPress={() => navigateToBook(worker)}
                     />
-                  </Card>
+                    </Card>
+                  </StaggerReveal>
                 );
               })}
             </>

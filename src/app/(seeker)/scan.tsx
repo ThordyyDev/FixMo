@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Image,
   Platform,
   Pressable,
@@ -23,9 +22,7 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
-import { MotionDuration, MotionEasing } from '@/constants/motion';
-import { Button, ConfirmBottomSheet } from '@/components';
-import { useReducedMotion } from '@/hooks';
+import { AnimatedProgressBar, Button, ConfirmBottomSheet } from '@/components';
 import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -59,10 +56,8 @@ interface CapturedPhoto {
 export default function SeekerScanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const reducedMotion = useReducedMotion();
   const { user } = useAuth();
   const cameraRef = useRef<any>(null);
-  const [progressAnim] = useState(() => new Animated.Value(0));
   const [permission, requestPermission] = useCameraPermissions();
 
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
@@ -82,26 +77,6 @@ export default function SeekerScanScreen() {
       if (data) setCategories(data);
     });
   }, []);
-
-  // Smooth animated progress bar respecting useReducedMotion()
-  useEffect(() => {
-    if (reducedMotion) {
-      progressAnim.setValue(progressPct);
-      return;
-    }
-    Animated.timing(progressAnim, {
-      toValue: progressPct,
-      duration: MotionDuration.slow,
-      easing: MotionEasing.decelerate,
-      useNativeDriver: false,
-    }).start();
-  }, [progressPct, reducedMotion, progressAnim]);
-
-  const animatedProgressWidth = progressAnim.interpolate({
-    inputRange: [0, 100],
-    outputRange: ['0%', '100%'],
-    extrapolate: 'clamp',
-  });
 
   const handleCaptureFromCamera = async () => {
     if (capturing) return;
@@ -198,7 +173,6 @@ export default function SeekerScanScreen() {
     setAnalysisError(null);
     setResult(null);
     setUploadedImageUrl(null);
-    progressAnim.setValue(0);
     setProgressPct(15);
     setProgressLabel('Optimizing photo size...');
 
@@ -561,11 +535,12 @@ export default function SeekerScanScreen() {
               <Text style={styles.progressPctBadge}>{progressPct}%</Text>
             </View>
             <Text style={styles.sheetTitle}>{progressLabel}</Text>
-            <View style={styles.progressBarTrack}>
-              <Animated.View
-                style={[styles.progressBarFill, { width: animatedProgressWidth }]}
-              />
-            </View>
+            <AnimatedProgressBar
+              progress={progressPct / 100}
+              height={8}
+              fillColor={Colors.accent}
+              accessibilityLabel="AI scan progress"
+            />
             <Text style={styles.sheetDesc}>
               Identifying the issue, matching one of the 4 Barangay Tinago categories, and
               preparing worker notes.
@@ -579,6 +554,12 @@ export default function SeekerScanScreen() {
                 <Text style={styles.confidenceBadgeText}>{result.confidence}% Match</Text>
               </View>
             </View>
+            <AnimatedProgressBar
+              progress={result.confidence / 100}
+              height={6}
+              fillColor={Colors.success}
+              accessibilityLabel="AI diagnosis confidence"
+            />
             <Text style={styles.sheetTitle}>{result.issueTitle}</Text>
             <Text style={styles.sheetDesc}>{result.summary}</Text>
 

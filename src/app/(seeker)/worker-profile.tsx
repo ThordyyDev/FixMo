@@ -12,8 +12,10 @@ import {
   EmptyState,
   ErrorMessage,
   LoadingIndicator,
+  PulseBeacon,
   SectionHeader,
   SegmentedControl,
+  StaggerReveal,
   StatusBadge,
 } from '@/components';
 import { hapticSelection } from '@/utils/haptics';
@@ -182,6 +184,7 @@ export default function SeekerPublicWorkerProfileScreen() {
               <View style={styles.avatarOverlapFrame}>
                 <Avatar
                   name={displayName}
+                  source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
                   size="xl"
                   shape="rounded"
                   isVerified={worker.verification_status === 'verified'}
@@ -200,48 +203,53 @@ export default function SeekerPublicWorkerProfileScreen() {
               </Text>
 
               {/* 3-Column Stats Card (Rating | Status | Experience) */}
-              <View style={styles.statsCard}>
-                <View style={styles.statCol}>
-                  <View style={styles.statValueRow}>
-                    <Text style={styles.statValue}>
-                      {ratingSummary.averageRating !== null
-                        ? ratingSummary.averageRating.toFixed(1)
-                        : 'New'}
+              <StaggerReveal index={0}>
+                <View style={styles.statsCard}>
+                  <View style={styles.statCol}>
+                    <View style={styles.statValueRow}>
+                      <Text style={styles.statValue}>
+                        {ratingSummary.averageRating !== null
+                          ? ratingSummary.averageRating.toFixed(1)
+                          : 'New'}
+                      </Text>
+                      <Ionicons name="star" size={14} color={Colors.warning} />
+                    </View>
+                    <Text style={styles.statLabel}>
+                      {ratingSummary.reviewCount > 0
+                        ? `Rating (${ratingSummary.reviewCount})`
+                        : 'Rating'}
                     </Text>
-                    <Ionicons name="star" size={14} color={Colors.warning} />
                   </View>
-                  <Text style={styles.statLabel}>
-                    {ratingSummary.reviewCount > 0
-                      ? `Rating (${ratingSummary.reviewCount})`
-                      : 'Rating'}
-                  </Text>
+
+                  <View style={styles.statDivider} />
+
+                  <View style={styles.statCol}>
+                    <View style={styles.statValueRow}>
+                      {isAvailable ? <PulseBeacon tone="success" size={7} /> : null}
+                      <Text
+                        style={[
+                          styles.statValue,
+                          { color: isAvailable ? Colors.successDark : Colors.textSecondary },
+                        ]}
+                      >
+                        {isAvailable ? 'Online' : 'Offline'}
+                      </Text>
+                    </View>
+                    <Text style={styles.statLabel}>Availability</Text>
+                  </View>
+
+                  <View style={styles.statDivider} />
+
+                  <View style={styles.statCol}>
+                    <Text style={styles.statValue}>
+                      {worker.experience_years !== null && worker.experience_years !== undefined
+                        ? `${worker.experience_years} yrs`
+                        : 'Local'}
+                    </Text>
+                    <Text style={styles.statLabel}>Experience</Text>
+                  </View>
                 </View>
-
-                <View style={styles.statDivider} />
-
-                <View style={styles.statCol}>
-                  <Text
-                    style={[
-                      styles.statValue,
-                      { color: isAvailable ? Colors.successDark : Colors.textSecondary },
-                    ]}
-                  >
-                    {isAvailable ? 'Online' : 'Offline'}
-                  </Text>
-                  <Text style={styles.statLabel}>Availability</Text>
-                </View>
-
-                <View style={styles.statDivider} />
-
-                <View style={styles.statCol}>
-                  <Text style={styles.statValue}>
-                    {worker.experience_years !== null && worker.experience_years !== undefined
-                      ? `${worker.experience_years} yrs`
-                      : 'Local'}
-                  </Text>
-                  <Text style={styles.statLabel}>Experience</Text>
-                </View>
-              </View>
+              </StaggerReveal>
 
               {/* About / Bio */}
               {worker.bio ? (

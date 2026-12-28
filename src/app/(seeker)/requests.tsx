@@ -22,7 +22,9 @@ import {
   Avatar,
   ConfirmBottomSheet,
   Divider,
+  PulseBeacon,
   SegmentedControl,
+  StaggerReveal,
   StatusBadge,
   BadgeStatus,
   Button,
@@ -305,7 +307,7 @@ export default function SeekerRequestsScreen() {
           ) : null}
 
           {displayedRequests.length > 0 ? (
-            displayedRequests.map((req) => {
+            displayedRequests.map((req, idx) => {
               const workerInfo = workersMap[req.worker_id];
               const workerName =
                 workerInfo?.full_name ||
@@ -321,23 +323,36 @@ export default function SeekerRequestsScreen() {
                 : 'Skilled Worker';
 
               const formattedDate = formatRequestDate(req.created_at);
+              const isOngoing =
+                req.status !== 'completed' &&
+                req.status !== 'cancelled' &&
+                req.status !== 'rejected';
 
               return (
-                <View key={req.id} style={styles.card}>
-                  {/* Category Pill & Status Badge */}
-                  <View style={styles.cardHeader}>
-                    <View style={styles.categoryPill}>
-                      <Text style={styles.categoryPillText}>
-                        {req.category?.name || 'General Service'}
-                      </Text>
+                <StaggerReveal key={req.id} index={Math.min(idx, 6)}>
+                  <View style={styles.card}>
+                    {/* Category Pill & Status Badge */}
+                    <View style={styles.cardHeader}>
+                      <View style={styles.categoryPill}>
+                        <Text style={styles.categoryPillText}>
+                          {req.category?.name || 'General Service'}
+                        </Text>
+                      </View>
+                      <View style={styles.statusCluster}>
+                        {isOngoing ? (
+                          <PulseBeacon
+                            tone={req.status === 'on_the_way' ? 'success' : 'accent'}
+                            size={7}
+                          />
+                        ) : null}
+                        <StatusBadge
+                          label={SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
+                          status={getBadgeVariant(req.status)}
+                          size="sm"
+                          showDot={!isOngoing}
+                        />
+                      </View>
                     </View>
-                    <StatusBadge
-                      label={SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
-                      status={getBadgeVariant(req.status)}
-                      size="sm"
-                      showDot
-                    />
-                  </View>
 
                   {/* Problem Description */}
                   <Text style={styles.issueTitle} numberOfLines={3}>
@@ -376,6 +391,7 @@ export default function SeekerRequestsScreen() {
                       <View style={styles.workerRowFlat}>
                         <Avatar
                           name={workerName}
+                          source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
                           size="md"
                           isVerified={isWorkerVerified}
                         />
@@ -473,7 +489,8 @@ export default function SeekerRequestsScreen() {
                       />
                     )}
                   </View>
-                </View>
+                  </View>
+                </StaggerReveal>
               );
             })
           ) : (
@@ -590,6 +607,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.xs,
+  },
+  statusCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   categoryPill: {
     backgroundColor: Colors.surfaceSecondary,
