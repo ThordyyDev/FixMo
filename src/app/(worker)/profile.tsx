@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
@@ -25,7 +25,6 @@ import {
 } from '@/constants/theme';
 import { MotionScalePress } from '@/constants/motion';
 import {
-  AtmosphericHeader,
   Avatar,
   Button,
   Card,
@@ -91,6 +90,7 @@ const getVerificationBadge = (status?: WorkerVerificationStatus) => {
 
 export default function WorkerProfileScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user, profile, signOut, refreshProfile } = useAuth();
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
   const [signingOut, setSigningOut] = useState(false);
@@ -599,134 +599,142 @@ export default function WorkerProfileScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 24 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance + 28 }]}
         keyboardShouldPersistTaps="handled"
       >
-        {/* V3.5 Carbon-Slate Profile Hero + 3-Tile Technician Workbench Metrics Overlap */}
-        <AtmosphericHeader
-          tone="carbon"
-          overlapSlot={
-            <View style={styles.bentoMetricsRow}>
-              <StaggerReveal index={0} style={styles.metricCell}>
-                <View style={styles.metricTile}>
-                  <View style={[styles.metricIconDot, { backgroundColor: WorkerTheme.leadLight }]}>
-                    <Ionicons name="star" size={14} color={WorkerTheme.leadAccent} />
-                  </View>
-                  <Text style={styles.metricValue} numberOfLines={1}>
+        {/* V3.6 Bright Operational Top Title Bar */}
+        <View
+          style={[
+            styles.topBar,
+            { paddingTop: Math.max(insets.top, Spacing.md) + Spacing.sm },
+          ]}
+        >
+          <View style={styles.topBarLeft}>
+            <Text style={styles.topBarTitle}>Worker Profile</Text>
+            <Text style={styles.topBarSubtitle}>Barangay Tinago Technician ID</Text>
+          </View>
+          <StatusBadge
+            label={verificationBadge.label}
+            status={verificationBadge.status}
+            size="sm"
+            showDot
+          />
+        </View>
+
+        {/* V3.6 Inset Dark-Slate Technician ID Hero Card */}
+        <View style={styles.idCardWrap}>
+          <View style={styles.idHeroCard}>
+            <View style={styles.heroProfileRow}>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Update profile photo"
+                disabled={uploadingAvatar}
+                haptic="selection"
+                onPress={() => {
+                  setAvatarError(null);
+                  setShowAvatarSheet(true);
+                }}
+                contentStyle={styles.avatarTouchWrap}
+              >
+                <Avatar name={displayName} source={avatarSource} size="xl" />
+                <View style={styles.cameraEditBadge}>
+                  {uploadingAvatar ? (
+                    <ActivityIndicator size="small" color={Colors.textInverse} />
+                  ) : (
+                    <Ionicons name="camera" size={13} color={Colors.textInverse} />
+                  )}
+                </View>
+              </ScalePressable>
+
+              <View style={styles.heroIdentity}>
+                <Text style={styles.heroName} numberOfLines={1}>
+                  {displayName}
+                </Text>
+                <Text style={styles.heroHandle} numberOfLines={1}>
+                  {usernameHandle}
+                  {workerProfile?.experience_years !== null &&
+                  workerProfile?.experience_years !== undefined
+                    ? ` • ${workerProfile.experience_years} yrs exp`
+                    : ''}
+                </Text>
+                {displayEmail ? (
+                  <Text style={styles.heroEmail} numberOfLines={1}>
+                    {displayEmail}
+                  </Text>
+                ) : null}
+                {profile?.phone ? (
+                  <Text style={styles.heroPhone} numberOfLines={1}>
+                    {profile.phone}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            {/* Integrated 3-Column Technician Metrics Footer */}
+            <View style={styles.idMetricsFooter}>
+              <View style={styles.idMetricCol}>
+                <View style={styles.idMetricValueRow}>
+                  <Ionicons name="star" size={13} color={Colors.warning} />
+                  <Text style={styles.idMetricValue} numberOfLines={1}>
                     {ratingSummary.averageRating !== null
                       ? ratingSummary.averageRating.toFixed(1)
                       : 'New'}
                   </Text>
-                  <Text style={styles.metricLabel} numberOfLines={1}>
-                    Rating
-                  </Text>
                 </View>
-              </StaggerReveal>
+                <Text style={styles.idMetricLabel} numberOfLines={1}>
+                  Rating
+                </Text>
+              </View>
 
-              <StaggerReveal index={1} style={styles.metricCell}>
-                <View style={styles.metricTile}>
-                  <View style={[styles.metricIconDot, { backgroundColor: WorkerTheme.accentLight }]}>
-                    <Ionicons name="checkmark-done" size={14} color={WorkerTheme.accent} />
-                  </View>
-                  <Text style={styles.metricValue} numberOfLines={1}>
+              <View style={styles.idMetricDivider} />
+
+              <View style={styles.idMetricCol}>
+                <View style={styles.idMetricValueRow}>
+                  <Ionicons
+                    name="checkmark-done"
+                    size={13}
+                    color={WorkerTheme.accentBright}
+                  />
+                  <Text style={styles.idMetricValue} numberOfLines={1}>
                     {completedJobsCount}
                   </Text>
-                  <Text style={styles.metricLabel} numberOfLines={1}>
-                    Jobs Done
-                  </Text>
                 </View>
-              </StaggerReveal>
+                <Text style={styles.idMetricLabel} numberOfLines={1}>
+                  Jobs Done
+                </Text>
+              </View>
 
-              <StaggerReveal index={2} style={styles.metricCell}>
-                <ScalePressable
-                  pressedScale={MotionScalePress.cardPressedScale}
-                  haptic="selection"
-                  onPress={() => router.push('/(worker)/documents')}
-                  contentStyle={styles.metricTile}
-                >
-                  <View
-                    style={[
-                      styles.metricIconDot,
-                      {
-                        backgroundColor: docStats.allUploaded
-                          ? WorkerTheme.accentLight
-                          : WorkerTheme.leadLight,
-                      },
-                    ]}
-                  >
-                    <Ionicons
-                      name="shield-checkmark-outline"
-                      size={14}
-                      color={docStats.allUploaded ? WorkerTheme.accent : WorkerTheme.leadAccent}
-                    />
-                  </View>
-                  <Text style={styles.metricValue} numberOfLines={1}>
+              <View style={styles.idMetricDivider} />
+
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Open verification documents"
+                pressedScale={MotionScalePress.cardPressedScale}
+                haptic="selection"
+                onPress={() => router.push('/(worker)/documents')}
+                style={styles.idMetricCol}
+                contentStyle={styles.idMetricColInner}
+              >
+                <View style={styles.idMetricValueRow}>
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={13}
+                    color={docStats.allUploaded ? WorkerTheme.accentBright : Colors.warning}
+                  />
+                  <Text style={styles.idMetricValue} numberOfLines={1}>
                     {docStats.uploaded}/{docStats.total}
                   </Text>
-                  <Text style={styles.metricLabel} numberOfLines={1}>
-                    Docs
-                  </Text>
-                </ScalePressable>
-              </StaggerReveal>
-            </View>
-          }
-        >
-          <View style={styles.heroProfileRow}>
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="Update profile photo"
-              disabled={uploadingAvatar}
-              haptic="selection"
-              onPress={() => {
-                setAvatarError(null);
-                setShowAvatarSheet(true);
-              }}
-              contentStyle={styles.avatarTouchWrap}
-            >
-              <Avatar
-                name={displayName}
-                source={avatarSource}
-                size="xl"
-              />
-              <View style={styles.cameraEditBadge}>
-                {uploadingAvatar ? (
-                  <ActivityIndicator size="small" color={Colors.textInverse} />
-                ) : (
-                  <Ionicons name="camera" size={13} color={Colors.textInverse} />
-                )}
-              </View>
-            </ScalePressable>
-
-            <View style={styles.heroIdentity}>
-              <Text style={styles.heroName} numberOfLines={1}>
-                {displayName}
-              </Text>
-              <Text style={styles.heroHandle} numberOfLines={1}>
-                {usernameHandle}
-                {workerProfile?.experience_years !== null &&
-                workerProfile?.experience_years !== undefined
-                  ? ` • ${workerProfile.experience_years} yrs exp`
-                  : ''}
-              </Text>
-              <View style={styles.heroBadgeRow}>
-                <StatusBadge
-                  label={verificationBadge.label}
-                  status={verificationBadge.status}
-                  size="sm"
-                  showDot
-                />
-              </View>
-              {displayEmail ? (
-                <Text style={styles.heroEmail} numberOfLines={1}>
-                  {displayEmail}
+                </View>
+                <Text style={styles.idMetricLabel} numberOfLines={1}>
+                  Docs {docStats.uploaded}/{docStats.total}
                 </Text>
-              ) : null}
+              </ScalePressable>
             </View>
           </View>
-        </AtmosphericHeader>
+        </View>
 
         <View style={styles.bodyContainer}>
           {/* Active Trades Strip */}
@@ -975,8 +983,8 @@ export default function WorkerProfileScreen() {
               onPress={() => void handlePickAvatar('camera')}
               contentStyle={styles.avatarOptionBtn}
             >
-              <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.dockBg }]}>
-                <Ionicons name="camera-outline" size={20} color={WorkerTheme.dockActiveTint} />
+              <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.headerBg }]}>
+                <Ionicons name="camera-outline" size={20} color={WorkerTheme.accentBright} />
               </View>
               <View style={styles.flexOne}>
                 <Text style={styles.avatarOptionTitle}>Take Photo</Text>
@@ -1798,10 +1806,45 @@ const styles = StyleSheet.create({
   scrollContent: {
     gap: Spacing.lg,
   },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    backgroundColor: WorkerTheme.canvas,
+  },
+  topBarLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  topBarTitle: {
+    fontSize: Typography.sizes.xxl,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textPrimary,
+  },
+  topBarSubtitle: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textSecondary,
+    marginTop: 2,
+  },
+  idCardWrap: {
+    paddingHorizontal: Spacing.lg,
+  },
+  idHeroCard: {
+    backgroundColor: WorkerTheme.headerBg,
+    borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+    overflow: 'hidden',
+    ...Shadows.elevated,
+  },
   heroProfileRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
+    padding: Spacing.lg,
   },
   avatarTouchWrap: {
     position: 'relative',
@@ -1834,54 +1877,55 @@ const styles = StyleSheet.create({
     fontWeight: Typography.weights.semibold,
     color: Colors.heroTextSubtle,
   },
-  heroBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 4,
-  },
   heroEmail: {
     fontSize: Typography.sizes.xxs,
     color: Colors.heroTextMuted,
-    marginTop: 2,
+    marginTop: 3,
   },
-  bentoMetricsRow: {
+  heroPhone: {
+    fontSize: Typography.sizes.xxs,
+    color: '#94A3B8',
+    marginTop: 1,
+  },
+  idMetricsFooter: {
     flexDirection: 'row',
-    gap: Spacing.sm,
-  },
-  metricCell: {
-    flex: 1,
-    minWidth: 0,
-  },
-  metricTile: {
-    backgroundColor: WorkerTheme.surface,
-    borderRadius: WorkerTheme.radiusTile,
-    borderCurve: 'continuous',
-    paddingVertical: Spacing.sm + 4,
-    paddingHorizontal: Spacing.xs + 2,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: WorkerTheme.border,
-    ...Shadows.elevated,
-    gap: 3,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.10)',
+    backgroundColor: 'rgba(255, 255, 255, 0.03)',
+    paddingVertical: Spacing.md,
   },
-  metricIconDot: {
-    width: 28,
-    height: 28,
-    borderRadius: WorkerTheme.radiusPill,
+  idMetricCol: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 2,
+    gap: 3,
   },
-  metricValue: {
-    fontSize: Typography.sizes.lg,
+  idMetricColInner: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  idMetricValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  idMetricValue: {
+    fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
+    color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
   },
-  metricLabel: {
+  idMetricLabel: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.medium,
-    color: Colors.textSecondary,
+    color: '#94A3B8',
+  },
+  idMetricDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
   },
   bodyContainer: {
     paddingHorizontal: Spacing.lg,

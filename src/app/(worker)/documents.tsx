@@ -35,6 +35,7 @@ import {
   ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
+import { useFloatingTabClearance } from '@/hooks';
 import {
   countUploadedWorkerDocuments,
   getSignedWorkerDocumentUrl,
@@ -49,6 +50,7 @@ import { WorkerDocumentKey, WorkerProfile } from '@/types';
 export default function WorkerDocumentsScreen() {
   const router = useRouter();
   const { user } = useAuth();
+  const bottomClearance = useFloatingTabClearance({ hasFabOverhang: false });
 
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
   const [signedUrls, setSignedUrls] = useState<Partial<Record<WorkerDocumentKey, string>>>({});
@@ -244,7 +246,7 @@ export default function WorkerDocumentsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 28 }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -502,7 +504,7 @@ const styles = StyleSheet.create({
     borderRadius: WorkerTheme.radiusCard,
     borderCurve: 'continuous',
     borderWidth: 1,
-    borderColor: WorkerTheme.dockBorder,
+    borderColor: 'rgba(255, 255, 255, 0.10)',
     padding: Spacing.lg,
     gap: Spacing.md,
     ...Shadows.card,

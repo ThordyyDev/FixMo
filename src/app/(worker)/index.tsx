@@ -9,6 +9,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/contexts/AuthContext';
@@ -23,7 +24,6 @@ import {
 import { MotionScalePress } from '@/constants/motion';
 import {
   AnimatedProgressBar,
-  AtmosphericHeader,
   Avatar,
   EmptyState,
   NotificationCenterSheet,
@@ -140,6 +140,7 @@ function formatShortSchedule(isoString?: string | null): string | null {
 
 export default function WorkerDashboardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const bottomClearance = useFloatingTabClearance({ hasFabOverhang: false });
   const { user, profile } = useAuth();
 
@@ -267,10 +268,10 @@ export default function WorkerDashboardScreen() {
 
   return (
     <View style={styles.screen}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 24 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomClearance + 28 }]}
         refreshControl={
           <RefreshControl
             refreshing={loading}
@@ -279,155 +280,160 @@ export default function WorkerDashboardScreen() {
           />
         }
       >
-        {/* V3.5 Carbon-Slate Field Dispatch Hero with Floating Live Dispatch Console */}
-        <AtmosphericHeader
-          tone="carbon"
-          overlapSlot={
-            <View style={styles.dispatchBridgeWrap}>
+        {/* V3.6 Distinct Bright Operational Top Bar */}
+        <View
+          style={[
+            styles.topBar,
+            { paddingTop: Math.max(insets.top, Spacing.md) + Spacing.sm },
+          ]}
+        >
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel="Open worker profile"
+            haptic="selection"
+            onPress={() => router.push('/(worker)/profile')}
+            style={styles.workerProfileTouch}
+            contentStyle={styles.workerProfileLeft}
+          >
+            <Avatar
+              name={workerDisplayName}
+              source={avatarSource}
+              size="md"
+              isVerified={isVerified}
+            />
+            <View style={styles.workerProfileText}>
+              <Text style={styles.workerName} numberOfLines={1}>
+                {workerDisplayName}
+              </Text>
+              <View style={styles.workerMetaRow}>
+                <Ionicons name="location-outline" size={12} color={Colors.textSecondary} />
+                <Text style={styles.workerMetaText} numberOfLines={1}>
+                  {workerProfile?.service_area || 'Barangay Tinago'}
+                </Text>
+              </View>
+            </View>
+          </ScalePressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open worker notifications"
+            hitSlop={8}
+            onPress={() => {
+              hapticSelection();
+              void loadNotifications();
+              setNotifSheetVisible(true);
+            }}
+            style={({ pressed }) => [styles.topBellBtn, pressed && styles.pressedFade]}
+          >
+            <Ionicons name="notifications-outline" size={20} color={Colors.textPrimary} />
+            {unreadNotifCount > 0 ? (
+              <View style={styles.topBellBadge}>
+                <Text style={styles.topBellBadgeText}>
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </View>
+
+        {/* V3.6 Inset Dark-Slate Live Duty Hero Card */}
+        <View style={styles.dutyCardWrap}>
+          <View
+            style={[
+              styles.dutyHeroCard,
+              isAvailable ? styles.dutyHeroCardOnline : styles.dutyHeroCardOffline,
+            ]}
+          >
+            <View style={styles.dutyTopRow}>
+              <View style={styles.dutyStatusLeft}>
+                <PulseBeacon
+                  tone={isAvailable ? 'success' : 'error'}
+                  size={9}
+                  active={isAvailable}
+                  accessibilityLabel={isAvailable ? 'Online status active' : 'Offline status'}
+                />
+                <View style={styles.dutyTextWrap}>
+                  <Text style={styles.dutyTitle} numberOfLines={1}>
+                    {isAvailable ? 'Online — Accepting Jobs' : 'Offline — Paused'}
+                  </Text>
+                  <Text style={styles.dutySubtitle} numberOfLines={1}>
+                    {isAvailable
+                      ? 'Dispatch live • Visible in Barangay Tinago'
+                      : 'Switch online to receive new leads'}
+                  </Text>
+                </View>
+              </View>
+
+              <ScalePressable
+                accessibilityRole="switch"
+                accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
+                accessibilityLabel={isAvailable ? 'Switch to Offline' : 'Switch to Online'}
+                disabled={togglingAvailability}
+                haptic="light"
+                onPress={() => void handleToggleAvailability()}
+                contentStyle={[
+                  styles.dutyToggleBtn,
+                  isAvailable ? styles.dutyToggleBtnOnline : styles.dutyToggleBtnOffline,
+                ]}
+              >
+                <Text style={styles.dutyToggleText}>
+                  {isAvailable ? 'Go Offline' : 'Go Online'}
+                </Text>
+              </ScalePressable>
+            </View>
+
+            <View style={styles.dutyDivider} />
+
+            <View style={styles.dutyMetaRow}>
               <View
                 style={[
-                  styles.dispatchCard,
-                  isAvailable ? styles.dispatchCardOnline : styles.dispatchCardOffline,
+                  styles.dutyMetaPill,
+                  isVerified ? styles.dutyMetaPillVerified : styles.dutyMetaPillPending,
                 ]}
               >
-                <View style={styles.dispatchLeft}>
-                  <PulseBeacon
-                    tone={isAvailable ? 'success' : 'error'}
-                    size={9}
-                    active={isAvailable}
-                    accessibilityLabel={isAvailable ? 'Online status active' : 'Offline status'}
-                  />
-                  <View style={styles.dispatchTextWrap}>
-                    <Text style={styles.dispatchTitle} numberOfLines={1}>
-                      {isAvailable ? 'Online — Accepting Jobs' : 'Offline — Paused'}
-                    </Text>
-                    <Text style={styles.dispatchSubtitle} numberOfLines={1}>
-                      {isAvailable
-                        ? 'Dispatch live • Visible in Barangay Tinago'
-                        : 'Switch online to receive new leads'}
-                    </Text>
-                  </View>
-                </View>
-
-                <ScalePressable
-                  accessibilityRole="switch"
-                  accessibilityState={{ checked: isAvailable, busy: togglingAvailability }}
-                  accessibilityLabel={isAvailable ? 'Switch to Offline' : 'Switch to Online'}
-                  disabled={togglingAvailability}
-                  haptic="light"
-                  onPress={() => void handleToggleAvailability()}
-                  contentStyle={[
-                    styles.dispatchToggleBtn,
-                    isAvailable ? styles.dispatchToggleBtnOnline : styles.dispatchToggleBtnOffline,
+                <Ionicons
+                  name={isVerified ? 'shield-checkmark' : 'time-outline'}
+                  size={12}
+                  color={isVerified ? '#6CE9A6' : '#FDE68A'}
+                />
+                <Text
+                  style={[
+                    styles.dutyMetaPillText,
+                    isVerified ? styles.dutyMetaTextVerified : styles.dutyMetaTextPending,
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.dispatchToggleText,
-                      isAvailable
-                        ? styles.dispatchToggleTextOnline
-                        : styles.dispatchToggleTextOffline,
-                    ]}
-                  >
-                    {isAvailable ? 'Go Offline' : 'Go Online'}
-                  </Text>
-                </ScalePressable>
-              </View>
-              {availabilityError ? (
-                <Text style={styles.availabilityErrorText}>{availabilityError}</Text>
-              ) : null}
-            </View>
-          }
-        >
-          <View style={styles.heroHeaderRow}>
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="Open worker profile"
-              haptic="selection"
-              onPress={() => router.push('/(worker)/profile')}
-              style={styles.workerProfileTouch}
-              contentStyle={styles.workerProfileLeft}
-            >
-              <Avatar
-                name={workerDisplayName}
-                source={avatarSource}
-                size="md"
-                isVerified={isVerified}
-              />
-              <View style={styles.workerProfileText}>
-                <Text style={styles.workerName} numberOfLines={1}>
-                  {workerDisplayName}
+                  {isVerified
+                    ? 'Verified Worker'
+                    : verificationStatus === 'rejected'
+                    ? 'Action Needed'
+                    : verificationStatus === 'suspended'
+                    ? 'Suspended'
+                    : 'Pending Review'}
                 </Text>
-                <View style={styles.workerMetaRow}>
-                  <Ionicons name="location-outline" size={12} color={Colors.heroTextMuted} />
-                  <Text style={styles.workerMetaText} numberOfLines={1}>
-                    {workerProfile?.service_area || 'Barangay Tinago'}
-                  </Text>
-                </View>
               </View>
-            </ScalePressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open worker notifications"
-              hitSlop={8}
-              onPress={() => {
-                hapticSelection();
-                void loadNotifications();
-                setNotifSheetVisible(true);
-              }}
-              style={({ pressed }) => [styles.heroBellBtn, pressed && styles.pressedFade]}
-            >
-              <Ionicons name="notifications-outline" size={19} color={Colors.textInverse} />
-              {unreadNotifCount > 0 ? (
-                <View style={styles.heroBellBadge}>
-                  <Text style={styles.heroBellBadgeText}>
-                    {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                  </Text>
-                </View>
-              ) : null}
-            </Pressable>
-          </View>
+              <View style={styles.dutyRatingPill}>
+                <Ionicons name="star" size={12} color={Colors.warning} />
+                <Text style={styles.dutyRatingText}>
+                  {ratingSummary.averageRating !== null
+                    ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
+                    : 'New Worker'}
+                </Text>
+              </View>
 
-          {/* Status & Rating Pills Row */}
-          <View style={styles.heroPillsRow}>
-            <View
-              style={[
-                styles.heroPill,
-                isVerified ? styles.heroPillVerified : styles.heroPillPending,
-              ]}
-            >
-              <Ionicons
-                name={isVerified ? 'shield-checkmark' : 'time-outline'}
-                size={12}
-                color={isVerified ? '#6CE9A6' : '#FDE68A'}
-              />
-              <Text
-                style={[
-                  styles.heroPillText,
-                  isVerified ? styles.heroPillTextVerified : styles.heroPillTextPending,
-                ]}
-              >
-                {isVerified
-                  ? 'Verified Worker'
-                  : verificationStatus === 'rejected'
-                  ? 'Action Needed'
-                  : verificationStatus === 'suspended'
-                  ? 'Suspended'
-                  : 'Pending Review'}
-              </Text>
-            </View>
-
-            <View style={styles.heroRatingPill}>
-              <Ionicons name="star" size={12} color={Colors.warning} />
-              <Text style={styles.heroRatingText}>
-                {ratingSummary.averageRating !== null
-                  ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
-                  : 'New Worker'}
-              </Text>
+              <View style={styles.dutyZonePill}>
+                <Ionicons name="radio-outline" size={12} color={WorkerTheme.accentBright} />
+                <Text style={styles.dutyZoneText} numberOfLines={1}>
+                  Barangay Tinago
+                </Text>
+              </View>
             </View>
           </View>
-        </AtmosphericHeader>
+
+          {availabilityError ? (
+            <Text style={styles.availabilityErrorText}>{availabilityError}</Text>
+          ) : null}
+        </View>
 
         {/* Precision Bento KPI Strip (3 Workbench Tiles with Top Accent Bars) */}
         <View style={styles.statsSection}>
@@ -462,9 +468,9 @@ export default function WorkerDashboardScreen() {
               }
               contentStyle={styles.kpiCard}
             >
-              <View style={[styles.kpiTopAccent, { backgroundColor: WorkerTheme.dockBg }]} />
+              <View style={[styles.kpiTopAccent, { backgroundColor: WorkerTheme.headerBg }]} />
               <View style={[styles.kpiIconBadge, { backgroundColor: WorkerTheme.canvas }]}>
-                <Ionicons name="construct-outline" size={18} color={WorkerTheme.dockBg} />
+                <Ionicons name="construct-outline" size={18} color={WorkerTheme.headerBg} />
               </View>
               <Text style={styles.kpiValue} numberOfLines={1}>
                 {activeAssigned.length}
@@ -508,8 +514,8 @@ export default function WorkerDashboardScreen() {
               contentStyle={styles.toolCard}
             >
               <View style={styles.toolTopRow}>
-                <View style={[styles.toolIconBadge, { backgroundColor: WorkerTheme.dockBg }]}>
-                  <Ionicons name="briefcase-outline" size={17} color={WorkerTheme.dockActiveTint} />
+                <View style={[styles.toolIconBadge, { backgroundColor: WorkerTheme.headerBg }]}>
+                  <Ionicons name="briefcase-outline" size={17} color={WorkerTheme.accentBright} />
                 </View>
                 <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
               </View>
@@ -730,7 +736,6 @@ export default function WorkerDashboardScreen() {
 
                         <View style={styles.leadDispatchCta}>
                           <Text style={styles.leadDispatchCtaText}>Review Lead & Dispatch</Text>
-                          <Ionicons name="arrow-forward" size={15} color={Colors.textInverse} />
                         </View>
                       </View>
                     </ScalePressable>
@@ -914,11 +919,13 @@ const styles = StyleSheet.create({
   pressedFade: {
     opacity: 0.82,
   },
-  heroHeaderRow: {
+  topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    backgroundColor: WorkerTheme.canvas,
   },
   workerProfileTouch: {
     flex: 1,
@@ -934,7 +941,7 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   workerName: {
-    color: Colors.textInverse,
+    color: Colors.textPrimary,
     fontSize: Typography.sizes.lg,
     fontWeight: Typography.weights.bold,
   },
@@ -945,23 +952,24 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   workerMetaText: {
-    color: Colors.heroTextMuted,
+    color: Colors.textSecondary,
     fontSize: Typography.sizes.xs,
     flexShrink: 1,
   },
-  heroBellBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.heroSurface,
+  topBellBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.heroBorder,
+    borderColor: WorkerTheme.border,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
     flexShrink: 0,
+    ...Shadows.subtle,
   },
-  heroBellBadge: {
+  topBellBadge: {
     position: 'absolute',
     top: -2,
     right: -2,
@@ -973,23 +981,92 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 4,
     borderWidth: 1.5,
-    borderColor: WorkerTheme.headerBg,
+    borderColor: Colors.surface,
   },
-  heroBellBadgeText: {
+  topBellBadgeText: {
     fontSize: 9,
     fontWeight: Typography.weights.bold,
     color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
     ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
   },
-  heroPillsRow: {
+  dutyCardWrap: {
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.xs,
+  },
+  dutyHeroCard: {
+    backgroundColor: WorkerTheme.headerBg,
+    borderRadius: BorderRadius.xl,
+    borderCurve: 'continuous',
+    padding: Spacing.lg,
+    borderWidth: 1,
+    ...Shadows.elevated,
+  },
+  dutyHeroCardOnline: {
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  dutyHeroCardOffline: {
+    borderColor: 'rgba(255, 255, 255, 0.10)',
+  },
+  dutyTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  dutyStatusLeft: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+  },
+  dutyTextWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  dutyTitle: {
+    fontSize: Typography.sizes.sm,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  dutySubtitle: {
+    fontSize: Typography.sizes.xxs,
+    color: '#94A3B8',
+    marginTop: 2,
+  },
+  dutyToggleBtn: {
+    borderRadius: WorkerTheme.radiusPill,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs + 4,
+    flexShrink: 0,
+  },
+  dutyToggleBtnOnline: {
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  dutyToggleBtnOffline: {
+    backgroundColor: WorkerTheme.accent,
+  },
+  dutyToggleText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
+  },
+  dutyDivider: {
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    marginVertical: Spacing.md,
+  },
+  dutyMetaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     gap: Spacing.xs + 2,
-    marginTop: Spacing.xs,
   },
-  heroPill: {
+  dutyMetaPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -998,108 +1075,56 @@ const styles = StyleSheet.create({
     borderRadius: BorderRadius.full,
     borderWidth: 1,
   },
-  heroPillVerified: {
+  dutyMetaPillVerified: {
     backgroundColor: 'rgba(18, 183, 106, 0.16)',
     borderColor: 'rgba(18, 183, 106, 0.35)',
   },
-  heroPillPending: {
+  dutyMetaPillPending: {
     backgroundColor: 'rgba(247, 144, 9, 0.16)',
     borderColor: 'rgba(247, 144, 9, 0.35)',
   },
-  heroPillText: {
+  dutyMetaPillText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.bold,
   },
-  heroPillTextVerified: {
+  dutyMetaTextVerified: {
     color: '#A6F4C5',
   },
-  heroPillTextPending: {
+  dutyMetaTextPending: {
     color: '#FEDF89',
   },
-  heroRatingPill: {
+  dutyRatingPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: 5,
     borderRadius: BorderRadius.full,
-    backgroundColor: Colors.heroSurface,
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderColor: Colors.heroBorder,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  heroRatingText: {
+  dutyRatingText: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.semibold,
     color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
   },
-  dispatchBridgeWrap: {
-    gap: Spacing.xs,
-  },
-  dispatchCard: {
+  dutyZonePill: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-    backgroundColor: WorkerTheme.surface,
-    borderRadius: WorkerTheme.radiusCard,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm + 4,
+    gap: 4,
+    paddingHorizontal: Spacing.sm + 2,
+    paddingVertical: 5,
+    borderRadius: BorderRadius.full,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
     borderWidth: 1,
-    ...Shadows.elevated,
+    borderColor: 'rgba(16, 185, 129, 0.24)',
   },
-  dispatchCardOnline: {
-    borderColor: WorkerTheme.accentBorder,
-  },
-  dispatchCardOffline: {
-    borderColor: WorkerTheme.borderStrong,
-  },
-  dispatchLeft: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm + 2,
-  },
-  dispatchTextWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  dispatchTitle: {
-    fontSize: Typography.sizes.xs,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  dispatchSubtitle: {
+  dutyZoneText: {
     fontSize: Typography.sizes.xxs,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
-  dispatchToggleBtn: {
-    borderRadius: WorkerTheme.radiusPill,
-    borderCurve: 'continuous',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs + 4,
-    flexShrink: 0,
-  },
-  dispatchToggleBtnOnline: {
-    backgroundColor: WorkerTheme.canvas,
-    borderWidth: 1,
-    borderColor: WorkerTheme.borderStrong,
-  },
-  dispatchToggleBtnOffline: {
-    backgroundColor: WorkerTheme.accent,
-  },
-  dispatchToggleText: {
-    fontSize: Typography.sizes.xxs,
-    fontWeight: Typography.weights.bold,
-  },
-  dispatchToggleTextOnline: {
-    color: WorkerTheme.dockBg,
-  },
-  dispatchToggleTextOffline: {
-    color: Colors.textInverse,
+    fontWeight: Typography.weights.semibold,
+    color: '#CBD5E1',
   },
   availabilityErrorText: {
     color: Colors.errorDark,
@@ -1148,7 +1173,7 @@ const styles = StyleSheet.create({
   kpiValue: {
     fontSize: Typography.sizes.xxl,
     fontWeight: Typography.weights.bold,
-    color: WorkerTheme.dockBg,
+    color: WorkerTheme.headerBg,
     fontVariant: ['tabular-nums'],
   },
   kpiLabel: {
@@ -1242,7 +1267,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: WorkerTheme.headerBg,
     borderRadius: WorkerTheme.radiusPill,
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
@@ -1312,7 +1337,7 @@ const styles = StyleSheet.create({
   jobCodeText: {
     fontSize: 10,
     fontWeight: Typography.weights.bold,
-    color: WorkerTheme.dockBg,
+    color: WorkerTheme.headerBg,
     fontVariant: ['tabular-nums'],
   },
   photoAttachBadge: {

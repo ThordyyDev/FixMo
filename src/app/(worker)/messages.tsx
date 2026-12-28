@@ -143,7 +143,7 @@ export default function WorkerMessagesScreen() {
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={[styles.scrollList, { paddingBottom: tabClearance }]}
+        contentContainerStyle={[styles.scrollList, { paddingBottom: tabClearance + 28 }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

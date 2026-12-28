@@ -551,7 +551,7 @@ export default function WorkerRequestDetailsScreen() {
         <Ionicons
           name={isFinalComplete ? 'checkmark-done-outline' : 'navigate-outline'}
           size={17}
-          color={isFinalComplete ? Colors.textInverse : WorkerTheme.dockActiveTint}
+          color={isFinalComplete ? Colors.textInverse : WorkerTheme.accentBright}
         />
         <Text style={styles.dispatchBtnPrimaryText}>
           {updating ? 'Updating...' : nextTransition.buttonLabel}
@@ -684,7 +684,7 @@ export default function WorkerRequestDetailsScreen() {
                   pressed && styles.pressedFade,
                 ]}
               >
-                <Ionicons name="navigate" size={14} color={WorkerTheme.dockActiveTint} />
+                <Ionicons name="navigate" size={14} color={WorkerTheme.accentBright} />
                 <Text style={styles.floatingDirectionsText}>
                   {isEnRoute && distKm !== null
                     ? `Directions • ${formatDistanceLabel(distKm)}`
@@ -772,7 +772,7 @@ export default function WorkerRequestDetailsScreen() {
                   contentStyle={styles.circleActionItem}
                 >
                   <View style={styles.circleActionBtn}>
-                    <Ionicons name="call-outline" size={19} color={WorkerTheme.dockBg} />
+                    <Ionicons name="call-outline" size={19} color={WorkerTheme.headerBg} />
                   </View>
                   <Text style={styles.circleActionLabel}>Call</Text>
                 </ScalePressable>
@@ -1035,9 +1035,9 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: WorkerTheme.radiusTile,
     borderCurve: 'continuous',
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: WorkerTheme.headerBg,
     borderWidth: 1,
-    borderColor: WorkerTheme.dockBorder,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
     ...Shadows.elevated,
@@ -1046,9 +1046,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: WorkerTheme.headerBg,
     borderWidth: 1,
-    borderColor: WorkerTheme.dockBorder,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: BorderRadius.full,
     paddingHorizontal: Spacing.md,
     paddingVertical: 10,
@@ -1352,7 +1352,7 @@ const styles = StyleSheet.create({
     backgroundColor: WorkerTheme.accent,
   },
   dispatchBtnCarbon: {
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: WorkerTheme.headerBg,
   },
   dispatchBtnOutline: {
     backgroundColor: WorkerTheme.surface,

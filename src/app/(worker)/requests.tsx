@@ -329,7 +329,7 @@ export default function WorkerRequestsScreen() {
       ) : (
         <ScrollView
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 16 }]}
+          contentContainerStyle={[styles.content, { paddingBottom: tabClearance + 28 }]}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -715,7 +715,7 @@ const styles = StyleSheet.create({
   jobCodeText: {
     fontSize: 10,
     fontWeight: Typography.weights.bold,
-    color: WorkerTheme.dockBg,
+    color: WorkerTheme.headerBg,
     fontVariant: ['tabular-nums'],
   },
   statusPillGroup: {
@@ -806,7 +806,7 @@ const styles = StyleSheet.create({
     backgroundColor: WorkerTheme.accent,
   },
   workerBtnCarbon: {
-    backgroundColor: WorkerTheme.dockBg,
+    backgroundColor: WorkerTheme.headerBg,
   },
   workerBtnOutline: {
     backgroundColor: WorkerTheme.surface,
