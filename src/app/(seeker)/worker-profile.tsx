@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -52,6 +52,7 @@ export default function SeekerPublicWorkerProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
+  const loadedWorkerIdRef = useRef<string | null>(null);
 
   const loadWorker = useCallback(
     async (isActiveRef?: { current: boolean }) => {
@@ -63,8 +64,14 @@ export default function SeekerPublicWorkerProfileScreen() {
         return;
       }
 
+      const isDifferentWorker = loadedWorkerIdRef.current !== workerId;
       if (!isActiveRef || isActiveRef.current) {
-        setLoading((prev) => (worker ? prev : true));
+        if (isDifferentWorker) {
+          setWorker(null);
+          setReviews([]);
+          setRatingSummary({ averageRating: null, reviewCount: 0 });
+          setLoading(true);
+        }
         setError(null);
       }
 
@@ -80,6 +87,7 @@ export default function SeekerPublicWorkerProfileScreen() {
         } else if (!workerRes.data) {
           setError('This worker profile was not found or is no longer verified.');
         } else {
+          loadedWorkerIdRef.current = workerId;
           setWorker(workerRes.data);
         }
         if (!revRes.error) {
@@ -92,7 +100,7 @@ export default function SeekerPublicWorkerProfileScreen() {
         }
       }
     },
-    [workerId, worker]
+    [workerId]
   );
 
   useFocusEffect(
