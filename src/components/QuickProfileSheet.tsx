@@ -299,9 +299,8 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
   const cardBorderColor = isWorkerAccent ? WorkerTheme.border : Colors.bentoBorder;
 
   const canCall = Boolean(onCall || activeProfile.phone);
-  const copySourceValue = activeProfile.phone || activeProfile.address || null;
-  const canCopy = Boolean(copySourceValue);
-  const hasActions = canCall || Boolean(onMessage) || Boolean(onDirections) || canCopy;
+  const showSideBySideFooter = Boolean(onViewFullProfile && onMessage && !canCall && !onDirections);
+  const hasQuickActions = canCall || Boolean(onDirections) || (Boolean(onMessage) && !showSideBySideFooter);
   const hasRating = typeof activeProfile.rating === 'number' && activeProfile.rating > 0;
   const hasPastJobs =
     typeof activeProfile.pastJobsCount === 'number' && activeProfile.pastJobsCount > 0;
@@ -413,9 +412,7 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
                       source={activeProfile.avatarUrl ? { uri: activeProfile.avatarUrl } : undefined}
                       name={activeProfile.name}
                       size="xl"
-                      isVerified={
-                        activeProfile.role === 'worker' && Boolean(activeProfile.isVerified)
-                      }
+                      isVerified={false}
                       onPress={activeProfile.avatarUrl ? () => setPhotoOpen(true) : undefined}
                       accessibilityLabel={
                         activeProfile.avatarUrl
@@ -486,53 +483,45 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
                   </View>
                 </StaggerReveal>
 
-                {/* Sleek Horizontal Icon-Action Bar */}
-                {hasActions ? (
+                {/* Sleek Horizontal Quick-Action Bar (Call / Message / Directions — no duplicate Copy tile) */}
+                {hasQuickActions ? (
                   <StaggerReveal index={1} delayStep={35} translateY={8} duration={220}>
                     <View style={styles.actionBar}>
                       {canCall ? (
                         <ScalePressable
-                          pressedScale={0.93}
+                          pressedScale={0.95}
                           haptic="selection"
                           accessibilityRole="button"
                           accessibilityLabel={`Call ${activeProfile.name}`}
                           onPress={handleCall}
-                          style={styles.actionTile}
-                          contentStyle={styles.actionTileInner}
+                          style={styles.actionPillWrap}
+                          contentStyle={[
+                            styles.actionPill,
+                            { backgroundColor: accentLight, borderColor: accentBorder },
+                          ]}
                         >
-                          <View
-                            style={[
-                              styles.actionIconWell,
-                              { backgroundColor: accentLight, borderColor: accentBorder },
-                            ]}
-                          >
-                            <Ionicons name="call-outline" size={19} color={accentColor} />
-                          </View>
-                          <Text style={styles.actionLabel} numberOfLines={1}>
+                          <Ionicons name="call" size={15} color={accentColor} />
+                          <Text style={[styles.actionPillText, { color: accentColor }]}>
                             Call
                           </Text>
                         </ScalePressable>
                       ) : null}
 
-                      {onMessage ? (
+                      {onMessage && !showSideBySideFooter ? (
                         <ScalePressable
-                          pressedScale={0.93}
+                          pressedScale={0.95}
                           haptic="selection"
                           accessibilityRole="button"
                           accessibilityLabel={`Message ${activeProfile.name}`}
                           onPress={onMessage}
-                          style={styles.actionTile}
-                          contentStyle={styles.actionTileInner}
+                          style={styles.actionPillWrap}
+                          contentStyle={[
+                            styles.actionPill,
+                            { backgroundColor: accentLight, borderColor: accentBorder },
+                          ]}
                         >
-                          <View
-                            style={[
-                              styles.actionIconWell,
-                              { backgroundColor: accentLight, borderColor: accentBorder },
-                            ]}
-                          >
-                            <Ionicons name="chatbubble-outline" size={19} color={accentColor} />
-                          </View>
-                          <Text style={styles.actionLabel} numberOfLines={1}>
+                          <Ionicons name="chatbubble-ellipses" size={15} color={accentColor} />
+                          <Text style={[styles.actionPillText, { color: accentColor }]}>
                             Message
                           </Text>
                         </ScalePressable>
@@ -540,64 +529,20 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
 
                       {onDirections ? (
                         <ScalePressable
-                          pressedScale={0.93}
+                          pressedScale={0.95}
                           haptic="selection"
                           accessibilityRole="button"
                           accessibilityLabel="Get directions"
                           onPress={onDirections}
-                          style={styles.actionTile}
-                          contentStyle={styles.actionTileInner}
+                          style={styles.actionPillWrap}
+                          contentStyle={[
+                            styles.actionPill,
+                            { backgroundColor: accentLight, borderColor: accentBorder },
+                          ]}
                         >
-                          <View
-                            style={[
-                              styles.actionIconWell,
-                              { backgroundColor: accentLight, borderColor: accentBorder },
-                            ]}
-                          >
-                            <Ionicons name="navigate-outline" size={19} color={accentColor} />
-                          </View>
-                          <Text style={styles.actionLabel} numberOfLines={1}>
+                          <Ionicons name="navigate" size={15} color={accentColor} />
+                          <Text style={[styles.actionPillText, { color: accentColor }]}>
                             Directions
-                          </Text>
-                        </ScalePressable>
-                      ) : null}
-
-                      {canCopy && copySourceValue ? (
-                        <ScalePressable
-                          pressedScale={0.93}
-                          haptic="selection"
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            activeProfile.phone ? 'Copy phone number' : 'Copy address'
-                          }
-                          onPress={() => void handleCopy('action', copySourceValue)}
-                          style={styles.actionTile}
-                          contentStyle={styles.actionTileInner}
-                        >
-                          <View
-                            style={[
-                              styles.actionIconWell,
-                              copiedTarget === 'action'
-                                ? styles.actionIconWellSuccess
-                                : { backgroundColor: accentLight, borderColor: accentBorder },
-                            ]}
-                          >
-                            <Ionicons
-                              name={copiedTarget === 'action' ? 'checkmark' : 'copy-outline'}
-                              size={19}
-                              color={
-                                copiedTarget === 'action' ? Colors.successDark : accentColor
-                              }
-                            />
-                          </View>
-                          <Text
-                            style={[
-                              styles.actionLabel,
-                              copiedTarget === 'action' && styles.actionLabelSuccess,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {copiedTarget === 'action' ? 'Copied' : 'Copy'}
                           </Text>
                         </ScalePressable>
                       ) : null}
@@ -716,7 +661,40 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
                         </View>
                       ) : null}
 
-                      {onViewFullProfile ? (
+                      {showSideBySideFooter && onMessage && onViewFullProfile ? (
+                        <View
+                          style={[
+                            styles.dualFooterRow,
+                            hasMeta ? styles.primaryCtaWithMeta : styles.primaryCta,
+                          ]}
+                        >
+                          <Button
+                            title="Message"
+                            variant="secondary"
+                            shape="pill"
+                            size="md"
+                            accentScheme={accentScheme}
+                            leftIcon={
+                              <Ionicons
+                                name="chatbubble-ellipses-outline"
+                                size={16}
+                                color={accentColor}
+                              />
+                            }
+                            onPress={onMessage}
+                            style={styles.dualFooterSecondary}
+                          />
+                          <Button
+                            title="View Profile"
+                            variant="primary"
+                            shape="pill"
+                            size="md"
+                            accentScheme={accentScheme}
+                            onPress={onViewFullProfile}
+                            style={styles.dualFooterPrimary}
+                          />
+                        </View>
+                      ) : onViewFullProfile ? (
                         <Button
                           title="View Full Profile"
                           variant="primary"
@@ -924,50 +902,52 @@ const styles = StyleSheet.create({
   },
   actionBar: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.md,
-    marginTop: Spacing.lg,
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
   },
-  actionTile: {
-    minWidth: 64,
+  actionPillWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  actionPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-  },
-  actionTileInner: {
-    alignItems: 'center',
-    paddingHorizontal: Spacing.xs,
-    paddingVertical: 2,
-  },
-  actionIconWell: {
-    width: 40,
+    justifyContent: 'center',
+    gap: 6,
     height: 40,
-    borderRadius: 13,
-    borderCurve: 'continuous',
+    borderRadius: BorderRadius.full,
     borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
   },
-  actionIconWellSuccess: {
-    backgroundColor: Colors.successLight,
-    borderColor: Colors.successBorder,
-  },
-  actionLabel: {
+  actionPillText: {
     fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-    marginTop: 6,
-  },
-  actionLabelSuccess: {
-    color: Colors.successDark,
   },
   footerBlock: {
-    marginTop: Spacing.lg,
+    marginTop: Spacing.md,
   },
   metaStrip: {
-    borderTopWidth: 1,
-    borderTopColor: Colors.divider,
-    paddingTop: Spacing.md,
-    gap: Spacing.xs,
+    backgroundColor: Colors.bentoSubtle,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    borderRadius: BorderRadius.lg,
+    borderCurve: 'continuous',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    gap: 2,
+  },
+  dualFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  dualFooterSecondary: {
+    flex: 1,
+  },
+  dualFooterPrimary: {
+    flex: 1.35,
   },
   metaRow: {
     flexDirection: 'row',

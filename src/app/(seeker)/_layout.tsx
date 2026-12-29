@@ -278,7 +278,7 @@ export default function SeekerLayout() {
         <Tabs.Screen name="request-details" options={{ title: 'Request Details' }} />
         <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
         <Tabs.Screen name="worker-profile" options={{ title: 'Worker Profile' }} />
-        <Tabs.Screen name="edit-profile" options={{ href: null }} />
+        <Tabs.Screen name="edit-profile" options={{ title: 'Edit Profile' }} />
       </Tabs>
       <ChatNotificationBanner
         notification={notification}

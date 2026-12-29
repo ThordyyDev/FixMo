@@ -230,7 +230,7 @@ export default function WorkerLayout() {
         <Tabs.Screen name="request-details" options={{ title: 'Job Order Details' }} />
         <Tabs.Screen name="documents" options={{ title: 'Verification Documents' }} />
         <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
-        <Tabs.Screen name="edit-profile" options={{ href: null }} />
+        <Tabs.Screen name="edit-profile" options={{ title: 'Edit Profile' }} />
       </Tabs>
       <ChatNotificationBanner
         notification={notification}
