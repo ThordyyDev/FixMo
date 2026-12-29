@@ -38,6 +38,8 @@ import {
   ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   RouteMetrics,
   ScalePressable,
   StatusBadge,
@@ -66,7 +68,7 @@ import {
   subscribeToRequestUpdates,
   updateWorkerLiveLocation,
 } from '@/services/location';
-import { resolveDiagnosticImageUri } from '@/utils';
+import { copyToClipboard, resolveDiagnosticImageUri } from '@/utils';
 import { ServiceMode, ServiceRequest, ServiceRequestStatus, WorkerReview } from '@/types';
 
 const getBadgeVariant = (status: ServiceRequestStatus): BadgeStatus => {
@@ -215,6 +217,7 @@ export default function WorkerRequestDetailsScreen() {
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [isDiagnosticSheetVisible, setIsDiagnosticSheetVisible] = useState(false);
   const [isPhotoModalVisible, setIsPhotoModalVisible] = useState(false);
+  const [quickProfileVisible, setQuickProfileVisible] = useState(false);
   const [confirmModal, setConfirmModal] = useState<{
     title: string;
     body: string;
@@ -515,6 +518,42 @@ export default function WorkerRequestDetailsScreen() {
     void Linking.openURL(url).catch(() => {});
   };
 
+  const jobCode = request ? `#REQ-${request.id.slice(0, 8).toUpperCase()}` : '';
+
+  const handleCopyJobCode = () => {
+    if (!jobCode) return;
+    void copyToClipboard(jobCode).then((ok) => {
+      if (ok) {
+        setToastMessage(`Copied ${jobCode}`);
+      }
+    });
+  };
+
+  const handlePressAddress = () => {
+    if (!request) return;
+    if (clientPin) {
+      handleOpenDirections();
+      return;
+    }
+    const formattedAddress = formatTinagoAddress(request.service_address);
+    void copyToClipboard(formattedAddress).then((ok) => {
+      if (ok) {
+        setToastMessage('Address copied');
+      }
+    });
+  };
+
+  const clientQuickProfile: QuickProfileData | null = request
+    ? {
+        role: 'client',
+        name: clientName,
+        subtitle: clientUsername || 'Barangay Tinago Resident',
+        avatarUrl: request.seeker?.avatar_url ?? null,
+        phone: clientPhone,
+        address: formatTinagoAddress(request.service_address),
+      }
+    : null;
+
   const renderProgressBar = () => {
     const progressValue = getServiceRequestProgress(request?.status);
 
@@ -765,6 +804,37 @@ export default function WorkerRequestDetailsScreen() {
         onClose={() => setIsPhotoModalVisible(false)}
       />
 
+      <QuickProfileSheet
+        visible={quickProfileVisible && Boolean(request)}
+        onClose={() => setQuickProfileVisible(false)}
+        profile={clientQuickProfile}
+        accentScheme="worker"
+        onCall={
+          clientPhone
+            ? () => {
+                setQuickProfileVisible(false);
+                handleCallClient();
+              }
+            : undefined
+        }
+        onMessage={
+          request && isRequestChatVisible(request.status)
+            ? () => {
+                setQuickProfileVisible(false);
+                handleMessageClient();
+              }
+            : undefined
+        }
+        onDirections={
+          clientPin
+            ? () => {
+                setQuickProfileVisible(false);
+                handleOpenDirections();
+              }
+            : undefined
+        }
+      />
+
       <ToastBanner
         message={toastMessage}
         tone="success"
@@ -860,9 +930,21 @@ export default function WorkerRequestDetailsScreen() {
                 </Text>
                 <View style={styles.sheetSubRow}>
                   <Text style={styles.sheetSubtitle} numberOfLines={1}>
-                    {request.category?.name || 'General Service'} • #REQ-
-                    {request.id.slice(0, 8).toUpperCase()}
+                    {request.category?.name || 'General Service'} •
                   </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Copy job code ${jobCode}`}
+                    hitSlop={6}
+                    onPress={handleCopyJobCode}
+                    style={({ pressed }) => [
+                      styles.jobCodeCopyBtn,
+                      pressed && styles.pressedFade,
+                    ]}
+                  >
+                    <Text style={styles.jobCodeCopyText}>{jobCode}</Text>
+                    <Ionicons name="copy-outline" size={11} color={WorkerTheme.accent} />
+                  </Pressable>
                   {isShopVisit ? (
                     <View style={styles.shopVisitPill}>
                       <Ionicons name="storefront-outline" size={11} color={WorkerTheme.accent} />
@@ -901,7 +983,19 @@ export default function WorkerRequestDetailsScreen() {
 
           {/* Client Contact Card with WorkerTheme Workbench Styling */}
           <View style={styles.clientContactCard}>
-            <View style={styles.quickClientLeft}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ${clientName} quick info`}
+              hitSlop={4}
+              onPress={() => {
+                hapticSelection();
+                setQuickProfileVisible(true);
+              }}
+              style={({ pressed }) => [
+                styles.quickClientLeft,
+                pressed && styles.pressedFade,
+              ]}
+            >
               <Avatar name={clientName} source={clientAvatarSource} size="lg" />
               <View style={styles.flexOne}>
                 <Text style={styles.clientName} numberOfLines={1}>
@@ -911,7 +1005,7 @@ export default function WorkerRequestDetailsScreen() {
                   {clientPhone || clientUsername || 'Barangay Tinago Resident'}
                 </Text>
               </View>
-            </View>
+            </Pressable>
 
             <View style={styles.circleActionsGroup}>
               {isRequestChatVisible(request.status) ? (
@@ -967,17 +1061,36 @@ export default function WorkerRequestDetailsScreen() {
 
           <Divider spacing={Spacing.md} />
 
-          <View style={styles.summaryRow}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
-              <Text style={styles.sectionTitle}>
-                {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
-              </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              clientPin ? 'Open directions to service address' : 'Copy service address'
+            }
+            onPress={handlePressAddress}
+            style={({ pressed }) => [styles.summaryRow, pressed && styles.pressedFade]}
+          >
+            <View style={styles.addressHeaderRow}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
+                <Text style={styles.sectionTitle}>
+                  {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
+                </Text>
+              </View>
+              <View style={styles.addressActionHint}>
+                <Ionicons
+                  name={clientPin ? 'navigate-outline' : 'copy-outline'}
+                  size={13}
+                  color={WorkerTheme.accent}
+                />
+                <Text style={styles.addressActionText}>
+                  {clientPin ? 'Directions' : 'Copy'}
+                </Text>
+              </View>
             </View>
             <Text style={styles.bodyText}>
               {formatTinagoAddress(request.service_address)}
             </Text>
-          </View>
+          </Pressable>
 
           <Divider spacing={Spacing.md} />
 
@@ -1019,7 +1132,11 @@ export default function WorkerRequestDetailsScreen() {
 
       {loading ? (
         <View style={styles.centerContainer}>
-          <LoadingIndicator size="large" message="Loading job order details..." />
+          <LoadingIndicator
+            size="large"
+            color={WorkerTheme.accent}
+            message="Loading job order details..."
+          />
         </View>
       ) : error ? (
         <View style={styles.errorContainer}>
@@ -1112,15 +1229,29 @@ export default function WorkerRequestDetailsScreen() {
 
             {/* Flat Inline Client Row */}
             <View style={styles.completedClientRow}>
-              <Avatar name={clientName} source={clientAvatarSource} size="md" />
-              <View style={styles.flexOne}>
-                <Text style={styles.clientName} numberOfLines={1}>
-                  {clientName}
-                </Text>
-                <Text style={styles.clientSub} numberOfLines={1}>
-                  {clientPhone || clientUsername || 'Barangay Tinago Resident'}
-                </Text>
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`View ${clientName} quick info`}
+                hitSlop={4}
+                onPress={() => {
+                  hapticSelection();
+                  setQuickProfileVisible(true);
+                }}
+                style={({ pressed }) => [
+                  styles.quickClientLeft,
+                  pressed && styles.pressedFade,
+                ]}
+              >
+                <Avatar name={clientName} source={clientAvatarSource} size="md" />
+                <View style={styles.flexOne}>
+                  <Text style={styles.clientName} numberOfLines={1}>
+                    {clientName}
+                  </Text>
+                  <Text style={styles.clientSub} numberOfLines={1}>
+                    {clientPhone || clientUsername || 'Barangay Tinago Resident'}
+                  </Text>
+                </View>
+              </Pressable>
               {isRequestChatVisible(request.status) ? (
                 <Button
                   title="Chat"
@@ -1144,17 +1275,36 @@ export default function WorkerRequestDetailsScreen() {
 
             <Divider spacing={Spacing.md} />
 
-            <View style={styles.summaryRow}>
-              <View style={styles.sectionHeader}>
-                <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
-                <Text style={styles.sectionTitle}>
-                  {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
-                </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                clientPin ? 'Open directions to service address' : 'Copy service address'
+              }
+              onPress={handlePressAddress}
+              style={({ pressed }) => [styles.summaryRow, pressed && styles.pressedFade]}
+            >
+              <View style={styles.addressHeaderRow}>
+                <View style={styles.sectionHeader}>
+                  <Ionicons name="location-outline" size={16} color={WorkerTheme.accent} />
+                  <Text style={styles.sectionTitle}>
+                    {isShopVisit ? 'Workshop / Drop-off Address' : 'Service Address'}
+                  </Text>
+                </View>
+                <View style={styles.addressActionHint}>
+                  <Ionicons
+                    name={clientPin ? 'navigate-outline' : 'copy-outline'}
+                    size={13}
+                    color={WorkerTheme.accent}
+                  />
+                  <Text style={styles.addressActionText}>
+                    {clientPin ? 'Directions' : 'Copy'}
+                  </Text>
+                </View>
               </View>
               <Text style={styles.bodyText}>
                 {formatTinagoAddress(request.service_address)}
               </Text>
-            </View>
+            </Pressable>
 
             <Divider spacing={Spacing.md} />
 
@@ -1209,9 +1359,16 @@ export default function WorkerRequestDetailsScreen() {
           ) : null}
 
           <View style={styles.metaList}>
-            <Text style={styles.metaLine}>
-              Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
-            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Copy request ID ${jobCode}`}
+              hitSlop={6}
+              onPress={handleCopyJobCode}
+              style={({ pressed }) => [styles.metaCopyRow, pressed && styles.pressedFade]}
+            >
+              <Text style={styles.metaLine}>Request ID: {jobCode}</Text>
+              <Ionicons name="copy-outline" size={12} color={WorkerTheme.accent} />
+            </Pressable>
             <Text style={styles.metaLine}>
               Submitted: {formatDateTime(request.created_at)}
             </Text>
@@ -1308,6 +1465,45 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
     marginTop: 2,
+  },
+  jobCodeCopyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: WorkerTheme.accentLight,
+    borderWidth: 1,
+    borderColor: WorkerTheme.accentBorder,
+    borderRadius: BorderRadius.sm,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  jobCodeCopyText: {
+    fontSize: 11,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.accent,
+    fontVariant: ['tabular-nums'],
+  },
+  addressHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  addressActionHint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  addressActionText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: WorkerTheme.accent,
+  },
+  metaCopyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    alignSelf: 'flex-start',
   },
   completedHeaderLeft: {
     flexDirection: 'row',

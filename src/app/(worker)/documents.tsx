@@ -239,7 +239,11 @@ export default function WorkerDocumentsScreen() {
 
       {loading ? (
         <View style={styles.centerBox}>
-          <LoadingIndicator size="large" message="Loading your verification documents..." />
+          <LoadingIndicator
+            size="large"
+            color={WorkerTheme.accent}
+            message="Loading your verification documents..."
+          />
         </View>
       ) : !workerProfile ? (
         <View style={styles.centerBox}>
@@ -360,39 +364,42 @@ export default function WorkerDocumentsScreen() {
                           setPreviewDoc({ title: doc.title, url: previewUrl });
                         }
                       }}
-                      contentStyle={styles.compactThumbWrap}
+                      style={styles.compactDocMain}
+                      contentStyle={styles.compactDocMainContent}
                     >
-                      {previewUrl ? (
-                        <Image
-                          source={{ uri: previewUrl }}
-                          style={styles.compactThumbImage}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <View style={styles.compactThumbPlaceholder}>
-                          <Ionicons name="checkmark" size={18} color={WorkerTheme.accent} />
-                        </View>
-                      )}
-                    </ScalePressable>
-
-                    <View style={styles.compactDocInfo}>
-                      <Text style={styles.docTitle} numberOfLines={1}>
-                        {doc.title}
-                      </Text>
-                      <View style={styles.compactMetaRow}>
-                        <StatusBadge
-                          label="Uploaded"
-                          status="success"
-                          accentScheme="worker"
-                          size="sm"
-                        />
+                      <View style={styles.compactThumbWrap}>
                         {previewUrl ? (
-                          <Text style={styles.compactTapHint} numberOfLines={1}>
-                            Tap photo to view
-                          </Text>
-                        ) : null}
+                          <Image
+                            source={{ uri: previewUrl }}
+                            style={styles.compactThumbImage}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.compactThumbPlaceholder}>
+                            <Ionicons name="checkmark" size={18} color={WorkerTheme.accent} />
+                          </View>
+                        )}
                       </View>
-                    </View>
+
+                      <View style={styles.compactDocInfo}>
+                        <Text style={styles.docTitle} numberOfLines={1}>
+                          {doc.title}
+                        </Text>
+                        <View style={styles.compactMetaRow}>
+                          <StatusBadge
+                            label="Uploaded"
+                            status="success"
+                            accentScheme="worker"
+                            size="sm"
+                          />
+                          {previewUrl ? (
+                            <Text style={styles.compactTapHint} numberOfLines={1}>
+                              Tap to view
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                    </ScalePressable>
 
                     <ScalePressable
                       pressedScale={MotionScalePress.pressedScale}
@@ -701,6 +708,15 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     padding: Spacing.md,
     ...Shadows.subtle,
+  },
+  compactDocMain: {
+    flex: 1,
+    minWidth: 0,
+  },
+  compactDocMainContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
   },
   compactThumbWrap: {
     width: 52,

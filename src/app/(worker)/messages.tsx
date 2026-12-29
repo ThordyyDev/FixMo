@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  Linking,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -25,6 +27,8 @@ import {
   EmptyState,
   ErrorMessage,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   ScalePressable,
   SegmentedControl,
   SkeletonCard,
@@ -33,7 +37,15 @@ import {
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
-import { getUserConversations, SERVICE_REQUEST_STATUS_LABELS, supabase } from '@/services';
+import {
+  Coordinates,
+  formatTinagoAddress,
+  getUserConversations,
+  resolveFallbackTinagoCoords,
+  SERVICE_REQUEST_STATUS_LABELS,
+  supabase,
+} from '@/services';
+import { hapticSelection } from '@/utils/haptics';
 import { ConversationSummary } from '@/types';
 
 type MessageTab = 'active' | 'completed';
@@ -61,6 +73,12 @@ export default function WorkerMessagesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quickProfileTarget, setQuickProfileTarget] = useState<{
+    profile: QuickProfileData;
+    requestId: string;
+    counterpartId: string;
+    coords: Coordinates;
+  } | null>(null);
 
   const loadConversations = useCallback(
     async (isPull = false) => {
@@ -112,6 +130,49 @@ export default function WorkerMessagesScreen() {
       void supabase.removeChannel(channel);
     };
   }, [user, loadConversations]);
+
+  const openClientQuickProfile = useCallback((chat: ConversationSummary) => {
+    hapticSelection();
+    const coords = resolveFallbackTinagoCoords(chat.serviceAddress);
+    const counterpartId = chat.counterpartId;
+    setQuickProfileTarget({
+      profile: {
+        role: 'client',
+        name: chat.counterpartName,
+        subtitle: chat.counterpartUsername
+          ? `@${chat.counterpartUsername}`
+          : 'Barangay Tinago Resident',
+        avatarUrl: chat.counterpartAvatarUrl,
+        phone: null,
+        address: formatTinagoAddress(chat.serviceAddress),
+      },
+      requestId: chat.requestId,
+      counterpartId,
+      coords,
+    });
+
+    if (counterpartId) {
+      void supabase
+        .from('profiles')
+        .select('phone')
+        .eq('id', counterpartId)
+        .maybeSingle()
+        .then(({ data }) => {
+          const phone = (data as { phone?: string | null } | null)?.phone ?? null;
+          if (!phone) return;
+          setQuickProfileTarget((prev) => {
+            if (!prev || prev.counterpartId !== counterpartId) return prev;
+            return {
+              ...prev,
+              profile: {
+                ...prev.profile,
+                phone,
+              },
+            };
+          });
+        });
+    }
+  }, []);
 
   const activeChats = conversations.filter((c) => c.requestStatus !== 'completed');
   const completedChats = conversations.filter((c) => c.requestStatus === 'completed');
@@ -201,16 +262,29 @@ export default function WorkerMessagesScreen() {
                     chat.unreadCount > 0 && styles.chatRowUnread,
                   ]}
                 >
-                  <Avatar
-                    name={chat.counterpartName}
-                    source={
-                      chat.counterpartAvatarUrl
-                        ? { uri: chat.counterpartAvatarUrl }
-                        : undefined
-                    }
-                    size="md"
-                    style={styles.avatarSpacing}
-                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View ${chat.counterpartName} quick info`}
+                    hitSlop={6}
+                    onPress={(e) => {
+                      e?.stopPropagation?.();
+                      openClientQuickProfile(chat);
+                    }}
+                    style={({ pressed }) => [
+                      styles.avatarSpacing,
+                      pressed && styles.pressedFade,
+                    ]}
+                  >
+                    <Avatar
+                      name={chat.counterpartName}
+                      source={
+                        chat.counterpartAvatarUrl
+                          ? { uri: chat.counterpartAvatarUrl }
+                          : undefined
+                      }
+                      size="md"
+                    />
+                  </Pressable>
 
                   <View style={styles.chatInfo}>
                     <View style={styles.chatNameRow}>
@@ -266,6 +340,35 @@ export default function WorkerMessagesScreen() {
           </View>
         )}
       </ScrollView>
+
+      <QuickProfileSheet
+        visible={quickProfileTarget !== null}
+        onClose={() => setQuickProfileTarget(null)}
+        profile={quickProfileTarget?.profile ?? null}
+        accentScheme="worker"
+        onMessage={
+          quickProfileTarget
+            ? () => {
+                const reqId = quickProfileTarget.requestId;
+                setQuickProfileTarget(null);
+                router.push({
+                  pathname: '/(worker)/chat',
+                  params: { requestId: reqId },
+                });
+              }
+            : undefined
+        }
+        onDirections={
+          quickProfileTarget
+            ? () => {
+                const { latitude, longitude } = quickProfileTarget.coords;
+                setQuickProfileTarget(null);
+                const url = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+                void Linking.openURL(url).catch(() => {});
+              }
+            : undefined
+        }
+      />
     </SafeAreaView>
   );
 }
@@ -345,6 +448,9 @@ const styles = StyleSheet.create({
   },
   avatarSpacing: {
     marginRight: Spacing.md,
+  },
+  pressedFade: {
+    opacity: 0.78,
   },
   chatInfo: {
     flex: 1,

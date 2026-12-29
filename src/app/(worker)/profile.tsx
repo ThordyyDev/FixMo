@@ -35,6 +35,7 @@ import {
   Header,
   ListItem,
   LoadingIndicator,
+  RecentReviewsSheet,
   ScalePressable,
   SecondaryButton,
   StaggerReveal,
@@ -72,6 +73,7 @@ import {
   WorkerService,
   ServiceCategory,
   WorkerRatingSummary,
+  WorkerReview,
 } from '@/types';
 
 const getVerificationBadge = (status?: WorkerVerificationStatus) => {
@@ -122,6 +124,8 @@ export default function WorkerProfileScreen() {
     averageRating: null,
     reviewCount: 0,
   });
+  const [reviews, setReviews] = useState<WorkerReview[]>([]);
+  const [reviewsSheetVisible, setReviewsSheetVisible] = useState<boolean>(false);
 
   // Worker profile state
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
@@ -221,6 +225,7 @@ export default function WorkerProfileScreen() {
     }
     if (!revRes.error) {
       setRatingSummary(revRes.summary);
+      setReviews(revRes.data);
     }
 
     setLoading(false);
@@ -452,11 +457,15 @@ export default function WorkerProfileScreen() {
 
     try {
       if (workerProfile) {
+        const nextAvailability: WorkerAvailabilityStatus =
+          workerProfile.verification_status === 'verified'
+            ? availabilityStatus
+            : workerProfile.availability_status;
         const { data, error } = await updateWorkerProfile(user.id, {
           bio: bio.trim() || null,
           experience_years: expValidation.value,
           service_area: serviceArea.trim() || null,
-          availability_status: availabilityStatus,
+          availability_status: nextAvailability,
         });
 
         if (error) {
@@ -624,6 +633,7 @@ export default function WorkerProfileScreen() {
 
   const displayEmail = user?.email || '';
   const docStats = countUploadedWorkerDocuments(workerProfile);
+  const isWorkerVerified = workerProfile?.verification_status === 'verified';
   const verificationBadge = getVerificationBadge(workerProfile?.verification_status);
   const avatarSource = profile?.avatar_url ? { uri: profile.avatar_url } : undefined;
 
@@ -646,13 +656,24 @@ export default function WorkerProfileScreen() {
             <Text style={styles.topBarTitle}>Worker Profile</Text>
             <Text style={styles.topBarSubtitle}>Barangay Tinago Technician ID</Text>
           </View>
-          <StatusBadge
-            label={verificationBadge.label}
-            status={verificationBadge.status}
-            accentScheme="worker"
-            size="sm"
-            showDot
-          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open verification documents"
+            hitSlop={8}
+            onPress={() => {
+              hapticSelection();
+              router.push('/(worker)/documents');
+            }}
+            style={({ pressed }) => [pressed && styles.pressedFade]}
+          >
+            <StatusBadge
+              label={verificationBadge.label}
+              status={verificationBadge.status}
+              accentScheme="worker"
+              size="sm"
+              showDot
+            />
+          </Pressable>
         </View>
 
         {/* V3.6 Inset Dark-Slate Technician ID Hero Card */}
@@ -706,7 +727,15 @@ export default function WorkerProfileScreen() {
 
             {/* Integrated 3-Column Technician Metrics Footer */}
             <View style={styles.idMetricsFooter}>
-              <View style={styles.idMetricCol}>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="View recent resident reviews"
+                pressedScale={MotionScalePress.cardPressedScale}
+                haptic="selection"
+                onPress={() => setReviewsSheetVisible(true)}
+                style={styles.idMetricCol}
+                contentStyle={styles.idMetricColInner}
+              >
                 <View style={styles.idMetricValueRow}>
                   <Ionicons name="star" size={13} color={Colors.warning} />
                   <Text style={styles.idMetricValue} numberOfLines={1}>
@@ -718,11 +747,21 @@ export default function WorkerProfileScreen() {
                 <Text style={styles.idMetricLabel} numberOfLines={1}>
                   Rating
                 </Text>
-              </View>
+              </ScalePressable>
 
               <View style={styles.idMetricDivider} />
 
-              <View style={styles.idMetricCol}>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="View completed jobs"
+                pressedScale={MotionScalePress.cardPressedScale}
+                haptic="selection"
+                onPress={() =>
+                  router.push({ pathname: '/(worker)/requests', params: { tab: 'completed' } })
+                }
+                style={styles.idMetricCol}
+                contentStyle={styles.idMetricColInner}
+              >
                 <View style={styles.idMetricValueRow}>
                   <Ionicons
                     name="checkmark-done"
@@ -736,7 +775,7 @@ export default function WorkerProfileScreen() {
                 <Text style={styles.idMetricLabel} numberOfLines={1}>
                   Jobs Done
                 </Text>
-              </View>
+              </ScalePressable>
 
               <View style={styles.idMetricDivider} />
 
@@ -788,7 +827,21 @@ export default function WorkerProfileScreen() {
                 </View>
                 <View style={styles.skillsSummaryRow}>
                   {workerServices.map((ws) => (
-                    <View key={ws.id} style={styles.skillSummaryPill}>
+                    <Pressable
+                      key={ws.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Manage ${ws.category?.name || 'Service'} trade`}
+                      onPress={() => {
+                        hapticSelection();
+                        setIsAddingService(false);
+                        setAddServiceError(null);
+                        setShowServicesModal(true);
+                      }}
+                      style={({ pressed }) => [
+                        styles.skillSummaryPill,
+                        pressed && styles.pressedFade,
+                      ]}
+                    >
                       <Ionicons
                         name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
                         size={13}
@@ -797,7 +850,7 @@ export default function WorkerProfileScreen() {
                       <Text style={styles.skillSummaryPillText}>
                         {ws.category?.name || 'Service'}
                       </Text>
-                    </View>
+                    </Pressable>
                   ))}
                 </View>
               </Card>
@@ -834,7 +887,9 @@ export default function WorkerProfileScreen() {
                       loading
                         ? 'Loading'
                         : workerProfile
-                        ? workerProfile.availability_status === 'available'
+                        ? !isWorkerVerified
+                          ? 'Hidden until verified'
+                          : workerProfile.availability_status === 'available'
                           ? 'Available'
                           : 'Unavailable'
                         : 'Set Up'
@@ -843,7 +898,9 @@ export default function WorkerProfileScreen() {
                       loading
                         ? 'neutral'
                         : workerProfile
-                        ? workerProfile.availability_status === 'available'
+                        ? !isWorkerVerified
+                          ? 'warning'
+                          : workerProfile.availability_status === 'available'
                           ? 'success'
                           : 'neutral'
                         : 'warning'
@@ -1158,7 +1215,11 @@ export default function WorkerProfileScreen() {
             >
               {loading && (
                 <Card variant="grouped" style={styles.stateCard}>
-                  <LoadingIndicator size="small" message="Loading worker profile..." />
+                  <LoadingIndicator
+                    size="small"
+                    color={WorkerTheme.accent}
+                    message="Loading worker profile..."
+                  />
                 </Card>
               )}
 
@@ -1226,21 +1287,26 @@ export default function WorkerProfileScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Set status to Available"
+                        accessibilityState={{ disabled: !isWorkerVerified }}
+                        disabled={!isWorkerVerified}
                         onPress={() => {
+                          if (!isWorkerVerified) return;
                           hapticSelection();
                           setAvailabilityStatus('available');
                         }}
                         style={[
                           styles.availabilityOption,
-                          availabilityStatus === 'available' &&
+                          isWorkerVerified &&
+                            availabilityStatus === 'available' &&
                             styles.availabilityOptionSelectedAvailable,
+                          !isWorkerVerified && styles.availabilityOptionDisabled,
                         ]}
                       >
                         <Ionicons
                           name="checkmark-circle"
                           size={18}
                           color={
-                            availabilityStatus === 'available'
+                            isWorkerVerified && availabilityStatus === 'available'
                               ? Colors.success
                               : Colors.textTertiary
                           }
@@ -1248,8 +1314,10 @@ export default function WorkerProfileScreen() {
                         <Text
                           style={[
                             styles.availabilityOptionText,
-                            availabilityStatus === 'available' &&
+                            isWorkerVerified &&
+                              availabilityStatus === 'available' &&
                               styles.availabilityOptionTextSelected,
+                            !isWorkerVerified && styles.availabilityOptionTextDisabled,
                           ]}
                         >
                           Available
@@ -1289,6 +1357,19 @@ export default function WorkerProfileScreen() {
                         </Text>
                       </Pressable>
                     </View>
+                    {!isWorkerVerified ? (
+                      <View style={styles.unverifiedAvailabilityNotice}>
+                        <Ionicons
+                          name="shield-half-outline"
+                          size={14}
+                          color={Colors.warningDark}
+                        />
+                        <Text style={styles.unverifiedAvailabilityText}>
+                          Hidden until verified — Barangay Tinago approval is required before
+                          appearing Available.
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <View style={styles.pendingNoticeBox}>
@@ -1383,21 +1464,26 @@ export default function WorkerProfileScreen() {
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel="Set status to Available"
+                        accessibilityState={{ disabled: !isWorkerVerified }}
+                        disabled={!isWorkerVerified}
                         onPress={() => {
+                          if (!isWorkerVerified) return;
                           hapticSelection();
                           setAvailabilityStatus('available');
                         }}
                         style={[
                           styles.availabilityOption,
-                          availabilityStatus === 'available' &&
+                          isWorkerVerified &&
+                            availabilityStatus === 'available' &&
                             styles.availabilityOptionSelectedAvailable,
+                          !isWorkerVerified && styles.availabilityOptionDisabled,
                         ]}
                       >
                         <Ionicons
                           name="checkmark-circle"
                           size={18}
                           color={
-                            availabilityStatus === 'available'
+                            isWorkerVerified && availabilityStatus === 'available'
                               ? Colors.success
                               : Colors.textTertiary
                           }
@@ -1405,8 +1491,10 @@ export default function WorkerProfileScreen() {
                         <Text
                           style={[
                             styles.availabilityOptionText,
-                            availabilityStatus === 'available' &&
+                            isWorkerVerified &&
+                              availabilityStatus === 'available' &&
                               styles.availabilityOptionTextSelected,
+                            !isWorkerVerified && styles.availabilityOptionTextDisabled,
                           ]}
                         >
                           Available
@@ -1446,6 +1534,19 @@ export default function WorkerProfileScreen() {
                         </Text>
                       </Pressable>
                     </View>
+                    {!isWorkerVerified ? (
+                      <View style={styles.unverifiedAvailabilityNotice}>
+                        <Ionicons
+                          name="shield-half-outline"
+                          size={14}
+                          color={Colors.warningDark}
+                        />
+                        <Text style={styles.unverifiedAvailabilityText}>
+                          Hidden until verified — Barangay Tinago approval is required before
+                          appearing Available.
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
 
                   <Button
@@ -1514,7 +1615,11 @@ export default function WorkerProfileScreen() {
             >
               {loadingServices && (
                 <Card variant="grouped" style={styles.stateCard}>
-                  <LoadingIndicator size="small" message="Loading services..." />
+                  <LoadingIndicator
+                    size="small"
+                    color={WorkerTheme.accent}
+                    message="Loading services..."
+                  />
                 </Card>
               )}
 
@@ -1542,7 +1647,11 @@ export default function WorkerProfileScreen() {
                   <View style={styles.fieldSpacing}>
                     <Text style={styles.controlLabel}>Select Category</Text>
                     {loadingCategories ? (
-                      <LoadingIndicator size="small" message="Loading categories..." />
+                      <LoadingIndicator
+                        size="small"
+                        color={WorkerTheme.accent}
+                        message="Loading categories..."
+                      />
                     ) : (
                       <View style={styles.categoryChipsGrid}>
                         {availableCategories.map((cat) => {
@@ -1859,6 +1968,15 @@ export default function WorkerProfileScreen() {
         cancelLabel="Close"
       />
 
+      <RecentReviewsSheet
+        visible={reviewsSheetVisible}
+        onClose={() => setReviewsSheetVisible(false)}
+        reviews={reviews}
+        averageRating={ratingSummary.averageRating}
+        reviewCount={ratingSummary.reviewCount}
+        accentScheme="worker"
+      />
+
       <ToastBanner
         message={toastMessage}
         tone="success"
@@ -1872,6 +1990,9 @@ const styles = StyleSheet.create({
   flexOne: {
     flex: 1,
     minWidth: 0,
+  },
+  pressedFade: {
+    opacity: 0.78,
   },
   screen: {
     flex: 1,
@@ -2234,6 +2355,31 @@ const styles = StyleSheet.create({
   },
   availabilityOptionTextSelected: {
     color: Colors.textPrimary,
+  },
+  availabilityOptionDisabled: {
+    opacity: 0.5,
+    backgroundColor: Colors.surfaceSecondary,
+  },
+  availabilityOptionTextDisabled: {
+    color: Colors.textTertiary,
+  },
+  unverifiedAvailabilityNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: Spacing.xs + 2,
+    backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: BorderRadius.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 2,
+  },
+  unverifiedAvailabilityText: {
+    flex: 1,
+    fontSize: Typography.sizes.xxs,
+    color: Colors.warningDark,
+    lineHeight: 15,
   },
   verificationBanner: {
     backgroundColor: Colors.background,

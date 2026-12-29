@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
+  Linking,
   StyleSheet,
   Text,
   View,
@@ -26,8 +27,11 @@ import {
   Divider,
   EmptyState,
   ErrorMessage,
+  ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   ScalePressable,
   SegmentedControl,
   StaggerReveal,
@@ -43,7 +47,10 @@ import {
   updateWorkerServiceRequestStatus,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
-import { hapticSuccess } from '@/utils/haptics';
+import { isRequestChatVisible } from '@/services/messages';
+import { Coordinates, resolveFallbackTinagoCoords } from '@/services/location';
+import { copyToClipboard, resolveDiagnosticImageUri } from '@/utils';
+import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { ServiceRequest, ServiceRequestStatus } from '@/types';
 
 type TabType = 'leads' | 'assigned' | 'completed';
@@ -125,6 +132,13 @@ export default function WorkerRequestsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [quickProfileTarget, setQuickProfileTarget] = useState<{
+    profile: QuickProfileData;
+    requestId: string;
+    canMessage: boolean;
+    coords: Coordinates;
+  } | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ uri: string; title: string } | null>(null);
   const [confirmModal, setConfirmModal] = useState<{
     job: ServiceRequest;
     nextStatus: ServiceRequestStatus;
@@ -298,6 +312,37 @@ export default function WorkerRequestsScreen() {
     [applyStatusUpdate]
   );
 
+  const openClientQuickProfile = useCallback((job: ServiceRequest) => {
+    hapticSelection();
+    const clientName = job.seeker?.full_name || job.seeker?.username || 'Resident';
+    const coords: Coordinates =
+      job.service_latitude && job.service_longitude
+        ? { latitude: job.service_latitude, longitude: job.service_longitude }
+        : resolveFallbackTinagoCoords(job.service_address);
+    setQuickProfileTarget({
+      profile: {
+        role: 'client',
+        name: clientName,
+        subtitle: job.seeker?.username
+          ? `@${job.seeker.username}`
+          : 'Barangay Tinago Resident',
+        avatarUrl: job.seeker?.avatar_url ?? null,
+        phone: job.seeker?.phone ?? null,
+        address: formatTinagoAddress(job.service_address),
+      },
+      requestId: job.id,
+      canMessage: isRequestChatVisible(job.status),
+      coords,
+    });
+  }, []);
+
+  const handleCopyJobCode = useCallback(async (jobCode: string) => {
+    const ok = await copyToClipboard(jobCode);
+    if (ok) {
+      setToastMessage(`Copied ${jobCode}`);
+    }
+  }, []);
+
   const handleViewDetails = useCallback(
     (req: ServiceRequest) => {
       router.push({
@@ -328,7 +373,11 @@ export default function WorkerRequestsScreen() {
 
       {loading && !refreshing ? (
         <View style={styles.centerContainer}>
-          <LoadingIndicator size="large" message="Loading job orders & leads..." />
+          <LoadingIndicator
+            size="large"
+            color={WorkerTheme.accent}
+            message="Loading job orders & leads..."
+          />
         </View>
       ) : error ? (
         <View style={styles.errorWrapper}>
@@ -377,6 +426,7 @@ export default function WorkerRequestsScreen() {
                 job.status === 'in_service';
               const stripeColor = getDispatchStripeColor(job.status, categoryName);
               const jobCode = `#REQ-${job.id.slice(0, 8).toUpperCase()}`;
+              const jobPhotoUri = resolveDiagnosticImageUri(job.image_path);
 
               return (
                 <StaggerReveal key={job.id} index={idx}>
@@ -398,9 +448,21 @@ export default function WorkerRequestsScreen() {
                               accentScheme="worker"
                               size="sm"
                             />
-                            <View style={styles.jobCodePill}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Copy job code ${jobCode}`}
+                              hitSlop={6}
+                              onPress={(e) => {
+                                e?.stopPropagation?.();
+                                void handleCopyJobCode(jobCode);
+                              }}
+                              style={({ pressed }) => [
+                                styles.jobCodePill,
+                                pressed && styles.pressedFade,
+                              ]}
+                            >
                               <Text style={styles.jobCodeText}>{jobCode}</Text>
-                            </View>
+                            </Pressable>
                           </View>
                           <View style={styles.statusPillGroup}>
                             {isLiveAssigned ? <PulseBeacon tone="success" size={7} active /> : null}
@@ -421,14 +483,34 @@ export default function WorkerRequestsScreen() {
                         {job.image_path || formattedSchedule ? (
                           <View style={styles.metaPillsRow}>
                             {job.image_path ? (
-                              <View style={styles.photoIndicatorRow}>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Preview attached diagnostic photo"
+                                hitSlop={6}
+                                onPress={(e) => {
+                                  e?.stopPropagation?.();
+                                  if (jobPhotoUri) {
+                                    hapticSelection();
+                                    setPreviewPhoto({
+                                      uri: jobPhotoUri,
+                                      title: categoryName,
+                                    });
+                                  } else {
+                                    handleViewDetails(job);
+                                  }
+                                }}
+                                style={({ pressed }) => [
+                                  styles.photoIndicatorRow,
+                                  pressed && styles.pressedFade,
+                                ]}
+                              >
                                 <Ionicons
                                   name="image-outline"
                                   size={13}
                                   color={WorkerTheme.accent}
                                 />
                                 <Text style={styles.photoIndicatorText}>Photo Attached</Text>
-                              </View>
+                              </Pressable>
                             ) : null}
                             {formattedSchedule ? (
                               <View style={styles.schedulePill}>
@@ -447,7 +529,19 @@ export default function WorkerRequestsScreen() {
 
                         <Divider spacing={Spacing.sm} />
 
-                        <View style={styles.clientRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`View ${clientName} quick info`}
+                          hitSlop={4}
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            openClientQuickProfile(job);
+                          }}
+                          style={({ pressed }) => [
+                            styles.clientRow,
+                            pressed && styles.pressedFade,
+                          ]}
+                        >
                           <Avatar
                             name={clientName}
                             source={
@@ -470,7 +564,7 @@ export default function WorkerRequestsScreen() {
                             size={16}
                             color={Colors.textTertiary}
                           />
-                        </View>
+                        </Pressable>
                       </ScalePressable>
 
                       <Divider spacing={Spacing.sm} />
@@ -627,6 +721,42 @@ export default function WorkerRequestsScreen() {
         }}
       />
 
+      <QuickProfileSheet
+        visible={quickProfileTarget !== null}
+        onClose={() => setQuickProfileTarget(null)}
+        profile={quickProfileTarget?.profile ?? null}
+        accentScheme="worker"
+        onMessage={
+          quickProfileTarget?.canMessage
+            ? () => {
+                const reqId = quickProfileTarget.requestId;
+                setQuickProfileTarget(null);
+                router.push({
+                  pathname: '/(worker)/chat',
+                  params: { requestId: reqId },
+                });
+              }
+            : undefined
+        }
+        onDirections={
+          quickProfileTarget
+            ? () => {
+                const { latitude, longitude } = quickProfileTarget.coords;
+                setQuickProfileTarget(null);
+                const url = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+                void Linking.openURL(url).catch(() => {});
+              }
+            : undefined
+        }
+      />
+
+      <ImageLightboxModal
+        visible={previewPhoto !== null}
+        uri={previewPhoto?.uri}
+        title={previewPhoto?.title}
+        onClose={() => setPreviewPhoto(null)}
+      />
+
       <ToastBanner
         message={toastMessage}
         tone="success"
@@ -640,6 +770,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: WorkerTheme.canvas,
+  },
+  pressedFade: {
+    opacity: 0.78,
   },
   header: {
     paddingHorizontal: Spacing.lg,

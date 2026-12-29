@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import {
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -26,8 +27,12 @@ import {
   AnimatedProgressBar,
   Avatar,
   EmptyState,
+  ImageLightboxModal,
   NotificationCenterSheet,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
+  RecentReviewsSheet,
   ScalePressable,
   SectionHeader,
   StaggerReveal,
@@ -35,6 +40,7 @@ import {
   ToastBanner,
 } from '@/components';
 import { useFloatingTabClearance } from '@/hooks';
+import { resolveDiagnosticImageUri } from '@/utils';
 import { hapticLight, hapticSelection } from '@/utils/haptics';
 import {
   formatTinagoAddress,
@@ -42,6 +48,8 @@ import {
   getWorkerServiceRequests,
   SERVICE_REQUEST_STATUS_LABELS,
 } from '@/services/serviceRequests';
+import { isRequestChatVisible } from '@/services/messages';
+import { Coordinates, resolveFallbackTinagoCoords } from '@/services/location';
 import { getWorkerProfile, updateWorkerProfile } from '@/services/workerProfile';
 import { countUploadedWorkerDocuments } from '@/services/workerDocuments';
 import { getWorkerServices } from '@/services/workerServices';
@@ -57,6 +65,7 @@ import {
   ServiceRequest,
   WorkerProfile,
   WorkerRatingSummary,
+  WorkerReview,
 } from '@/types';
 
 function getCategoryAccent(categoryName?: string | null): {
@@ -138,6 +147,15 @@ export default function WorkerDashboardScreen() {
     averageRating: null,
     reviewCount: 0,
   });
+  const [reviews, setReviews] = useState<WorkerReview[]>([]);
+  const [reviewsSheetVisible, setReviewsSheetVisible] = useState(false);
+  const [quickProfileTarget, setQuickProfileTarget] = useState<{
+    profile: QuickProfileData;
+    requestId: string;
+    canMessage: boolean;
+    coords: Coordinates;
+  } | null>(null);
+  const [previewPhoto, setPreviewPhoto] = useState<{ uri: string; title: string } | null>(null);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notifSheetVisible, setNotifSheetVisible] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -189,6 +207,7 @@ export default function WorkerDashboardScreen() {
       }
       if (!revRes.error) {
         setRatingSummary(revRes.summary);
+        setReviews(revRes.data);
       }
       if (!svcRes.error) {
         setServicesCount(svcRes.data.length);
@@ -261,6 +280,30 @@ export default function WorkerDashboardScreen() {
   );
   const completedJobs = requests.filter((r) => r.status === 'completed');
   const unreadNotifCount = notifications.filter((n) => !n.read_at).length;
+
+  const openClientQuickProfile = useCallback((req: ServiceRequest) => {
+    hapticSelection();
+    const clientName = req.seeker?.full_name || req.seeker?.username || 'Barangay Resident';
+    const coords: Coordinates =
+      req.service_latitude && req.service_longitude
+        ? { latitude: req.service_latitude, longitude: req.service_longitude }
+        : resolveFallbackTinagoCoords(req.service_address);
+    setQuickProfileTarget({
+      profile: {
+        role: 'client',
+        name: clientName,
+        subtitle: req.seeker?.username
+          ? `@${req.seeker.username}`
+          : 'Barangay Tinago Resident',
+        avatarUrl: req.seeker?.avatar_url ?? null,
+        phone: req.seeker?.phone ?? null,
+        address: formatTinagoAddress(req.service_address),
+      },
+      requestId: req.id,
+      canMessage: isRequestChatVisible(req.status),
+      coords,
+    });
+  }, []);
 
   const avatarSource = profile?.avatar_url ? { uri: profile.avatar_url } : undefined;
 
@@ -425,10 +468,18 @@ export default function WorkerDashboardScreen() {
             <View style={styles.dutyDivider} />
 
             <View style={styles.dutyMetaRow}>
-              <View
-                style={[
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open verification documents"
+                hitSlop={6}
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(worker)/documents');
+                }}
+                style={({ pressed }) => [
                   styles.dutyMetaPill,
                   isVerified ? styles.dutyMetaPillVerified : styles.dutyMetaPillPending,
+                  pressed && styles.pressedFade,
                 ]}
               >
                 <Ionicons
@@ -450,16 +501,36 @@ export default function WorkerDashboardScreen() {
                     ? 'Suspended'
                     : 'Pending Review'}
                 </Text>
-              </View>
+              </Pressable>
 
-              <View style={styles.dutyRatingPill}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="View recent resident reviews"
+                hitSlop={6}
+                onPress={() => {
+                  hapticSelection();
+                  setReviewsSheetVisible(true);
+                  if (user?.id) {
+                    void getReviewsForWorker(user.id).then((res) => {
+                      if (!res.error && isMountedRef.current) {
+                        setReviews(res.data);
+                        setRatingSummary(res.summary);
+                      }
+                    });
+                  }
+                }}
+                style={({ pressed }) => [
+                  styles.dutyRatingPill,
+                  pressed && styles.pressedFade,
+                ]}
+              >
                 <Ionicons name="star" size={12} color={Colors.warning} />
                 <Text style={styles.dutyRatingText}>
                   {ratingSummary.averageRating !== null
                     ? `${ratingSummary.averageRating.toFixed(1)} (${ratingSummary.reviewCount})`
                     : 'New Worker'}
                 </Text>
-              </View>
+              </Pressable>
             </View>
           </View>
 
@@ -680,6 +751,7 @@ export default function WorkerDashboardScreen() {
                   lead.seeker?.full_name || lead.seeker?.username || 'Barangay Resident';
                 const scheduleLabel = formatShortSchedule(lead.preferred_schedule);
                 const jobCode = `#REQ-${lead.id.slice(0, 8).toUpperCase()}`;
+                const leadPhotoUri = resolveDiagnosticImageUri(lead.image_path);
 
                 return (
                   <StaggerReveal key={lead.id} index={idx}>
@@ -722,10 +794,33 @@ export default function WorkerDashboardScreen() {
                           </View>
 
                           {lead.image_path ? (
-                            <View style={styles.photoAttachBadge}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Preview diagnostic photo"
+                              hitSlop={6}
+                              onPress={(e) => {
+                                e?.stopPropagation?.();
+                                if (leadPhotoUri) {
+                                  hapticSelection();
+                                  setPreviewPhoto({
+                                    uri: leadPhotoUri,
+                                    title: lead.category?.name || 'Diagnostic Photo',
+                                  });
+                                } else {
+                                  router.push({
+                                    pathname: '/(worker)/request-details',
+                                    params: { requestId: lead.id },
+                                  });
+                                }
+                              }}
+                              style={({ pressed }) => [
+                                styles.photoAttachBadge,
+                                pressed && styles.pressedFade,
+                              ]}
+                            >
                               <Ionicons name="image-outline" size={12} color={WorkerTheme.accent} />
                               <Text style={styles.photoAttachText}>Photo</Text>
-                            </View>
+                            </Pressable>
                           ) : null}
                         </View>
 
@@ -733,7 +828,19 @@ export default function WorkerDashboardScreen() {
                           {lead.description}
                         </Text>
 
-                        <View style={styles.leadSeekerRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`View ${seekerName} quick info`}
+                          hitSlop={4}
+                          onPress={(e) => {
+                            e?.stopPropagation?.();
+                            openClientQuickProfile(lead);
+                          }}
+                          style={({ pressed }) => [
+                            styles.leadSeekerRow,
+                            pressed && styles.pressedFade,
+                          ]}
+                        >
                           <Avatar
                             name={seekerName}
                             source={
@@ -751,7 +858,7 @@ export default function WorkerDashboardScreen() {
                               {jobCode} • {formatTinagoAddress(lead.service_address)}
                             </Text>
                           </View>
-                        </View>
+                        </Pressable>
 
                         {scheduleLabel ? (
                           <View style={styles.leadScheduleRow}>
@@ -830,7 +937,19 @@ export default function WorkerDashboardScreen() {
                       />
                       <View style={styles.activeJobInner}>
                         <View style={styles.activeJobTopRow}>
-                          <View style={styles.activeJobSeekerLeft}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`View ${seekerName} quick info`}
+                            hitSlop={4}
+                            onPress={(e) => {
+                              e?.stopPropagation?.();
+                              openClientQuickProfile(job);
+                            }}
+                            style={({ pressed }) => [
+                              styles.activeJobSeekerLeft,
+                              pressed && styles.pressedFade,
+                            ]}
+                          >
                             <Avatar
                               name={seekerName}
                               source={
@@ -848,7 +967,7 @@ export default function WorkerDashboardScreen() {
                                 #REQ-{job.id.slice(0, 8).toUpperCase()} • {job.description}
                               </Text>
                             </View>
-                          </View>
+                          </Pressable>
 
                           <View style={styles.activeStatusWrap}>
                             <PulseBeacon tone="success" size={7} active />
@@ -934,6 +1053,51 @@ export default function WorkerDashboardScreen() {
             router.push('/(worker)/requests');
           }
         }}
+      />
+
+      <QuickProfileSheet
+        visible={quickProfileTarget !== null}
+        onClose={() => setQuickProfileTarget(null)}
+        profile={quickProfileTarget?.profile ?? null}
+        accentScheme="worker"
+        onMessage={
+          quickProfileTarget?.canMessage
+            ? () => {
+                const reqId = quickProfileTarget.requestId;
+                setQuickProfileTarget(null);
+                router.push({
+                  pathname: '/(worker)/chat',
+                  params: { requestId: reqId },
+                });
+              }
+            : undefined
+        }
+        onDirections={
+          quickProfileTarget
+            ? () => {
+                const { latitude, longitude } = quickProfileTarget.coords;
+                setQuickProfileTarget(null);
+                const url = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+                void Linking.openURL(url).catch(() => {});
+              }
+            : undefined
+        }
+      />
+
+      <RecentReviewsSheet
+        visible={reviewsSheetVisible}
+        onClose={() => setReviewsSheetVisible(false)}
+        reviews={reviews}
+        averageRating={ratingSummary.averageRating}
+        reviewCount={ratingSummary.reviewCount}
+        accentScheme="worker"
+      />
+
+      <ImageLightboxModal
+        visible={previewPhoto !== null}
+        uri={previewPhoto?.uri}
+        title={previewPhoto?.title}
+        onClose={() => setPreviewPhoto(null)}
       />
 
       <ToastBanner
