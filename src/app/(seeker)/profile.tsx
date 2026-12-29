@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,39 +9,27 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import { Colors, Spacing, BorderRadius, Typography, Shadows } from '@/constants/theme';
-import { MotionScalePress } from '@/constants/motion';
 import {
   AtmosphericHeader,
   Avatar,
   Button,
   Card,
   ConfirmBottomSheet,
-  FormBottomSheet,
   ListItem,
-  ScalePressable,
   SectionHeader,
   StaggerReveal,
   SupabaseConnectionCard,
-  TextInput,
-  ToastBanner,
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
-import { hapticSelection, hapticSuccess } from '@/utils/haptics';
-import {
-  getSeekerServiceRequests,
-  updateProfile,
-  uploadProfileAvatar,
-  validateAge,
-  validatePhoneNumber,
-} from '@/services';
+import { hapticSelection } from '@/utils/haptics';
+import { getSeekerServiceRequests } from '@/services';
 
 export default function SeekerProfileScreen() {
   const router = useRouter();
   const bottomClearance = useFloatingTabClearance({ hasFabOverhang: true });
-  const { user, profile, signOut, refreshProfile } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
   const [showSignOutSheet, setShowSignOutSheet] = useState(false);
 
@@ -53,20 +39,6 @@ export default function SeekerProfileScreen() {
     active: 0,
     completed: 0,
   });
-
-  // Avatar Upload State
-  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
-
-  // Edit Personal Info sheet state
-  const [showEditSheet, setShowEditSheet] = useState(false);
-  const [fullNameInput, setFullNameInput] = useState('');
-  const [ageInput, setAgeInput] = useState('');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [savingProfile, setSavingProfile] = useState(false);
-  const [profileFormError, setProfileFormError] = useState<string | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Info sheet state (Helpdesk / About)
   const [infoSheet, setInfoSheet] = useState<'helpdesk' | 'about' | null>(null);
@@ -101,169 +73,9 @@ export default function SeekerProfileScreen() {
     }, [loadRequestStats])
   );
 
-  const handleOpenEditSheet = () => {
+  const handleOpenEditProfile = () => {
     hapticSelection();
-    setFullNameInput(profile?.full_name || '');
-    setAgeInput(profile?.age !== null && profile?.age !== undefined ? String(profile.age) : '');
-    setPhoneInput(profile?.phone || '');
-    setProfileFormError(null);
-    setShowEditSheet(true);
-  };
-
-  const handleOpenAvatarSheet = () => {
-    if (uploadingAvatar) return;
-    hapticSelection();
-    setAvatarError(null);
-    setShowAvatarSheet(true);
-  };
-
-  const handlePickAvatar = async (source: 'camera' | 'gallery') => {
-    if (!user?.id || uploadingAvatar) return;
-    setAvatarError(null);
-
-    try {
-      if (source === 'camera' && Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          setAvatarError('Camera permission is required to take a profile photo.');
-          return;
-        }
-      } else if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          setAvatarError('Photo library permission is required to choose a profile photo.');
-          return;
-        }
-      }
-
-      const pickerResult =
-        source === 'camera' && Platform.OS !== 'web'
-          ? await ImagePicker.launchCameraAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              aspect: [1, 1],
-              quality: 0.8,
-            })
-          : await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              allowsEditing: true,
-              aspect: [1, 1],
-              quality: 0.8,
-            });
-
-      if (pickerResult.canceled || !pickerResult.assets?.[0]?.uri) {
-        return;
-      }
-
-      setShowAvatarSheet(false);
-      setUploadingAvatar(true);
-
-      const { error } = await uploadProfileAvatar(user.id, pickerResult.assets[0].uri);
-      if (!isMountedRef.current) return;
-      if (error) {
-        setAvatarError(error.message);
-        setShowAvatarSheet(true);
-        return;
-      }
-
-      await refreshProfile();
-      if (!isMountedRef.current) return;
-      hapticSuccess();
-      setToastMessage('Profile photo updated!');
-    } catch (err: unknown) {
-      if (!isMountedRef.current) return;
-      setAvatarError(
-        err instanceof Error ? err.message : 'Unable to update profile photo right now.'
-      );
-      setShowAvatarSheet(true);
-    } finally {
-      if (isMountedRef.current) {
-        setUploadingAvatar(false);
-      }
-    }
-  };
-
-  const handleRemoveAvatar = async () => {
-    if (!user?.id || uploadingAvatar) return;
-    setShowAvatarSheet(false);
-    setUploadingAvatar(true);
-    try {
-      const { error } = await updateProfile(user.id, { avatar_url: null });
-      if (!isMountedRef.current) return;
-      if (error) {
-        setAvatarError(error.message);
-        setShowAvatarSheet(true);
-        return;
-      }
-      await refreshProfile();
-      if (!isMountedRef.current) return;
-      hapticSuccess();
-      setToastMessage('Profile photo removed');
-    } finally {
-      if (isMountedRef.current) {
-        setUploadingAvatar(false);
-      }
-    }
-  };
-
-  const handleSavePersonalInfo = async () => {
-    if (!user?.id || savingProfile) return;
-    setProfileFormError(null);
-
-    const trimmedName = fullNameInput.trim();
-    if (!trimmedName || trimmedName.length < 2) {
-      setProfileFormError('Please enter your full name (at least 2 characters).');
-      return;
-    }
-
-    const trimmedPhone = phoneInput.trim();
-    if (!trimmedPhone) {
-      setProfileFormError(
-        'Please enter a valid PH mobile number so assigned workers can reach you.'
-      );
-      return;
-    }
-
-    const phoneCheck = validatePhoneNumber(trimmedPhone);
-    if (!phoneCheck.isValid) {
-      setProfileFormError(phoneCheck.error || 'Please enter a valid mobile number.');
-      return;
-    }
-
-    const payload: { full_name: string; age?: number | null; phone: string } = {
-      full_name: trimmedName,
-      phone: phoneCheck.normalized,
-    };
-
-    if (ageInput.trim() !== '') {
-      const ageCheck = validateAge(ageInput);
-      if (!ageCheck.isValid) {
-        setProfileFormError(ageCheck.error || 'Please enter a valid age.');
-        return;
-      }
-      payload.age = ageCheck.value;
-    }
-
-    setSavingProfile(true);
-    try {
-      const { error } = await updateProfile(user.id, payload);
-      if (!isMountedRef.current) return;
-
-      if (error) {
-        setProfileFormError(error.message);
-        return;
-      }
-
-      await refreshProfile();
-      if (!isMountedRef.current) return;
-      hapticSuccess();
-      setShowEditSheet(false);
-      setToastMessage('Personal information updated');
-    } finally {
-      if (isMountedRef.current) {
-        setSavingProfile(false);
-      }
-    }
+    router.push('/(seeker)/edit-profile');
   };
 
   const handleSignOut = async () => {
@@ -378,9 +190,8 @@ export default function SeekerProfileScreen() {
           <View style={styles.heroIdentityRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Update profile photo"
-              onPress={handleOpenAvatarSheet}
-              disabled={uploadingAvatar}
+              accessibilityLabel="Edit profile photo and details"
+              onPress={handleOpenEditProfile}
               style={({ pressed }) => [
                 styles.avatarWrapper,
                 pressed && styles.pressedFade,
@@ -393,11 +204,6 @@ export default function SeekerProfileScreen() {
                   source={profile?.avatar_url ? { uri: profile.avatar_url } : undefined}
                   isVerified={profile?.role === 'admin'}
                 />
-                {uploadingAvatar ? (
-                  <View style={styles.avatarLoadingOverlay}>
-                    <ActivityIndicator size="small" color={Colors.textInverse} />
-                  </View>
-                ) : null}
               </View>
 
               <View style={styles.cameraEditBadge}>
@@ -417,8 +223,8 @@ export default function SeekerProfileScreen() {
               {contactSummary ? (
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Edit personal information"
-                  onPress={handleOpenEditSheet}
+                  accessibilityLabel="Edit profile"
+                  onPress={handleOpenEditProfile}
                   hitSlop={6}
                   style={({ pressed }) => pressed && styles.pressedFade}
                 >
@@ -438,29 +244,13 @@ export default function SeekerProfileScreen() {
             <SectionHeader title="Account" />
             <Card variant="grouped" padding="none">
               <ListItem
-                leftIcon="camera-outline"
-                tone="accent"
-                title="Profile Photo"
-                subtitle={
-                  profile?.avatar_url
-                    ? 'Tap to change or remove your photo'
-                    : 'Add a real photo so Tinago workers recognize you'
-                }
-                showChevron
-                onPress={handleOpenAvatarSheet}
-              />
-              <ListItem
                 leftIcon="person-outline"
                 tone="accent"
-                title="Personal Information"
-                subtitle={
-                  profile?.phone
-                    ? `${displayName} • ${profile.phone}`
-                    : 'Add full name, age, and mobile number'
-                }
+                title="Edit Profile"
+                subtitle="Photo, name, age & phone number"
                 showChevron
                 isLast
-                onPress={handleOpenEditSheet}
+                onPress={handleOpenEditProfile}
               />
             </Card>
           </StaggerReveal>
@@ -547,151 +337,6 @@ export default function SeekerProfileScreen() {
         </View>
       </ScrollView>
 
-      {/* Profile Photo Picker Bottom Sheet */}
-      <FormBottomSheet
-        visible={showAvatarSheet}
-        onClose={() => {
-          if (!uploadingAvatar) setShowAvatarSheet(false);
-        }}
-        title="Profile Photo"
-        subtitle="Choose a clear photo so Barangay Tinago workers can easily recognize you."
-        secondaryLabel={uploadingAvatar ? undefined : 'Cancel'}
-        onSecondaryPress={
-          uploadingAvatar
-            ? undefined
-            : () => {
-                setShowAvatarSheet(false);
-              }
-        }
-      >
-        {avatarError ? (
-          <View style={styles.errorBanner}>
-            <Ionicons name="alert-circle" size={16} color={Colors.error} />
-            <Text style={styles.errorBannerText}>{avatarError}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.avatarPickerOptions}>
-          {Platform.OS !== 'web' ? (
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="Take Photo"
-              pressedScale={MotionScalePress.cardPressedScale}
-              haptic="selection"
-              onPress={() => void handlePickAvatar('camera')}
-              contentStyle={styles.avatarPickerOption}
-            >
-              <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.accentLight }]}>
-                <Ionicons name="camera" size={20} color={Colors.accent} />
-              </View>
-              <View style={styles.pickerOptionCopy}>
-                <Text style={styles.pickerOptionTitle}>Take Photo</Text>
-                <Text style={styles.pickerOptionSub}>Capture a new photo with your camera</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
-            </ScalePressable>
-          ) : null}
-
-          <ScalePressable
-            accessibilityRole="button"
-            accessibilityLabel="Choose from Gallery"
-            pressedScale={MotionScalePress.cardPressedScale}
-            haptic="selection"
-            onPress={() => void handlePickAvatar('gallery')}
-            contentStyle={styles.avatarPickerOption}
-          >
-            <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.successLight }]}>
-              <Ionicons name="images" size={20} color={Colors.successDark} />
-            </View>
-            <View style={styles.pickerOptionCopy}>
-              <Text style={styles.pickerOptionTitle}>Choose from Gallery</Text>
-              <Text style={styles.pickerOptionSub}>Pick an existing photo from your device</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
-          </ScalePressable>
-
-          {profile?.avatar_url ? (
-            <ScalePressable
-              accessibilityRole="button"
-              accessibilityLabel="Remove Current Photo"
-              pressedScale={MotionScalePress.cardPressedScale}
-              haptic="selection"
-              onPress={() => void handleRemoveAvatar()}
-              contentStyle={[styles.avatarPickerOption, styles.avatarPickerOptionDanger]}
-            >
-              <View style={[styles.pickerOptionIcon, { backgroundColor: Colors.errorLight }]}>
-                <Ionicons name="trash-outline" size={20} color={Colors.error} />
-              </View>
-              <View style={styles.pickerOptionCopy}>
-                <Text style={[styles.pickerOptionTitle, { color: Colors.error }]}>
-                  Remove Photo
-                </Text>
-                <Text style={styles.pickerOptionSub}>Revert to your monogram initials</Text>
-              </View>
-            </ScalePressable>
-          ) : null}
-        </View>
-      </FormBottomSheet>
-
-      {/* Keyboard-Aware Personal Information Form Bottom Sheet */}
-      <FormBottomSheet
-        visible={showEditSheet}
-        onClose={() => {
-          if (!savingProfile) setShowEditSheet(false);
-        }}
-        title="Personal Information"
-        subtitle="Keep your name and phone number up to date so assigned workers can reach you."
-        primaryLabel="Save Changes"
-        onPrimaryPress={() => void handleSavePersonalInfo()}
-        primaryLoading={savingProfile}
-        secondaryLabel={savingProfile ? undefined : 'Cancel'}
-        onSecondaryPress={
-          savingProfile
-            ? undefined
-            : () => {
-                setShowEditSheet(false);
-              }
-        }
-      >
-        {profileFormError ? (
-          <View style={styles.errorBanner}>
-            <Ionicons name="alert-circle" size={16} color={Colors.error} />
-            <Text style={styles.errorBannerText}>{profileFormError}</Text>
-          </View>
-        ) : null}
-
-        <TextInput
-          label="Full Name"
-          surface="subtle"
-          placeholder="e.g. Juan Dela Cruz"
-          value={fullNameInput}
-          onChangeText={setFullNameInput}
-          autoCapitalize="words"
-          containerStyle={styles.inputSpacing}
-        />
-
-        <TextInput
-          label="Age"
-          surface="subtle"
-          placeholder="e.g. 26"
-          value={ageInput}
-          onChangeText={(text) => setAgeInput(text.replace(/[^0-9]/g, ''))}
-          keyboardType="numeric"
-          maxLength={3}
-          containerStyle={styles.inputSpacing}
-        />
-
-        <TextInput
-          label="Contact Phone Number"
-          surface="subtle"
-          placeholder="e.g. 0917 123 4567"
-          value={phoneInput}
-          onChangeText={setPhoneInput}
-          keyboardType="phone-pad"
-          containerStyle={styles.lastInputSpacing}
-        />
-      </FormBottomSheet>
-
       {/* Sign Out Confirmation Sheet */}
       <ConfirmBottomSheet
         visible={showSignOutSheet}
@@ -723,12 +368,6 @@ export default function SeekerProfileScreen() {
         iconTone={infoSheet === 'helpdesk' ? 'success' : 'accent'}
         cancelLabel="Got It"
       />
-
-      <ToastBanner
-        message={toastMessage}
-        tone="success"
-        onHide={() => setToastMessage(null)}
-      />
     </View>
   );
 }
@@ -757,17 +396,6 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.heroSurface,
     position: 'relative',
     overflow: 'hidden',
-  },
-  avatarLoadingOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(11, 21, 40, 0.62)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: BorderRadius.full,
   },
   cameraEditBadge: {
     position: 'absolute',
@@ -892,68 +520,5 @@ const styles = StyleSheet.create({
   devToolsPanel: {
     width: '100%',
     marginTop: Spacing.sm,
-  },
-  avatarPickerOptions: {
-    gap: Spacing.sm,
-  },
-  avatarPickerOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    backgroundColor: Colors.bentoSubtle,
-    borderWidth: 1,
-    borderColor: Colors.bentoBorder,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    padding: Spacing.md,
-  },
-  avatarPickerOptionDanger: {
-    backgroundColor: Colors.errorLight,
-    borderColor: Colors.errorBorder,
-  },
-  pickerOptionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: BorderRadius.md,
-    borderCurve: 'continuous',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pickerOptionCopy: {
-    flex: 1,
-    minWidth: 0,
-  },
-  pickerOptionTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  pickerOptionSub: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginTop: 2,
-  },
-  inputSpacing: {
-    marginBottom: Spacing.md,
-  },
-  lastInputSpacing: {
-    marginBottom: 0,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Colors.errorLight,
-    borderWidth: 1,
-    borderColor: Colors.errorBorder,
-    borderRadius: BorderRadius.md,
-    borderCurve: 'continuous',
-    padding: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  errorBannerText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.errorDark,
   },
 });

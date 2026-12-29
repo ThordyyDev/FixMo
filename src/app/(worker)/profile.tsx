@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -13,7 +12,6 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Colors,
@@ -31,7 +29,6 @@ import {
   ConfirmBottomSheet,
   EmptyState,
   ErrorMessage,
-  FormBottomSheet,
   Header,
   ListItem,
   LoadingIndicator,
@@ -46,12 +43,9 @@ import {
 } from '@/components';
 import { useAuth } from '@/contexts/AuthContext';
 import { useFloatingTabClearance } from '@/hooks';
-import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
+import { hapticSelection, hapticSuccess } from '@/utils/haptics';
 import {
   getWorkerProfile,
-  createWorkerProfile,
-  updateWorkerProfile,
-  validateExperienceYears,
   countUploadedWorkerDocuments,
   getWorkerServices,
   addWorkerService,
@@ -61,14 +55,9 @@ import {
   getCategoryIconName,
   getWorkerServiceRequests,
   getReviewsForWorker,
-  updateProfile,
-  uploadProfileAvatar,
-  validateAge,
-  validatePhoneNumber,
 } from '@/services';
 import {
   WorkerProfile,
-  WorkerAvailabilityStatus,
   WorkerVerificationStatus,
   WorkerService,
   ServiceCategory,
@@ -93,30 +82,15 @@ const getVerificationBadge = (status?: WorkerVerificationStatus) => {
 export default function WorkerProfileScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { user, profile, signOut, refreshProfile } = useAuth();
+  const { user, profile, signOut } = useAuth();
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: false });
   const [signingOut, setSigningOut] = useState(false);
   const [showSignOutSheet, setShowSignOutSheet] = useState(false);
 
-  // Avatar upload & picker sheet state
-  const [showAvatarSheet, setShowAvatarSheet] = useState(false);
-  const [uploadingAvatar, setUploadingAvatar] = useState(false);
-  const [avatarError, setAvatarError] = useState<string | null>(null);
-
-  // Personal account info FormBottomSheet state (full_name, age, phone)
-  const [showAccountSheet, setShowAccountSheet] = useState(false);
-  const [fullNameInput, setFullNameInput] = useState('');
-  const [ageInput, setAgeInput] = useState('');
-  const [phoneInput, setPhoneInput] = useState('');
-  const [savingAccount, setSavingAccount] = useState(false);
-  const [accountError, setAccountError] = useState<string | null>(null);
-
-  // Modal & toast states
-  const [showWorkerProfileModal, setShowWorkerProfileModal] = useState<boolean>(false);
+  // Modal states
   const [showServicesModal, setShowServicesModal] = useState<boolean>(false);
   const [infoModal, setInfoModal] = useState<'hotline' | 'about' | null>(null);
   const [showDevTools, setShowDevTools] = useState<boolean>(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Metrics state for V3 bento overlap strip
   const [completedJobsCount, setCompletedJobsCount] = useState<number>(0);
@@ -130,20 +104,6 @@ export default function WorkerProfileScreen() {
   // Worker profile state
   const [workerProfile, setWorkerProfile] = useState<WorkerProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  // Editable worker profile form state
-  const [bio, setBio] = useState<string>('');
-  const [experienceYears, setExperienceYears] = useState<string>('');
-  const [serviceArea, setServiceArea] = useState<string>('');
-  const [availabilityStatus, setAvailabilityStatus] =
-    useState<WorkerAvailabilityStatus>('available');
-
-  // Profile submission feedback state
-  const [saving, setSaving] = useState<boolean>(false);
-  const [experienceError, setExperienceError] = useState<string>('');
-  const [formError, setFormError] = useState<string | null>(null);
-  const [profileToast, setProfileToast] = useState<string | null>(null);
 
   // ==================== WORKER SERVICES STATE ====================
   const [workerServices, setWorkerServices] = useState<WorkerService[]>([]);
@@ -175,7 +135,6 @@ export default function WorkerProfileScreen() {
 
   // Focus mount guard & synchronous double-tap locks
   const isMountedRef = useRef<boolean>(true);
-  const savingProfileLockRef = useRef<boolean>(false);
   const addingServiceLockRef = useRef<boolean>(false);
   const savingEditLockRef = useRef<boolean>(false);
   const deletingServiceLockRef = useRef<boolean>(false);
@@ -189,7 +148,6 @@ export default function WorkerProfileScreen() {
     }
 
     setLoading(true);
-    setLoadError(null);
 
     const [wpRes, reqRes, revRes] = await Promise.all([
       getWorkerProfile(userId),
@@ -199,25 +157,8 @@ export default function WorkerProfileScreen() {
 
     if (!isMountedRef.current) return;
 
-    if (wpRes.error) {
-      setLoadError(wpRes.error.message);
-    } else {
+    if (!wpRes.error) {
       setWorkerProfile(wpRes.data);
-      if (wpRes.data) {
-        setBio(wpRes.data.bio || '');
-        setExperienceYears(
-          wpRes.data.experience_years !== null && wpRes.data.experience_years !== undefined
-            ? String(wpRes.data.experience_years)
-            : ''
-        );
-        setServiceArea(wpRes.data.service_area || '');
-        setAvailabilityStatus(wpRes.data.availability_status || 'available');
-      } else {
-        setBio('');
-        setExperienceYears('');
-        setServiceArea('Barangay Tinago, Cebu City');
-        setAvailabilityStatus('available');
-      }
     }
 
     if (reqRes.data) {
@@ -284,219 +225,9 @@ export default function WorkerProfileScreen() {
     return () => clearTimeout(timer);
   }, [loadAvailableCategories]);
 
-  // Avatar Photo Pick & Upload
-  const handlePickAvatar = async (source: 'camera' | 'gallery') => {
-    if (!user?.id || uploadingAvatar) return;
-    hapticLight();
-    setAvatarError(null);
-
-    try {
-      if (source === 'camera') {
-        if (Platform.OS === 'web') {
-          setAvatarError('Camera capture is only available on mobile devices. Please choose from gallery.');
-          return;
-        }
-        const perm = await ImagePicker.requestCameraPermissionsAsync();
-        if (!perm.granted) {
-          setAvatarError('Camera permission is required to take a profile photo.');
-          return;
-        }
-      } else if (Platform.OS !== 'web') {
-        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-        if (!perm.granted) {
-          setAvatarError('Photo library permission is required to choose a profile photo.');
-          return;
-        }
-      }
-
-      const pickerOptions: ImagePicker.ImagePickerOptions = {
-        mediaTypes: ['images'],
-        allowsEditing: true,
-        aspect: [1, 1],
-        quality: 0.8,
-      };
-
-      const result =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync(pickerOptions)
-          : await ImagePicker.launchImageLibraryAsync(pickerOptions);
-
-      if (result.canceled || !result.assets || result.assets.length === 0) {
-        return;
-      }
-
-      const asset = result.assets[0];
-      if (!asset?.uri) return;
-
-      setShowAvatarSheet(false);
-      setUploadingAvatar(true);
-
-      const { error } = await uploadProfileAvatar(user.id, asset.uri);
-      if (error) {
-        setAvatarError(error.message);
-        setShowAvatarSheet(true);
-        return;
-      }
-
-      await refreshProfile();
-      hapticSuccess();
-      setToastMessage('Profile photo updated!');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to update profile photo.';
-      setAvatarError(msg);
-      setShowAvatarSheet(true);
-    } finally {
-      setUploadingAvatar(false);
-    }
-  };
-
-  // Remove Profile Avatar
-  const handleRemoveAvatar = async () => {
-    if (!user?.id || uploadingAvatar) return;
-    hapticLight();
-    setAvatarError(null);
-    setShowAvatarSheet(false);
-    setUploadingAvatar(true);
-
-    try {
-      const { error } = await updateProfile(user.id, { avatar_url: null });
-      if (error) {
-        setAvatarError(error.message);
-        setShowAvatarSheet(true);
-        return;
-      }
-
-      await refreshProfile();
-      hapticSuccess();
-      setToastMessage('Profile photo removed.');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to remove profile photo.';
-      setAvatarError(msg);
-      setShowAvatarSheet(true);
-    } finally {
-      setUploadingAvatar(false);
-    }
-  };
-
-  // Open Personal Account Details Sheet
-  const handleOpenAccountSheet = () => {
+  const handleOpenEditProfile = () => {
     hapticSelection();
-    setFullNameInput(profile?.full_name || '');
-    setAgeInput(
-      profile?.age !== null && profile?.age !== undefined ? String(profile.age) : ''
-    );
-    setPhoneInput(profile?.phone || '');
-    setAccountError(null);
-    setShowAccountSheet(true);
-  };
-
-  // Save Personal Account Details (Full Name, Age, Phone)
-  const handleSaveAccountDetails = async () => {
-    if (!user?.id || savingAccount) return;
-
-    const cleanName = fullNameInput.trim();
-    if (cleanName.length < 2) {
-      setAccountError('Please enter your full name (at least 2 characters).');
-      return;
-    }
-
-    const ageCheck = validateAge(ageInput);
-    if (!ageCheck.isValid || ageCheck.value === null) {
-      setAccountError(ageCheck.error || 'Please enter a valid age.');
-      return;
-    }
-
-    const phoneCheck = validatePhoneNumber(phoneInput);
-    if (!phoneCheck.isValid) {
-      setAccountError(phoneCheck.error || 'Please enter a valid PH mobile number.');
-      return;
-    }
-
-    setAccountError(null);
-    setSavingAccount(true);
-
-    try {
-      const { error } = await updateProfile(user.id, {
-        full_name: cleanName,
-        age: ageCheck.value,
-        phone: phoneCheck.normalized,
-      });
-
-      if (error) {
-        setAccountError(error.message);
-        return;
-      }
-
-      await refreshProfile();
-      hapticSuccess();
-      setShowAccountSheet(false);
-      setToastMessage('Personal details updated.');
-    } finally {
-      setSavingAccount(false);
-    }
-  };
-
-  // Save / Update Worker Profile
-  const handleSaveProfile = async () => {
-    if (savingProfileLockRef.current) return;
-    if (!user?.id) {
-      setFormError('Authentication required. Please sign in again.');
-      return;
-    }
-
-    const expValidation = validateExperienceYears(experienceYears);
-    if (!expValidation.isValid) {
-      setExperienceError(expValidation.error || 'Invalid experience years.');
-      return;
-    }
-
-    savingProfileLockRef.current = true;
-    setExperienceError('');
-    setFormError(null);
-    setSaving(true);
-
-    try {
-      if (workerProfile) {
-        const nextAvailability: WorkerAvailabilityStatus =
-          workerProfile.verification_status === 'verified'
-            ? availabilityStatus
-            : workerProfile.availability_status;
-        const { data, error } = await updateWorkerProfile(user.id, {
-          bio: bio.trim() || null,
-          experience_years: expValidation.value,
-          service_area: serviceArea.trim() || null,
-          availability_status: nextAvailability,
-        });
-
-        if (error) {
-          setFormError(error.message);
-        } else if (data) {
-          setWorkerProfile(data);
-          hapticSuccess();
-          setProfileToast('Worker profile updated.');
-          setToastMessage('Worker profile updated.');
-        }
-      } else {
-        const { data, error } = await createWorkerProfile(user.id, {
-          bio: bio.trim() || null,
-          experience_years: expValidation.value,
-          service_area: serviceArea.trim() || null,
-          availability_status: availabilityStatus,
-        });
-
-        if (error) {
-          setFormError(error.message);
-        } else if (data) {
-          setWorkerProfile(data);
-          hapticSuccess();
-          setProfileToast('Worker profile created.');
-          setToastMessage('Worker profile created.');
-        }
-      }
-    } finally {
-      savingProfileLockRef.current = false;
-      setSaving(false);
-    }
+    router.push('/(worker)/edit-profile');
   };
 
   // Add Worker Service
@@ -682,22 +413,14 @@ export default function WorkerProfileScreen() {
             <View style={styles.heroProfileRow}>
               <ScalePressable
                 accessibilityRole="button"
-                accessibilityLabel="Update profile photo"
-                disabled={uploadingAvatar}
+                accessibilityLabel="Edit profile photo and details"
                 haptic="selection"
-                onPress={() => {
-                  setAvatarError(null);
-                  setShowAvatarSheet(true);
-                }}
+                onPress={handleOpenEditProfile}
                 contentStyle={styles.avatarTouchWrap}
               >
                 <Avatar name={displayName} source={avatarSource} size="xl" />
                 <View style={styles.cameraEditBadge}>
-                  {uploadingAvatar ? (
-                    <ActivityIndicator size="small" color={Colors.textInverse} />
-                  ) : (
-                    <Ionicons name="camera" size={13} color={Colors.textInverse} />
-                  )}
+                  <Ionicons name="camera" size={13} color={Colors.textInverse} />
                 </View>
               </ScalePressable>
 
@@ -865,22 +588,8 @@ export default function WorkerProfileScreen() {
                 leftIcon="person-outline"
                 tone="accent"
                 accentScheme="worker"
-                title="Personal Details"
-                subtitle={
-                  profile?.phone
-                    ? `${profile.phone}${profile.age ? ` • ${profile.age} yrs old` : ''}`
-                    : 'Full name, age & mobile number'
-                }
-                showChevron
-                onPress={handleOpenAccountSheet}
-              />
-
-              <ListItem
-                leftIcon="briefcase-outline"
-                tone="accent"
-                accentScheme="worker"
-                title="Worker Profile"
-                subtitle="Bio, experience, area & availability"
+                title="Edit Profile"
+                subtitle="Photo, personal details, bio, area & availability"
                 rightElement={
                   <StatusBadge
                     label={
@@ -910,12 +619,7 @@ export default function WorkerProfileScreen() {
                   />
                 }
                 showChevron
-                onPress={() => {
-                  hapticSelection();
-                  setFormError(null);
-                  setExperienceError('');
-                  setShowWorkerProfileModal(true);
-                }}
+                onPress={handleOpenEditProfile}
               />
 
               <ListItem
@@ -1061,514 +765,6 @@ export default function WorkerProfileScreen() {
           </View>
         </View>
       </ScrollView>
-
-      {/* ==================== AVATAR PHOTO PICKER SHEET ==================== */}
-      <FormBottomSheet
-        visible={showAvatarSheet}
-        accentScheme="worker"
-        onClose={() => {
-          if (!uploadingAvatar) setShowAvatarSheet(false);
-        }}
-        title="Profile Photo"
-        subtitle="Use a clear photo so Barangay Tinago residents can recognize you."
-        secondaryLabel="Cancel"
-        onSecondaryPress={() => {
-          if (!uploadingAvatar) setShowAvatarSheet(false);
-        }}
-      >
-        {avatarError ? (
-          <ErrorMessage message={avatarError} style={styles.messageBanner} />
-        ) : null}
-
-        <View style={styles.avatarSheetActions}>
-          {Platform.OS !== 'web' ? (
-            <ScalePressable
-              haptic="selection"
-              onPress={() => void handlePickAvatar('camera')}
-              contentStyle={styles.avatarOptionBtn}
-            >
-              <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.headerBg }]}>
-                <Ionicons name="camera-outline" size={20} color={WorkerTheme.accentBright} />
-              </View>
-              <View style={styles.flexOne}>
-                <Text style={styles.avatarOptionTitle}>Take Photo</Text>
-                <Text style={styles.avatarOptionSub}>Use your camera for a fresh headshot</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
-            </ScalePressable>
-          ) : null}
-
-          <ScalePressable
-            haptic="selection"
-            onPress={() => void handlePickAvatar('gallery')}
-            contentStyle={styles.avatarOptionBtn}
-          >
-            <View style={[styles.avatarOptionIcon, { backgroundColor: WorkerTheme.accentLight }]}>
-              <Ionicons name="images-outline" size={20} color={WorkerTheme.accent} />
-            </View>
-            <View style={styles.flexOne}>
-              <Text style={styles.avatarOptionTitle}>Choose from Gallery</Text>
-              <Text style={styles.avatarOptionSub}>Select an existing photo from your device</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color={Colors.textTertiary} />
-          </ScalePressable>
-
-          {profile?.avatar_url ? (
-            <ScalePressable
-              haptic="light"
-              onPress={() => void handleRemoveAvatar()}
-              contentStyle={[styles.avatarOptionBtn, styles.avatarOptionRemoveBtn]}
-            >
-              <View style={[styles.avatarOptionIcon, { backgroundColor: Colors.errorLight }]}>
-                <Ionicons name="trash-outline" size={20} color={Colors.error} />
-              </View>
-              <View style={styles.flexOne}>
-                <Text style={[styles.avatarOptionTitle, { color: Colors.errorDark }]}>
-                  Remove Photo
-                </Text>
-                <Text style={styles.avatarOptionSub}>Revert to your initials badge</Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={Colors.error} />
-            </ScalePressable>
-          ) : null}
-        </View>
-      </FormBottomSheet>
-
-      {/* ==================== PERSONAL ACCOUNT DETAILS SHEET ==================== */}
-      <FormBottomSheet
-        visible={showAccountSheet}
-        accentScheme="worker"
-        onClose={() => {
-          if (!savingAccount) setShowAccountSheet(false);
-        }}
-        title="Personal Details"
-        subtitle="Keep your contact details accurate for Barangay Tinago residents."
-        primaryLabel={savingAccount ? 'Saving...' : 'Save Changes'}
-        primaryLoading={savingAccount}
-        onPrimaryPress={() => void handleSaveAccountDetails()}
-        secondaryLabel="Cancel"
-        onSecondaryPress={() => {
-          if (!savingAccount) setShowAccountSheet(false);
-        }}
-      >
-        {accountError ? (
-          <ErrorMessage message={accountError} style={styles.messageBanner} />
-        ) : null}
-
-        <TextInput
-          label="Full Name"
-          surface="subtle"
-          accentScheme="worker"
-          placeholder="e.g. Juan Dela Cruz"
-          value={fullNameInput}
-          onChangeText={setFullNameInput}
-          containerStyle={styles.fieldSpacing}
-        />
-
-        <TextInput
-          label="Age"
-          surface="subtle"
-          accentScheme="worker"
-          placeholder="e.g. 32"
-          value={ageInput}
-          onChangeText={(val) => setAgeInput(val.replace(/[^0-9]/g, ''))}
-          maxLength={3}
-          keyboardType="numeric"
-          containerStyle={styles.fieldSpacing}
-        />
-
-        <TextInput
-          label="Phone Number"
-          surface="subtle"
-          accentScheme="worker"
-          placeholder="e.g. 0917 123 4567"
-          value={phoneInput}
-          onChangeText={setPhoneInput}
-          keyboardType="phone-pad"
-          helperText="Philippine mobile number (+63 or 09 format)"
-          containerStyle={styles.fieldSpacing}
-        />
-      </FormBottomSheet>
-
-      {/* ==================== WORKER PROFILE CUSTOMIZATION MODAL ==================== */}
-      <Modal
-        visible={showWorkerProfileModal}
-        animationType="slide"
-        onRequestClose={() => setShowWorkerProfileModal(false)}
-      >
-        <SafeAreaView edges={['top', 'bottom', 'left', 'right']} style={styles.modalScreen}>
-          <Header
-            title="Worker Profile"
-            backIconName="chevron-back"
-            onBack={() => setShowWorkerProfileModal(false)}
-            showBorder
-          />
-
-          <KeyboardAvoidingView
-            style={styles.flexOne}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          >
-            <ScrollView
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.modalScrollContent}
-              keyboardShouldPersistTaps="handled"
-            >
-              {loading && (
-                <Card variant="grouped" style={styles.stateCard}>
-                  <LoadingIndicator
-                    size="small"
-                    color={WorkerTheme.accent}
-                    message="Loading worker profile..."
-                  />
-                </Card>
-              )}
-
-              {!loading && loadError && (
-                <Card variant="grouped" style={styles.stateCard}>
-                  <ErrorMessage
-                    message={loadError}
-                    onRetry={loadProfile}
-                    retryText="Try Again"
-                  />
-                </Card>
-              )}
-
-              {!loading && !loadError && !workerProfile && (
-                <Card variant="grouped" style={styles.formCard}>
-                  <Text style={styles.cardHeaderTitle}>Create Worker Profile</Text>
-                  <Text style={styles.cardHeaderSubtitle}>
-                    Enter your details to create your skilled worker listing in Barangay Tinago.
-                  </Text>
-
-                  {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
-
-                  <TextInput
-                    label="Bio"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="Describe your specialties, background, and trades..."
-                    value={bio}
-                    onChangeText={setBio}
-                    multiline
-                    numberOfLines={3}
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Years of Experience"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="e.g. 5"
-                    value={experienceYears}
-                    onChangeText={(val) => {
-                      setExperienceYears(val);
-                      if (experienceError) setExperienceError('');
-                    }}
-                    keyboardType="numeric"
-                    errorText={experienceError}
-                    helperText="Whole number of years (optional, 0 or greater)"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Service Area"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="e.g. Barangay Tinago, Purok 1-4"
-                    value={serviceArea}
-                    onChangeText={setServiceArea}
-                    helperText="Puroks or coverage area in Tinago"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <View style={styles.fieldSpacing}>
-                    <Text style={styles.controlLabel}>Availability Status</Text>
-                    <View style={styles.availabilityRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Available"
-                        accessibilityState={{ disabled: !isWorkerVerified }}
-                        disabled={!isWorkerVerified}
-                        onPress={() => {
-                          if (!isWorkerVerified) return;
-                          hapticSelection();
-                          setAvailabilityStatus('available');
-                        }}
-                        style={[
-                          styles.availabilityOption,
-                          isWorkerVerified &&
-                            availabilityStatus === 'available' &&
-                            styles.availabilityOptionSelectedAvailable,
-                          !isWorkerVerified && styles.availabilityOptionDisabled,
-                        ]}
-                      >
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={18}
-                          color={
-                            isWorkerVerified && availabilityStatus === 'available'
-                              ? Colors.success
-                              : Colors.textTertiary
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            isWorkerVerified &&
-                              availabilityStatus === 'available' &&
-                              styles.availabilityOptionTextSelected,
-                            !isWorkerVerified && styles.availabilityOptionTextDisabled,
-                          ]}
-                        >
-                          Available
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Unavailable"
-                        onPress={() => {
-                          hapticSelection();
-                          setAvailabilityStatus('unavailable');
-                        }}
-                        style={[
-                          styles.availabilityOption,
-                          availabilityStatus === 'unavailable' &&
-                            styles.availabilityOptionSelectedUnavailable,
-                        ]}
-                      >
-                        <Ionicons
-                          name="close-circle"
-                          size={18}
-                          color={
-                            availabilityStatus === 'unavailable'
-                              ? Colors.error
-                              : Colors.textTertiary
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            availabilityStatus === 'unavailable' &&
-                              styles.availabilityOptionTextSelected,
-                          ]}
-                        >
-                          Unavailable
-                        </Text>
-                      </Pressable>
-                    </View>
-                    {!isWorkerVerified ? (
-                      <View style={styles.unverifiedAvailabilityNotice}>
-                        <Ionicons
-                          name="shield-half-outline"
-                          size={14}
-                          color={Colors.warningDark}
-                        />
-                        <Text style={styles.unverifiedAvailabilityText}>
-                          Hidden until verified — Barangay Tinago approval is required before
-                          appearing Available.
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <View style={styles.pendingNoticeBox}>
-                    <Ionicons
-                      name="information-circle-outline"
-                      size={18}
-                      color={Colors.warningDark}
-                    />
-                    <Text style={styles.pendingNoticeText}>
-                      Verification Status will start as{' '}
-                      <Text style={{ fontWeight: '700' }}>Pending</Text> until reviewed by Barangay
-                      officials.
-                    </Text>
-                  </View>
-
-                  <Button
-                    title={saving ? 'Creating...' : 'Create Worker Profile'}
-                    accentScheme="worker"
-                    loading={saving}
-                    onPress={handleSaveProfile}
-                    fullWidth
-                    style={styles.saveButton}
-                  />
-                </Card>
-              )}
-
-              {!loading && !loadError && workerProfile && (
-                <Card variant="grouped" style={styles.formCard}>
-                  <View style={styles.verificationBanner}>
-                    <View style={styles.verificationTopRow}>
-                      <View style={styles.verificationTitleGroup}>
-                        <Ionicons name="shield-checkmark" size={18} color={WorkerTheme.accent} />
-                        <Text style={styles.verificationTitle}>Verification Status</Text>
-                      </View>
-                      <StatusBadge
-                        label={verificationBadge.label}
-                        status={verificationBadge.status}
-                        accentScheme="worker"
-                        size="sm"
-                        showDot
-                      />
-                    </View>
-                    <Text style={styles.verificationSubtitle}>
-                      Managed by Barangay Tinago administration (read-only)
-                    </Text>
-                  </View>
-
-                  {formError && <ErrorMessage message={formError} style={styles.messageBanner} />}
-
-                  <TextInput
-                    label="Bio"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="Describe your specialties, background, and trades..."
-                    value={bio}
-                    onChangeText={setBio}
-                    multiline
-                    numberOfLines={3}
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Years of Experience"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="e.g. 5"
-                    value={experienceYears}
-                    onChangeText={(val) => {
-                      setExperienceYears(val);
-                      if (experienceError) setExperienceError('');
-                    }}
-                    keyboardType="numeric"
-                    errorText={experienceError}
-                    helperText="Whole number of years (0 or greater)"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <TextInput
-                    label="Service Area"
-                    surface="subtle"
-                    accentScheme="worker"
-                    placeholder="e.g. Barangay Tinago, Purok 1-4"
-                    value={serviceArea}
-                    onChangeText={setServiceArea}
-                    helperText="Service coverage in Barangay Tinago"
-                    containerStyle={styles.fieldSpacing}
-                  />
-
-                  <View style={styles.fieldSpacing}>
-                    <Text style={styles.controlLabel}>Availability Status</Text>
-                    <View style={styles.availabilityRow}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Available"
-                        accessibilityState={{ disabled: !isWorkerVerified }}
-                        disabled={!isWorkerVerified}
-                        onPress={() => {
-                          if (!isWorkerVerified) return;
-                          hapticSelection();
-                          setAvailabilityStatus('available');
-                        }}
-                        style={[
-                          styles.availabilityOption,
-                          isWorkerVerified &&
-                            availabilityStatus === 'available' &&
-                            styles.availabilityOptionSelectedAvailable,
-                          !isWorkerVerified && styles.availabilityOptionDisabled,
-                        ]}
-                      >
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={18}
-                          color={
-                            isWorkerVerified && availabilityStatus === 'available'
-                              ? Colors.success
-                              : Colors.textTertiary
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            isWorkerVerified &&
-                              availabilityStatus === 'available' &&
-                              styles.availabilityOptionTextSelected,
-                            !isWorkerVerified && styles.availabilityOptionTextDisabled,
-                          ]}
-                        >
-                          Available
-                        </Text>
-                      </Pressable>
-
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Set status to Unavailable"
-                        onPress={() => {
-                          hapticSelection();
-                          setAvailabilityStatus('unavailable');
-                        }}
-                        style={[
-                          styles.availabilityOption,
-                          availabilityStatus === 'unavailable' &&
-                            styles.availabilityOptionSelectedUnavailable,
-                        ]}
-                      >
-                        <Ionicons
-                          name="close-circle"
-                          size={18}
-                          color={
-                            availabilityStatus === 'unavailable'
-                              ? Colors.error
-                              : Colors.textTertiary
-                          }
-                        />
-                        <Text
-                          style={[
-                            styles.availabilityOptionText,
-                            availabilityStatus === 'unavailable' &&
-                              styles.availabilityOptionTextSelected,
-                          ]}
-                        >
-                          Unavailable
-                        </Text>
-                      </Pressable>
-                    </View>
-                    {!isWorkerVerified ? (
-                      <View style={styles.unverifiedAvailabilityNotice}>
-                        <Ionicons
-                          name="shield-half-outline"
-                          size={14}
-                          color={Colors.warningDark}
-                        />
-                        <Text style={styles.unverifiedAvailabilityText}>
-                          Hidden until verified — Barangay Tinago approval is required before
-                          appearing Available.
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  <Button
-                    title={saving ? 'Saving...' : 'Update Worker Profile'}
-                    accentScheme="worker"
-                    loading={saving}
-                    onPress={handleSaveProfile}
-                    fullWidth
-                    style={styles.saveButton}
-                  />
-                </Card>
-              )}
-            </ScrollView>
-          </KeyboardAvoidingView>
-
-          <ToastBanner
-            message={profileToast}
-            tone="success"
-            onHide={() => setProfileToast(null)}
-          />
-        </SafeAreaView>
-      </Modal>
 
       {/* ==================== MY SERVICES CUSTOMIZATION MODAL ==================== */}
       <Modal
@@ -1976,12 +1172,6 @@ export default function WorkerProfileScreen() {
         reviewCount={ratingSummary.reviewCount}
         accentScheme="worker"
       />
-
-      <ToastBanner
-        message={toastMessage}
-        tone="success"
-        onHide={() => setToastMessage(null)}
-      />
     </View>
   );
 }
@@ -2184,41 +1374,6 @@ const styles = StyleSheet.create({
     borderRadius: WorkerTheme.radiusCard,
     borderColor: WorkerTheme.border,
   },
-  avatarSheetActions: {
-    gap: Spacing.sm,
-  },
-  avatarOptionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.md,
-    backgroundColor: WorkerTheme.surfaceSubtle,
-    borderWidth: 1,
-    borderColor: WorkerTheme.border,
-    borderRadius: WorkerTheme.radiusTile,
-    borderCurve: 'continuous',
-    padding: Spacing.md,
-  },
-  avatarOptionRemoveBtn: {
-    borderColor: Colors.errorBorder,
-    backgroundColor: Colors.errorLight,
-  },
-  avatarOptionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarOptionTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  avatarOptionSub: {
-    fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
-    marginTop: 1,
-  },
   addServicePill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2321,111 +1476,6 @@ const styles = StyleSheet.create({
     color: Colors.textTertiary,
     fontWeight: Typography.weights.bold,
   },
-  availabilityRow: {
-    flexDirection: 'row',
-    gap: Spacing.md,
-  },
-  availabilityOption: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.xs,
-    minHeight: 44,
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    borderWidth: 1.5,
-    borderColor: Colors.border,
-    backgroundColor: Colors.background,
-  },
-  availabilityOptionSelectedAvailable: {
-    borderColor: Colors.success,
-    backgroundColor: Colors.successLight,
-  },
-  availabilityOptionSelectedUnavailable: {
-    borderColor: Colors.error,
-    backgroundColor: Colors.errorLight,
-  },
-  availabilityOptionText: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.semibold,
-    color: Colors.textSecondary,
-  },
-  availabilityOptionTextSelected: {
-    color: Colors.textPrimary,
-  },
-  availabilityOptionDisabled: {
-    opacity: 0.5,
-    backgroundColor: Colors.surfaceSecondary,
-  },
-  availabilityOptionTextDisabled: {
-    color: Colors.textTertiary,
-  },
-  unverifiedAvailabilityNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: Spacing.xs + 2,
-    backgroundColor: Colors.warningLight,
-    borderWidth: 1,
-    borderColor: Colors.warningBorder,
-    borderRadius: BorderRadius.md,
-    paddingHorizontal: Spacing.sm,
-    paddingVertical: Spacing.xs + 2,
-  },
-  unverifiedAvailabilityText: {
-    flex: 1,
-    fontSize: Typography.sizes.xxs,
-    color: Colors.warningDark,
-    lineHeight: 15,
-  },
-  verificationBanner: {
-    backgroundColor: Colors.background,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    padding: Spacing.md,
-    marginBottom: Spacing.lg,
-    borderWidth: 1,
-    borderColor: Colors.border,
-  },
-  verificationTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  verificationTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-  },
-  verificationTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  verificationSubtitle: {
-    fontSize: Typography.sizes.xxs,
-    color: Colors.textTertiary,
-  },
-  pendingNoticeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.xs,
-    backgroundColor: Colors.warningLight,
-    padding: Spacing.sm,
-    borderRadius: BorderRadius.lg,
-    borderCurve: 'continuous',
-    marginBottom: Spacing.lg,
-  },
-  pendingNoticeText: {
-    flex: 1,
-    fontSize: Typography.sizes.xs,
-    color: Colors.warningDark,
-    lineHeight: 16,
-  },
   messageBanner: {
     marginBottom: Spacing.md,
   },
@@ -2439,9 +1489,6 @@ const styles = StyleSheet.create({
   },
   cancelButton: {
     flex: 1,
-  },
-  saveButton: {
-    marginTop: Spacing.xs,
   },
   servicesList: {
     gap: Spacing.sm,

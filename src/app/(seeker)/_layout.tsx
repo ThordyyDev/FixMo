@@ -8,7 +8,14 @@ import { ChatNotificationBanner } from '@/components';
 import { useChatNotifications, useReducedMotion } from '@/hooks';
 import { hapticLight, hapticSelection } from '@/utils/haptics';
 
-const HIDDEN_TAB_BAR_ROUTES = new Set(['request', 'request-details', 'scan', 'chat', 'worker-profile']);
+const HIDDEN_TAB_BAR_ROUTES = new Set([
+  'request',
+  'request-details',
+  'scan',
+  'chat',
+  'worker-profile',
+  'edit-profile',
+]);
 const VISIBLE_TABS = new Set(['index', 'requests', 'scan', 'messages', 'profile']);
 
 const TAB_META: Record<
@@ -271,6 +278,7 @@ export default function SeekerLayout() {
         <Tabs.Screen name="request-details" options={{ title: 'Request Details' }} />
         <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
         <Tabs.Screen name="worker-profile" options={{ title: 'Worker Profile' }} />
+        <Tabs.Screen name="edit-profile" options={{ href: null }} />
       </Tabs>
       <ChatNotificationBanner
         notification={notification}

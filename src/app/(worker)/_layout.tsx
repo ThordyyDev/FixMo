@@ -16,7 +16,7 @@ import { ChatNotificationBanner } from '@/components';
 import { useChatNotifications, useReducedMotion } from '@/hooks';
 import { hapticSelection } from '@/utils/haptics';
 
-const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details', 'documents', 'chat']);
+const HIDDEN_TAB_BAR_ROUTES = new Set(['request-details', 'documents', 'chat', 'edit-profile']);
 const VISIBLE_TABS = new Set(['index', 'requests', 'messages', 'profile']);
 
 const TAB_META: Record<
@@ -230,6 +230,7 @@ export default function WorkerLayout() {
         <Tabs.Screen name="request-details" options={{ title: 'Job Order Details' }} />
         <Tabs.Screen name="documents" options={{ title: 'Verification Documents' }} />
         <Tabs.Screen name="chat" options={{ title: 'Chat' }} />
+        <Tabs.Screen name="edit-profile" options={{ href: null }} />
       </Tabs>
       <ChatNotificationBanner
         notification={notification}

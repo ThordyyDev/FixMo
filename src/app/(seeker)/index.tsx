@@ -68,6 +68,15 @@ const getTimeOfDayGreeting = (): string => {
   return 'Good evening';
 };
 
+const getShortCategoryLabel = (name: string): string => {
+  const lower = name.toLowerCase();
+  if (lower.includes('plumb')) return 'Plumbing';
+  if (lower.includes('electr')) return 'Electrical';
+  if (lower.includes('carpent')) return 'Carpentry';
+  if (lower.includes('applianc')) return 'Appliances';
+  return name;
+};
+
 const getCategoryV3Style = (
   name: string
 ): { bg: string; border: string; fg: string } => {
@@ -463,7 +472,7 @@ export default function SeekerHomeScreen() {
             </StaggerReveal>
           ) : null}
 
-          {/* Service Categories 2x2 Modern Bento Grid */}
+          {/* Service Categories Compact 4-Column Bento Launcher */}
           <View style={styles.sectionBlock}>
             <SectionHeader
               title="Service Categories"
@@ -475,14 +484,16 @@ export default function SeekerHomeScreen() {
             />
 
             {loadingCategories ? (
-              <View style={styles.categoryGrid}>
-                {[0, 1, 2, 3].map((idx) => (
-                  <View key={idx} style={styles.categorySkeletonCard}>
-                    <SkeletonBox width={42} height={42} borderRadius={BorderRadius.md} />
-                    <SkeletonBox width="76%" height={13} style={{ marginTop: 10 }} />
-                    <SkeletonBox width="56%" height={11} style={{ marginTop: 6 }} />
-                  </View>
-                ))}
+              <View style={styles.categoryLauncherCard}>
+                <View style={styles.categoryLauncherGrid}>
+                  {[0, 1, 2, 3].map((idx) => (
+                    <View key={idx} style={styles.categoryLauncherCell}>
+                      <SkeletonBox width={50} height={50} borderRadius={16} />
+                      <SkeletonBox width={52} height={11} borderRadius={4} style={{ marginTop: 8 }} />
+                      <SkeletonBox width={38} height={10} borderRadius={999} style={{ marginTop: 5 }} />
+                    </View>
+                  ))}
+                </View>
               </View>
             ) : categoriesError ? (
               <ErrorMessage
@@ -500,55 +511,57 @@ export default function SeekerHomeScreen() {
                 onActionPress={() => void loadHomeData(false)}
               />
             ) : (
-              <View style={styles.categoryGrid}>
-                {categories.map((cat, idx) => {
-                  const tint = getCategoryV3Style(cat.name);
-                  const iconName = getCategoryIconName(cat.icon, cat.name);
-                  const proCount = categoryWorkerCounts[cat.id] || 0;
-                  const countLabel =
-                    proCount === 0
-                      ? 'Verified in Tinago'
-                      : proCount === 1
-                      ? '1 Verified Worker'
-                      : `${proCount} Verified Workers`;
+              <StaggerReveal index={2}>
+                <View style={styles.categoryLauncherCard}>
+                  <View style={styles.categoryLauncherGrid}>
+                    {categories.map((cat) => {
+                      const tint = getCategoryV3Style(cat.name);
+                      const iconName = getCategoryIconName(cat.icon, cat.name);
+                      const shortLabel = getShortCategoryLabel(cat.name);
+                      const workerCount = categoryWorkerCounts[cat.id] || 0;
+                      const countLabel =
+                        workerCount === 0
+                          ? 'Available'
+                          : workerCount === 1
+                          ? '1 worker'
+                          : `${workerCount} workers`;
 
-                  return (
-                    <StaggerReveal
-                      key={cat.id}
-                      index={Math.min(idx + 2, 6)}
-                      style={styles.categoryGridCell}
-                    >
-                      <ScalePressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Browse ${cat.name} workers`}
-                        pressedScale={MotionScalePress.cardPressedScale}
-                        haptic="selection"
-                        onPress={() => handleCategoryPress(cat)}
-                        contentStyle={[
-                          styles.categoryCard,
-                          {
-                            backgroundColor: tint.bg,
-                            borderColor: tint.border,
-                          },
-                        ]}
-                      >
-                        <View style={styles.categoryIconBox}>
-                          <Ionicons name={iconName} size={22} color={tint.fg} />
+                      return (
+                        <View key={cat.id} style={styles.categoryLauncherCell}>
+                          <ScalePressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Browse ${cat.name} workers`}
+                            pressedScale={0.94}
+                            haptic="selection"
+                            onPress={() => handleCategoryPress(cat)}
+                            contentStyle={styles.categoryLauncherPressable}
+                          >
+                            <View
+                              style={[
+                                styles.categoryIconBadge,
+                                {
+                                  backgroundColor: tint.bg,
+                                  borderColor: tint.border,
+                                },
+                              ]}
+                            >
+                              <Ionicons name={iconName} size={23} color={tint.fg} />
+                            </View>
+                            <Text style={styles.categoryLauncherLabel} numberOfLines={2}>
+                              {shortLabel}
+                            </Text>
+                            <View style={styles.categoryCountChip}>
+                              <Text style={styles.categoryCountText} numberOfLines={1}>
+                                {countLabel}
+                              </Text>
+                            </View>
+                          </ScalePressable>
                         </View>
-                        <Text style={styles.categoryCardTitle} numberOfLines={1}>
-                          {cat.name}
-                        </Text>
-                        <Text
-                          style={[styles.categoryCardSub, { color: tint.fg }]}
-                          numberOfLines={1}
-                        >
-                          {countLabel}
-                        </Text>
-                      </ScalePressable>
-                    </StaggerReveal>
-                  );
-                })}
-              </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              </StaggerReveal>
             )}
           </View>
 
@@ -953,51 +966,60 @@ const styles = StyleSheet.create({
   sectionBlock: {
     gap: Spacing.xs,
   },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    rowGap: Spacing.sm + 2,
-  },
-  categoryGridCell: {
-    width: '48.4%',
-  },
-  categoryCard: {
-    borderWidth: 1,
-    borderRadius: BorderRadius.bento,
-    borderCurve: 'continuous',
-    padding: Spacing.md,
-    ...Shadows.subtle,
-  },
-  categorySkeletonCard: {
-    width: '48.4%',
-    backgroundColor: Colors.bentoBase,
+  categoryLauncherCard: {
+    backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.bentoBorder,
     borderRadius: BorderRadius.bento,
     borderCurve: 'continuous',
-    padding: Spacing.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.xs,
+    ...Shadows.card,
   },
-  categoryIconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: BorderRadius.md + 2,
+  categoryLauncherGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    rowGap: Spacing.md,
+  },
+  categoryLauncherCell: {
+    width: '25%',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    paddingVertical: Spacing.xs,
+  },
+  categoryLauncherPressable: {
+    width: '100%',
+    alignItems: 'center',
+  },
+  categoryIconBadge: {
+    width: 50,
+    height: 50,
+    borderRadius: 16,
     borderCurve: 'continuous',
-    backgroundColor: Colors.bentoBase,
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.sm,
-    ...Shadows.subtle,
   },
-  categoryCardTitle: {
-    fontSize: Typography.sizes.sm,
-    fontWeight: Typography.weights.bold,
-    color: Colors.textPrimary,
-  },
-  categoryCardSub: {
-    fontSize: Typography.sizes.xxs,
+  categoryLauncherLabel: {
+    fontSize: Typography.sizes.xs,
     fontWeight: Typography.weights.semibold,
-    marginTop: 3,
+    color: Colors.textPrimary,
+    textAlign: 'center',
+    lineHeight: 15,
+    marginTop: 7,
+  },
+  categoryCountChip: {
+    marginTop: 4,
+    backgroundColor: Colors.bentoSubtle,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  categoryCountText: {
+    fontSize: 10,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textTertiary,
     fontVariant: ['tabular-nums'],
   },
   prosScroll: {
