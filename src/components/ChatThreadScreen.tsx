@@ -271,7 +271,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
             rating: ratingSummary?.averageRating ?? null,
             reviewCount: ratingSummary?.reviewCount ?? 0,
             phone: wProfile?.phone ?? null,
-            address: w?.service_area ?? 'Barangay Tinago, Naga City',
+            address: w?.service_area ?? 'Barangay Tinago, Cebu City',
             bio: w?.bio ?? null,
           });
         }

@@ -180,21 +180,26 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
         {profile.phone || profile.address ? (
           <View style={styles.detailsCard}>
             {profile.phone ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Call ${profile.phone}`}
-                onPress={handleCall}
-                style={({ pressed }) => [styles.detailRow, pressed && styles.detailRowPressed]}
-              >
-                <View style={[styles.detailIconWrap, { backgroundColor: accentLight }]}>
-                  <Ionicons name="call-outline" size={16} color={accentColor} />
-                </View>
-                <View style={styles.detailTextWrap}>
-                  <Text style={styles.detailLabel}>Phone</Text>
-                  <Text style={styles.detailValue} numberOfLines={1}>
-                    {profile.phone}
-                  </Text>
-                </View>
+              <View style={styles.detailRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Call ${profile.phone}`}
+                  onPress={handleCall}
+                  style={({ pressed }) => [
+                    styles.detailRowMain,
+                    pressed && styles.detailRowPressed,
+                  ]}
+                >
+                  <View style={[styles.detailIconWrap, { backgroundColor: accentLight }]}>
+                    <Ionicons name="call-outline" size={16} color={accentColor} />
+                  </View>
+                  <View style={styles.detailTextWrap}>
+                    <Text style={styles.detailLabel}>Phone</Text>
+                    <Text style={styles.detailValue} numberOfLines={1}>
+                      {profile.phone}
+                    </Text>
+                  </View>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Copy phone number"
@@ -223,40 +228,45 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
                     {copiedField === 'phone' ? 'Copied' : 'Copy'}
                   </Text>
                 </Pressable>
-              </Pressable>
+              </View>
             ) : null}
 
             {profile.phone && profile.address ? <View style={styles.rowDivider} /> : null}
 
             {profile.address ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  onDirections
-                    ? `Get directions to ${profile.address}`
-                    : `Copy address ${profile.address}`
-                }
-                onPress={() => {
-                  if (onDirections) {
-                    hapticSelection();
-                    onDirections();
-                  } else {
-                    void handleCopy('address', profile.address!);
+              <View style={styles.detailRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    onDirections
+                      ? `Get directions to ${profile.address}`
+                      : `Copy address ${profile.address}`
                   }
-                }}
-                style={({ pressed }) => [styles.detailRow, pressed && styles.detailRowPressed]}
-              >
-                <View style={[styles.detailIconWrap, { backgroundColor: accentLight }]}>
-                  <Ionicons name="location-outline" size={16} color={accentColor} />
-                </View>
-                <View style={styles.detailTextWrap}>
-                  <Text style={styles.detailLabel}>
-                    {profile.role === 'worker' ? 'Service Area' : 'Address'}
-                  </Text>
-                  <Text style={styles.detailValue} numberOfLines={2}>
-                    {profile.address}
-                  </Text>
-                </View>
+                  onPress={() => {
+                    if (onDirections) {
+                      hapticSelection();
+                      onDirections();
+                    } else {
+                      void handleCopy('address', profile.address!);
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    styles.detailRowMain,
+                    pressed && styles.detailRowPressed,
+                  ]}
+                >
+                  <View style={[styles.detailIconWrap, { backgroundColor: accentLight }]}>
+                    <Ionicons name="location-outline" size={16} color={accentColor} />
+                  </View>
+                  <View style={styles.detailTextWrap}>
+                    <Text style={styles.detailLabel}>
+                      {profile.role === 'worker' ? 'Service Area' : 'Address'}
+                    </Text>
+                    <Text style={styles.detailValue} numberOfLines={2}>
+                      {profile.address}
+                    </Text>
+                  </View>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Copy address"
@@ -285,7 +295,7 @@ export const QuickProfileSheet: React.FC<QuickProfileSheetProps> = ({
                     {copiedField === 'address' ? 'Copied' : 'Copy'}
                   </Text>
                 </Pressable>
-              </Pressable>
+              </View>
             ) : null}
           </View>
         ) : null}
@@ -455,9 +465,18 @@ const styles = StyleSheet.create({
   detailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: Spacing.sm,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  detailRowMain: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingVertical: Spacing.xs,
+    borderRadius: BorderRadius.md,
   },
   detailRowPressed: {
     backgroundColor: Colors.surfaceHover,
