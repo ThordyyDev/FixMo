@@ -32,6 +32,8 @@ import {
   ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   RatingPromptCard,
   RouteMetrics,
   StatusBadge,
@@ -46,6 +48,7 @@ import {
   cancelSeekerServiceRequest,
   SERVICE_REQUEST_STATUS_LABELS,
   getVerifiedWorkerById,
+  getWorkerRatingSummariesMap,
   isRequestChatVisible,
   getReviewForRequest,
   calculateDistanceKm,
@@ -54,11 +57,12 @@ import {
   resolveFallbackTinagoCoords,
   subscribeToRequestUpdates,
 } from '@/services';
-import { resolveDiagnosticImageUri } from '@/utils';
+import { copyToClipboard, resolveDiagnosticImageUri } from '@/utils';
 import {
   ServiceRequest,
   ServiceRequestStatus,
   WorkerDiscoveryProfile,
+  WorkerRatingSummary,
   WorkerReview,
 } from '@/types';
 
@@ -172,9 +176,11 @@ export default function SeekerRequestDetailsScreen() {
 
   const [request, setRequest] = useState<ServiceRequest | null>(null);
   const [workerInfo, setWorkerInfo] = useState<WorkerDiscoveryProfile | null>(null);
+  const [workerRating, setWorkerRating] = useState<WorkerRatingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPreviewImageVisible, setIsPreviewImageVisible] = useState(false);
+  const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
   const [isCancelSheetVisible, setIsCancelSheetVisible] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
@@ -204,6 +210,7 @@ export default function SeekerRequestDetailsScreen() {
     setExistingReview(null);
     setRouteMetrics(null);
     setWorkerInfo(null);
+    setWorkerRating(null);
 
     try {
       const { data, error: reqError } = await getServiceRequestById(requestId);
@@ -224,9 +231,13 @@ export default function SeekerRequestDetailsScreen() {
       setRequest(data);
 
       if (data.worker_id) {
-        const { data: workerData } = await getVerifiedWorkerById(data.worker_id);
-        if (isMountedRef.current && workerData) {
-          setWorkerInfo(workerData);
+        const [{ data: workerData }, ratingsMap] = await Promise.all([
+          getVerifiedWorkerById(data.worker_id),
+          getWorkerRatingSummariesMap([data.worker_id]),
+        ]);
+        if (isMountedRef.current) {
+          if (workerData) setWorkerInfo(workerData);
+          if (ratingsMap[data.worker_id]) setWorkerRating(ratingsMap[data.worker_id]);
         }
       }
 
@@ -329,6 +340,23 @@ export default function SeekerRequestDetailsScreen() {
     setIsMessageSheetVisible(true);
   };
 
+  const handleCopyRequestId = async () => {
+    if (!request) return;
+    const code = `#REQ-${request.id.slice(0, 8).toUpperCase()}`;
+    const ok = await copyToClipboard(code);
+    if (ok) {
+      setToastMessage('Copied Request ID');
+    }
+  };
+
+  const handleCopyAddress = async () => {
+    if (!request?.service_address) return;
+    const ok = await copyToClipboard(formatTinagoAddress(request.service_address));
+    if (ok) {
+      setToastMessage('Address copied');
+    }
+  };
+
   const diagnosticImageUri = resolveDiagnosticImageUri(request?.image_path);
 
   const workerDisplayName =
@@ -339,6 +367,26 @@ export default function SeekerRequestDetailsScreen() {
   const isVerifiedWorker =
     workerInfo?.verification_status === 'verified' ||
     request?.worker?.verification_status === 'verified';
+
+  const quickProfileData: QuickProfileData | null = request?.worker_id
+    ? {
+        role: 'worker',
+        name: workerDisplayName,
+        subtitle: request.category?.name
+          ? `${request.category.name} Specialist${
+              workerInfo?.experience_years ? ` • ${workerInfo.experience_years} yrs exp` : ''
+            }`
+          : workerInfo?.experience_years
+          ? `${workerInfo.experience_years} yrs exp`
+          : 'Barangay Tinago Worker',
+        avatarUrl: workerInfo?.avatar_url,
+        isVerified: isVerifiedWorker,
+        rating: workerRating?.averageRating ?? null,
+        reviewCount: workerRating?.reviewCount ?? 0,
+        address: workerInfo?.service_area || 'Barangay Tinago, Cebu City',
+        bio: workerInfo?.bio,
+      }
+    : null;
 
   const activeStepIdx = request ? getStepIndex(request.status) : 0;
   const isTerminated = request?.status === 'rejected' || request?.status === 'cancelled';
@@ -466,6 +514,32 @@ export default function SeekerRequestDetailsScreen() {
         onConfirm={() => void handleConfirmCancel()}
       />
 
+      <QuickProfileSheet
+        visible={isQuickProfileOpen}
+        onClose={() => setIsQuickProfileOpen(false)}
+        profile={quickProfileData}
+        accentScheme="seeker"
+        onViewFullProfile={
+          request?.worker_id
+            ? () => {
+                setIsQuickProfileOpen(false);
+                router.push({
+                  pathname: '/(seeker)/worker-profile',
+                  params: { workerId: request.worker_id },
+                });
+              }
+            : undefined
+        }
+        onMessage={
+          request && isRequestChatVisible(request.status)
+            ? () => {
+                setIsQuickProfileOpen(false);
+                handleMessagePress();
+              }
+            : undefined
+        }
+      />
+
       <ToastBanner
         message={toastMessage}
         tone="success"
@@ -542,11 +616,20 @@ export default function SeekerRequestDetailsScreen() {
     const liveHeaderContent = (
       <View style={styles.arrivalHeaderWrap}>
         <View style={styles.arrivalEyebrowRow}>
-          <Text style={styles.arrivalSubtitle} numberOfLines={1}>
-            {request.category?.name || 'Service'} •{' '}
-            {request.service_mode === 'visit_technician' ? 'Visit Technician' : 'Home Service'} •{' '}
-            {requestCode}
-          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Copy request ID ${requestCode}`}
+            onPress={() => void handleCopyRequestId()}
+            hitSlop={6}
+            style={({ pressed }) => [styles.arrivalSubtitlePressable, pressed && styles.pressedFade]}
+          >
+            <Text style={styles.arrivalSubtitle} numberOfLines={1}>
+              {request.category?.name || 'Service'} •{' '}
+              {request.service_mode === 'visit_technician' ? 'Visit Technician' : 'Home Service'} •{' '}
+              {requestCode}
+            </Text>
+            <Ionicons name="copy-outline" size={12} color={Colors.textTertiary} />
+          </Pressable>
           <StatusBadge
             label={SERVICE_REQUEST_STATUS_LABELS[request.status] || request.status}
             status={getBadgeVariant(request.status)}
@@ -604,7 +687,15 @@ export default function SeekerRequestDetailsScreen() {
         >
           {/* Worker Contact Bento Card */}
           <View style={styles.workerBentoCard}>
-            <View style={styles.quickWorkerLeft}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View quick profile for ${workerDisplayName}`}
+              onPress={() => {
+                hapticSelection();
+                setIsQuickProfileOpen(true);
+              }}
+              style={({ pressed }) => [styles.quickWorkerLeft, pressed && styles.pressedFade]}
+            >
               <Avatar
                 name={workerDisplayName}
                 source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
@@ -621,7 +712,8 @@ export default function SeekerRequestDetailsScreen() {
                     : 'Barangay Verified Worker'}
                 </Text>
               </View>
-            </View>
+              <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+            </Pressable>
 
             {diagnosticImageUri ? (
               <View style={styles.circleActionsGroup}>
@@ -692,13 +784,21 @@ export default function SeekerRequestDetailsScreen() {
 
           <Divider spacing={Spacing.md} />
 
-          <View style={styles.summaryRow}>
-            <View style={styles.sectionHeader}>
-              <Ionicons name="location-outline" size={16} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Service Address</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Copy service address"
+            onPress={() => void handleCopyAddress()}
+            style={({ pressed }) => [styles.summaryRow, pressed && styles.pressedFade]}
+          >
+            <View style={styles.sectionHeaderSpread}>
+              <View style={styles.sectionHeader}>
+                <Ionicons name="location-outline" size={16} color={Colors.accent} />
+                <Text style={styles.sectionTitle}>Service Address</Text>
+              </View>
+              <Ionicons name="copy-outline" size={14} color={Colors.textTertiary} />
             </View>
             <Text style={styles.bodyText}>{formatTinagoAddress(request.service_address)}</Text>
-          </View>
+          </Pressable>
 
           <Divider spacing={Spacing.md} />
 
@@ -711,7 +811,16 @@ export default function SeekerRequestDetailsScreen() {
           </View>
 
           <View style={styles.metaSection}>
-            <Text style={styles.metaLine}>Request ID: {requestCode}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Copy request ID ${requestCode}`}
+              onPress={() => void handleCopyRequestId()}
+              hitSlop={6}
+              style={({ pressed }) => [styles.metaCopyRow, pressed && styles.pressedFade]}
+            >
+              <Text style={styles.metaLine}>Request ID: {requestCode}</Text>
+              <Ionicons name="copy-outline" size={12} color={Colors.textTertiary} />
+            </Pressable>
             <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
           </View>
         </DraggableMapSheet>
@@ -822,11 +931,21 @@ export default function SeekerRequestDetailsScreen() {
 
             <Divider spacing={Spacing.md} />
 
-            <View style={styles.sectionHeader}>
-              <Ionicons name="location-outline" size={16} color={Colors.accent} />
-              <Text style={styles.sectionTitle}>Service Address</Text>
-            </View>
-            <Text style={styles.bodyText}>{formatTinagoAddress(request.service_address)}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Copy service address"
+              onPress={() => void handleCopyAddress()}
+              style={({ pressed }) => pressed && styles.pressedFade}
+            >
+              <View style={styles.sectionHeaderSpread}>
+                <View style={styles.sectionHeader}>
+                  <Ionicons name="location-outline" size={16} color={Colors.accent} />
+                  <Text style={styles.sectionTitle}>Service Address</Text>
+                </View>
+                <Ionicons name="copy-outline" size={14} color={Colors.textTertiary} />
+              </View>
+              <Text style={styles.bodyText}>{formatTinagoAddress(request.service_address)}</Text>
+            </Pressable>
 
             <Divider spacing={Spacing.md} />
 
@@ -864,23 +983,34 @@ export default function SeekerRequestDetailsScreen() {
 
             {/* Flat Inline Assigned Worker Row */}
             <View style={styles.workerRow}>
-              <Avatar
-                name={workerDisplayName}
-                source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
-                size="lg"
-                isVerified={isVerifiedWorker}
-              />
-              <View style={styles.flexOne}>
-                <Text style={styles.workerName}>{workerDisplayName}</Text>
-                <Text style={styles.workerSub}>
-                  {request.category?.name
-                    ? `${request.category.name} Specialist`
-                    : 'Skilled Technician'}
-                </Text>
-                {workerInfo?.service_area ? (
-                  <Text style={styles.workerMeta}>{workerInfo.service_area}</Text>
-                ) : null}
-              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`View quick profile for ${workerDisplayName}`}
+                onPress={() => {
+                  hapticSelection();
+                  setIsQuickProfileOpen(true);
+                }}
+                style={({ pressed }) => [styles.workerRowIdentity, pressed && styles.pressedFade]}
+              >
+                <Avatar
+                  name={workerDisplayName}
+                  source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
+                  size="lg"
+                  isVerified={isVerifiedWorker}
+                />
+                <View style={styles.flexOne}>
+                  <Text style={styles.workerName}>{workerDisplayName}</Text>
+                  <Text style={styles.workerSub}>
+                    {request.category?.name
+                      ? `${request.category.name} Specialist`
+                      : 'Skilled Technician'}
+                  </Text>
+                  {workerInfo?.service_area ? (
+                    <Text style={styles.workerMeta}>{workerInfo.service_area}</Text>
+                  ) : null}
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+              </Pressable>
               {!isTerminated ? (
                 <Button
                   title="Chat"
@@ -893,9 +1023,18 @@ export default function SeekerRequestDetailsScreen() {
           </Card>
 
           <View style={styles.metaSection}>
-            <Text style={styles.metaLine}>
-              Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
-            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Copy request ID #REQ-${request.id.slice(0, 8).toUpperCase()}`}
+              onPress={() => void handleCopyRequestId()}
+              hitSlop={6}
+              style={({ pressed }) => [styles.metaCopyRow, pressed && styles.pressedFade]}
+            >
+              <Text style={styles.metaLine}>
+                Request ID: #REQ-{request.id.slice(0, 8).toUpperCase()}
+              </Text>
+              <Ionicons name="copy-outline" size={12} color={Colors.textTertiary} />
+            </Pressable>
             <Text style={styles.metaLine}>Submitted: {formatDateTime(request.created_at)}</Text>
             <Text style={styles.metaLine}>Last Updated: {formatDateTime(request.updated_at)}</Text>
           </View>
@@ -987,9 +1126,15 @@ const styles = StyleSheet.create({
     color: Colors.textPrimary,
     lineHeight: Typography.lineHeights.lg,
   },
-  arrivalSubtitle: {
+  arrivalSubtitlePressable: {
     flex: 1,
     minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  arrivalSubtitle: {
+    flexShrink: 1,
     fontSize: Typography.sizes.xs,
     color: Colors.textSecondary,
   },
@@ -1146,6 +1291,12 @@ const styles = StyleSheet.create({
   summaryRow: {
     gap: 4,
   },
+  sectionHeaderSpread: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1198,6 +1349,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.md,
   },
+  workerRowIdentity: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
   workerName: {
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.bold,
@@ -1233,6 +1391,11 @@ const styles = StyleSheet.create({
     marginTop: Spacing.lg,
     gap: 3,
     alignItems: 'center',
+  },
+  metaCopyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   metaLine: {
     fontSize: Typography.sizes.xxs,

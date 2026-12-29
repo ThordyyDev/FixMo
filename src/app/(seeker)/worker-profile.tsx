@@ -9,9 +9,11 @@ import {
   AtmosphericHeader,
   Avatar,
   Button,
+  ConfirmBottomSheet,
   Divider,
   EmptyState,
   ErrorMessage,
+  ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
   SectionHeader,
@@ -52,7 +54,12 @@ export default function SeekerPublicWorkerProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<ReviewFilter>('all');
+  const [showVerifiedSheet, setShowVerifiedSheet] = useState(false);
+  const [isAvatarPreviewOpen, setIsAvatarPreviewOpen] = useState(false);
   const loadedWorkerIdRef = useRef<string | null>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const bodyYRef = useRef<number>(0);
+  const reviewsLocalYRef = useRef<number>(0);
 
   const loadWorker = useCallback(
     async (isActiveRef?: { current: boolean }) => {
@@ -179,6 +186,7 @@ export default function SeekerPublicWorkerProfileScreen() {
       ) : (
         <>
           <ScrollView
+            ref={scrollViewRef}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollContent}
           >
@@ -188,7 +196,18 @@ export default function SeekerPublicWorkerProfileScreen() {
               overlapSlot={
                 <StaggerReveal index={0}>
                   <View style={styles.statsCard}>
-                    <View style={styles.statCol}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Scroll to resident reviews"
+                      onPress={() => {
+                        hapticSelection();
+                        scrollViewRef.current?.scrollTo({
+                          y: Math.max(0, bodyYRef.current + reviewsLocalYRef.current - Spacing.md),
+                          animated: true,
+                        });
+                      }}
+                      style={({ pressed }) => [styles.statCol, pressed && { opacity: 0.72 }]}
+                    >
                       <View style={styles.statValueRow}>
                         <Text style={styles.statValue}>
                           {ratingSummary.averageRating !== null
@@ -202,7 +221,7 @@ export default function SeekerPublicWorkerProfileScreen() {
                           ? `Rating (${ratingSummary.reviewCount})`
                           : 'Rating'}
                       </Text>
-                    </View>
+                    </Pressable>
 
                     <View style={styles.statDivider} />
 
@@ -261,7 +280,18 @@ export default function SeekerPublicWorkerProfileScreen() {
                 >
                   <Ionicons name="chevron-back" size={20} color={Colors.textInverse} />
                 </Pressable>
-                <StatusBadge label="Verified" status="success" size="sm" showDot />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Learn about Barangay Tinago verification"
+                  onPress={() => {
+                    hapticSelection();
+                    setShowVerifiedSheet(true);
+                  }}
+                  hitSlop={6}
+                  style={({ pressed }) => pressed && { opacity: 0.8 }}
+                >
+                  <StatusBadge label="Verified" status="success" size="sm" showDot />
+                </Pressable>
               </View>
 
               <View style={styles.heroIdentityRow}>
@@ -272,6 +302,17 @@ export default function SeekerPublicWorkerProfileScreen() {
                     size="xl"
                     shape="rounded"
                     isVerified={worker.verification_status === 'verified'}
+                    onPress={
+                      worker.avatar_url
+                        ? () => {
+                            hapticSelection();
+                            setIsAvatarPreviewOpen(true);
+                          }
+                        : undefined
+                    }
+                    accessibilityLabel={
+                      worker.avatar_url ? `View ${displayName}'s full photo` : undefined
+                    }
                   />
                 </View>
 
@@ -288,7 +329,12 @@ export default function SeekerPublicWorkerProfileScreen() {
             </AtmosphericHeader>
 
             {/* Profile Body */}
-            <View style={styles.bodyContainer}>
+            <View
+              style={styles.bodyContainer}
+              onLayout={(e) => {
+                bodyYRef.current = e.nativeEvent.layout.y;
+              }}
+            >
               {/* About / Bio */}
               {worker.bio ? (
                 <View style={styles.sectionBlock}>
@@ -305,7 +351,29 @@ export default function SeekerPublicWorkerProfileScreen() {
                   <SectionHeader title="Offered Trades" />
                   <View style={styles.servicesWrap}>
                     {worker.services.map((ws) => (
-                      <View key={ws.id} style={styles.serviceChip}>
+                      <Pressable
+                        key={ws.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Request ${ws.category?.name || 'Service'} from ${displayName}`}
+                        disabled={!availability.isAvailable}
+                        onPress={() => {
+                          hapticSelection();
+                          router.push({
+                            pathname: '/(seeker)/request',
+                            params: {
+                              workerId: worker.worker_id,
+                              categoryId: ws.category_id,
+                              imagePath: imagePath || undefined,
+                              aiSummary: aiSummary || undefined,
+                            },
+                          });
+                        }}
+                        style={({ pressed }) => [
+                          styles.serviceChip,
+                          !availability.isAvailable && styles.serviceChipDisabled,
+                          pressed && availability.isAvailable && { opacity: 0.75 },
+                        ]}
+                      >
                         <Ionicons
                           name={getCategoryIconName(ws.category?.icon, ws.category?.name)}
                           size={13}
@@ -314,7 +382,7 @@ export default function SeekerPublicWorkerProfileScreen() {
                         <Text style={styles.serviceChipText}>
                           {ws.category?.name || 'Service'}
                         </Text>
-                      </View>
+                      </Pressable>
                     ))}
                   </View>
                 </View>
@@ -323,7 +391,12 @@ export default function SeekerPublicWorkerProfileScreen() {
               <Divider spacing={Spacing.md} />
 
               {/* Resident Reviews Section */}
-              <View style={styles.reviewsSection}>
+              <View
+                style={styles.reviewsSection}
+                onLayout={(e) => {
+                  reviewsLocalYRef.current = e.nativeEvent.layout.y;
+                }}
+              >
                 <SectionHeader
                   title="Resident Reviews"
                   subtitle={
@@ -407,21 +480,42 @@ export default function SeekerPublicWorkerProfileScreen() {
                 size="md"
                 shape="pill"
                 disabled={!availability.isAvailable}
-                onPress={() =>
+                onPress={() => {
+                  const validCategoryId =
+                    categoryId && worker.services?.some((s) => s.category_id === categoryId)
+                      ? categoryId
+                      : undefined;
                   router.push({
                     pathname: '/(seeker)/request',
                     params: {
                       workerId: worker.worker_id,
-                      categoryId: categoryId || undefined,
+                      categoryId: validCategoryId,
                       imagePath: imagePath || undefined,
                       aiSummary: aiSummary || undefined,
                     },
-                  })
-                }
+                  });
+                }}
                 style={styles.footerCtaBtn}
               />
             </View>
           </SafeAreaView>
+
+          <ConfirmBottomSheet
+            visible={showVerifiedSheet}
+            onClose={() => setShowVerifiedSheet(false)}
+            title="Barangay Tinago Verified"
+            subtitle="This worker's identity and credentials were reviewed and approved by Barangay Tinago administrators using 4 required documents: Valid Government ID, Barangay Residency Certificate, Police Clearance, and NBI Clearance."
+            iconName="shield-checkmark"
+            iconTone="success"
+            cancelLabel="Got It"
+          />
+
+          <ImageLightboxModal
+            visible={isAvatarPreviewOpen}
+            uri={worker.avatar_url}
+            title={displayName}
+            onClose={() => setIsAvatarPreviewOpen(false)}
+          />
         </>
       )}
     </View>
@@ -563,6 +657,9 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.md,
     paddingVertical: 6,
+  },
+  serviceChipDisabled: {
+    opacity: 0.65,
   },
   serviceChipText: {
     fontSize: Typography.sizes.xs,

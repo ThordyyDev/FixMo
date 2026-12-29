@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Platform,
   StyleSheet,
@@ -8,7 +8,7 @@ import {
   Pressable,
   RefreshControl,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -22,7 +22,10 @@ import {
   Avatar,
   ConfirmBottomSheet,
   Divider,
+  ImageLightboxModal,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   SegmentedControl,
   StaggerReveal,
   StatusBadge,
@@ -34,7 +37,8 @@ import {
   ToastBanner,
 } from '@/components';
 import { useFloatingTabClearance } from '@/hooks';
-import { hapticSuccess } from '@/utils/haptics';
+import { hapticSelection, hapticSuccess } from '@/utils/haptics';
+import { resolveDiagnosticImageUri } from '@/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   formatTinagoAddress,
@@ -42,6 +46,7 @@ import {
   cancelSeekerServiceRequest,
   SERVICE_REQUEST_STATUS_LABELS,
   getWorkersByIds,
+  getWorkerRatingSummariesMap,
   isRequestChatVisible,
   getReviewedRequestIdsForSeeker,
 } from '@/services';
@@ -49,6 +54,7 @@ import {
   ServiceRequest,
   ServiceRequestStatus,
   WorkerDiscoveryProfile,
+  WorkerRatingSummary,
 } from '@/types';
 
 type FilterTab = 'active' | 'completed' | 'closed';
@@ -97,23 +103,43 @@ const formatRequestDate = (isoString: string): string => {
 
 export default function SeekerRequestsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ tab?: string }>();
   const tabClearance = useFloatingTabClearance({ hasFabOverhang: true });
   const { user } = useAuth();
 
   const [requests, setRequests] = useState<ServiceRequest[]>([]);
   const [workersMap, setWorkersMap] = useState<Record<string, WorkerDiscoveryProfile>>({});
+  const [ratingsMap, setRatingsMap] = useState<Record<string, WorkerRatingSummary>>({});
   const [reviewedMap, setReviewedMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FilterTab>('active');
+  const [filter, setFilter] = useState<FilterTab>(
+    params.tab === 'completed' || params.tab === 'closed' ? params.tab : 'active'
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ServiceRequest | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [messageInfoName, setMessageInfoName] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{ uri: string; caption?: string } | null>(null);
+  const [quickProfileTarget, setQuickProfileTarget] = useState<{
+    workerId: string;
+    profile: QuickProfileData;
+    request: ServiceRequest;
+  } | null>(null);
 
   const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    if (params.tab === 'active' || params.tab === 'completed' || params.tab === 'closed') {
+      const nextTab: FilterTab = params.tab;
+      const timer = setTimeout(() => {
+        setFilter(nextTab);
+      }, 0);
+      return () => clearTimeout(timer);
+    }
+  }, [params.tab]);
 
   const fetchRequests = useCallback(
     async (isPullToRefresh = false) => {
@@ -142,12 +168,16 @@ export default function SeekerRequestsScreen() {
           }
         }
 
-        // Collect unique worker IDs to batch fetch public profiles
+        // Collect unique worker IDs to batch fetch public profiles & ratings
         const workerIds = Array.from(new Set(data.map((r) => r.worker_id).filter(Boolean)));
         if (workerIds.length > 0) {
-          const profileMap = await getWorkersByIds(workerIds);
+          const [profileMap, workerRatings] = await Promise.all([
+            getWorkersByIds(workerIds),
+            getWorkerRatingSummariesMap(workerIds),
+          ]);
           if (isMountedRef.current) {
             setWorkersMap(profileMap);
+            setRatingsMap(workerRatings);
           }
         }
       } catch (err: unknown) {
@@ -329,92 +359,163 @@ export default function SeekerRequestsScreen() {
                 req.status !== 'cancelled' &&
                 req.status !== 'rejected';
 
+              const diagnosticUri = resolveDiagnosticImageUri(req.image_path);
+              const workerRatingSummary = ratingsMap[req.worker_id];
+
               return (
                 <StaggerReveal key={req.id} index={Math.min(idx, 6)}>
                   <View style={styles.card}>
-                    {/* Category Pill & Status Badge */}
-                    <View style={styles.cardHeader}>
-                      <View style={styles.categoryPill}>
-                        <Text style={styles.categoryPillText}>
-                          {req.category?.name || 'General Service'}
-                        </Text>
-                      </View>
-                      <View style={styles.statusCluster}>
-                        {isOngoing ? (
-                          <PulseBeacon
-                            tone={req.status === 'on_the_way' ? 'success' : 'accent'}
-                            size={7}
-                          />
-                        ) : null}
-                        <StatusBadge
-                          label={SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
-                          status={getBadgeVariant(req.status)}
-                          size="sm"
-                          showDot={!isOngoing}
-                        />
-                      </View>
-                    </View>
-
-                  {/* Problem Description */}
-                  <Text style={styles.issueTitle} numberOfLines={2}>
-                    {req.description}
-                  </Text>
-
-                  {req.image_path ? (
-                    <View style={styles.photoIndicatorRow}>
-                      <Ionicons name="image-outline" size={13} color={Colors.accent} />
-                      <Text style={styles.photoIndicatorText}>Diagnostic Photo Attached</Text>
-                    </View>
-                  ) : null}
-
-                  {/* Location & Submission Date */}
-                  <View style={styles.metaLine}>
-                    <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />
-                    <Text style={styles.metaLocation} numberOfLines={2}>
-                      {formatTinagoAddress(req.service_address)} · {formattedDate}
-                    </Text>
-                  </View>
-
-                  {/* Preferred Schedule if specified */}
-                  {req.preferred_schedule ? (
-                    <View style={styles.metaLine}>
-                      <Ionicons name="calendar-outline" size={13} color={Colors.accent} />
-                      <Text style={styles.metaSchedule}>
-                        Preferred: {formatRequestDate(req.preferred_schedule)}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {/* Flat Inline Assigned Worker Row (No nested gray box) */}
-                  {workerName ? (
-                    <>
-                      <Divider spacing={Spacing.sm} />
-                      <View style={styles.workerRowFlat}>
-                        <Avatar
-                          name={workerName}
-                          source={workerInfo?.avatar_url ? { uri: workerInfo.avatar_url } : undefined}
-                          size="md"
-                          isVerified={isWorkerVerified}
-                        />
-                        <View style={styles.workerInfo}>
-                          <Text style={styles.workerName} numberOfLines={1}>
-                            {workerName}
-                          </Text>
-                          <Text style={styles.workerTrade} numberOfLines={1}>
-                            {workerTrade}
+                    {/* Tappable Card Top Body -> Request Details */}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open details for ${req.category?.name || 'service'} request`}
+                      onPress={() => {
+                        hapticSelection();
+                        handleDetailsPress(req.id);
+                      }}
+                      style={({ pressed }) => pressed && styles.pressedFade}
+                    >
+                      {/* Category Pill & Status Badge */}
+                      <View style={styles.cardHeader}>
+                        <View style={styles.categoryPill}>
+                          <Text style={styles.categoryPillText}>
+                            {req.category?.name || 'General Service'}
                           </Text>
                         </View>
-                        {req.status !== 'rejected' && req.status !== 'cancelled' ? (
-                          <Button
-                            title="Message"
-                            variant="outline"
+                        <View style={styles.statusCluster}>
+                          {isOngoing ? (
+                            <PulseBeacon
+                              tone={req.status === 'on_the_way' ? 'success' : 'accent'}
+                              size={7}
+                            />
+                          ) : null}
+                          <StatusBadge
+                            label={SERVICE_REQUEST_STATUS_LABELS[req.status] || req.status}
+                            status={getBadgeVariant(req.status)}
                             size="sm"
-                            onPress={() => handleMessagePress(req, workerName)}
+                            showDot={!isOngoing}
                           />
-                        ) : null}
+                        </View>
                       </View>
-                    </>
-                  ) : null}
+
+                      {/* Problem Description */}
+                      <Text style={styles.issueTitle} numberOfLines={2}>
+                        {req.description}
+                      </Text>
+                    </Pressable>
+
+                    {diagnosticUri ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Preview attached diagnostic photo"
+                        onPress={() => {
+                          hapticSelection();
+                          setLightboxPhoto({
+                            uri: diagnosticUri,
+                            caption: req.description,
+                          });
+                        }}
+                        style={({ pressed }) => [
+                          styles.photoIndicatorRow,
+                          pressed && styles.pressedFade,
+                        ]}
+                      >
+                        <Ionicons name="image-outline" size={13} color={Colors.accent} />
+                        <Text style={styles.photoIndicatorText}>Diagnostic Photo Attached</Text>
+                        <Ionicons name="expand-outline" size={11} color={Colors.accent} />
+                      </Pressable>
+                    ) : null}
+
+                    {/* Location & Schedule (tappable -> Request Details) */}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="View request details"
+                      onPress={() => {
+                        hapticSelection();
+                        handleDetailsPress(req.id);
+                      }}
+                      style={({ pressed }) => pressed && styles.pressedFade}
+                    >
+                      <View style={styles.metaLine}>
+                        <Ionicons name="location-outline" size={13} color={Colors.textSecondary} />
+                        <Text style={styles.metaLocation} numberOfLines={2}>
+                          {formatTinagoAddress(req.service_address)} · {formattedDate}
+                        </Text>
+                      </View>
+
+                      {/* Preferred Schedule if specified */}
+                      {req.preferred_schedule ? (
+                        <View style={styles.metaLine}>
+                          <Ionicons name="calendar-outline" size={13} color={Colors.accent} />
+                          <Text style={styles.metaSchedule}>
+                            Preferred: {formatRequestDate(req.preferred_schedule)}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+
+                    {/* Flat Inline Assigned Worker Row (Tappable -> QuickProfileSheet) */}
+                    {workerName ? (
+                      <>
+                        <Divider spacing={Spacing.sm} />
+                        <View style={styles.workerRowFlat}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`View quick profile for ${workerName}`}
+                            onPress={() => {
+                              hapticSelection();
+                              setQuickProfileTarget({
+                                workerId: req.worker_id,
+                                request: req,
+                                profile: {
+                                  role: 'worker',
+                                  name: workerName,
+                                  subtitle: workerTrade,
+                                  avatarUrl: workerInfo?.avatar_url,
+                                  isVerified: isWorkerVerified,
+                                  rating: workerRatingSummary?.averageRating ?? null,
+                                  reviewCount: workerRatingSummary?.reviewCount ?? 0,
+                                  address:
+                                    workerInfo?.service_area || 'Barangay Tinago, Cebu City',
+                                  bio: workerInfo?.bio,
+                                },
+                              });
+                            }}
+                            style={({ pressed }) => [
+                              styles.workerRowIdentity,
+                              pressed && styles.pressedFade,
+                            ]}
+                          >
+                            <Avatar
+                              name={workerName}
+                              source={
+                                workerInfo?.avatar_url
+                                  ? { uri: workerInfo.avatar_url }
+                                  : undefined
+                              }
+                              size="md"
+                              isVerified={isWorkerVerified}
+                            />
+                            <View style={styles.workerInfo}>
+                              <Text style={styles.workerName} numberOfLines={1}>
+                                {workerName}
+                              </Text>
+                              <Text style={styles.workerTrade} numberOfLines={1}>
+                                {workerTrade}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {req.status !== 'rejected' && req.status !== 'cancelled' ? (
+                            <Button
+                              title="Message"
+                              variant="outline"
+                              size="sm"
+                              onPress={() => handleMessagePress(req, workerName)}
+                            />
+                          ) : null}
+                        </View>
+                      </>
+                    ) : null}
 
                   <Divider spacing={Spacing.sm} />
 
@@ -456,12 +557,23 @@ export default function SeekerRequestsScreen() {
                     ) : req.status === 'completed' ? (
                       reviewedMap[req.id] ? (
                         <>
-                          <View style={styles.ratedPill}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Rated ${reviewedMap[req.id]} out of 5. View request details`}
+                            onPress={() => {
+                              hapticSelection();
+                              handleDetailsPress(req.id);
+                            }}
+                            style={({ pressed }) => [
+                              styles.ratedPill,
+                              pressed && styles.pressedFade,
+                            ]}
+                          >
                             <Ionicons name="star" size={13} color={Colors.warning} />
                             <Text style={styles.ratedPillText}>
                               Rated {reviewedMap[req.id]}/5
                             </Text>
-                          </View>
+                          </Pressable>
                           <Button
                             title="View Details"
                             variant="secondary"
@@ -554,6 +666,43 @@ export default function SeekerRequestsScreen() {
         iconName="chatbubble-ellipses-outline"
         iconTone="accent"
         cancelLabel="Got It"
+      />
+
+      <QuickProfileSheet
+        visible={quickProfileTarget !== null}
+        onClose={() => setQuickProfileTarget(null)}
+        profile={quickProfileTarget?.profile ?? null}
+        accentScheme="seeker"
+        onViewFullProfile={
+          quickProfileTarget
+            ? () => {
+                const targetWorkerId = quickProfileTarget.workerId;
+                setQuickProfileTarget(null);
+                router.push({
+                  pathname: '/(seeker)/worker-profile',
+                  params: { workerId: targetWorkerId },
+                });
+              }
+            : undefined
+        }
+        onMessage={
+          quickProfileTarget && isRequestChatVisible(quickProfileTarget.request.status)
+            ? () => {
+                const targetReq = quickProfileTarget.request;
+                const targetName = quickProfileTarget.profile.name;
+                setQuickProfileTarget(null);
+                handleMessagePress(targetReq, targetName);
+              }
+            : undefined
+        }
+      />
+
+      <ImageLightboxModal
+        visible={lightboxPhoto !== null}
+        uri={lightboxPhoto?.uri}
+        title="Diagnostic Photo"
+        caption={lightboxPhoto?.caption}
+        onClose={() => setLightboxPhoto(null)}
       />
 
       <ToastBanner
@@ -680,6 +829,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.sm + 2,
     paddingVertical: 2,
+  },
+  workerRowIdentity: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+  },
+  pressedFade: {
+    opacity: 0.78,
   },
   workerInfo: {
     flex: 1,

@@ -29,6 +29,8 @@ import {
   ImageLightboxModal,
   LoadingIndicator,
   PulseBeacon,
+  QuickProfileData,
+  QuickProfileSheet,
   SegmentedControl,
   StatusBadge,
   TextInput,
@@ -152,6 +154,7 @@ export default function SeekerRequestScreen() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [isPhotoPickerOpen, setIsPhotoPickerOpen] = useState(false);
   const [isPhotoPreviewOpen, setIsPhotoPreviewOpen] = useState(false);
+  const [isQuickProfileOpen, setIsQuickProfileOpen] = useState(false);
   const [currentHour, setCurrentHour] = useState<number>(() => new Date().getHours());
 
   // Validation & Submission State
@@ -193,7 +196,12 @@ export default function SeekerRequestScreen() {
         lastSessionKeyRef.current = sessionKey;
         geocodeReqIdRef.current += 1;
         setIsSuccess(false);
-        setSelectedCategoryId(params.categoryId || '');
+        setSelectedCategoryId(
+          params.categoryId ||
+            (worker?.services && worker.services.length === 1
+              ? worker.services[0].category_id
+              : '')
+        );
         setServiceMode('home_service');
         setDescription(params.aiSummary || '');
         setServiceAddress('');
@@ -214,7 +222,14 @@ export default function SeekerRequestScreen() {
           return prev;
         });
       }
-    }, [params.workerId, params.categoryId, params.aiSummary, params.imagePath, profile?.phone])
+    }, [
+      params.workerId,
+      params.categoryId,
+      params.aiSummary,
+      params.imagePath,
+      profile?.phone,
+      worker?.services,
+    ])
   );
 
   const availableSchedulePresets = useMemo(
@@ -734,7 +749,15 @@ export default function SeekerRequestScreen() {
           ) : null}
 
           {/* Row 1: Compact Worker Strip + Mode Segmented Control */}
-          <View style={styles.workerHeaderStrip}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`View quick profile for ${workerDisplayName}`}
+            onPress={() => {
+              hapticSelection();
+              setIsQuickProfileOpen(true);
+            }}
+            style={({ pressed }) => [styles.workerHeaderStrip, pressed && { opacity: 0.78 }]}
+          >
             <Avatar
               name={workerDisplayName}
               source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
@@ -756,7 +779,8 @@ export default function SeekerRequestScreen() {
               size="sm"
               showDot
             />
-          </View>
+            <Ionicons name="chevron-forward" size={16} color={Colors.textTertiary} />
+          </Pressable>
 
           <SegmentedControl
             options={SERVICE_MODE_OPTIONS}
@@ -897,38 +921,42 @@ export default function SeekerRequestScreen() {
             {/* Compact Inline Photo Attachment Row */}
             {attachedPhotoName ? (
               <View style={styles.attachedPhotoRow}>
-                {attachedPhotoUri ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Preview attached repair photo"
-                    onPress={() => {
-                      hapticSelection();
-                      setIsPhotoPreviewOpen(true);
-                    }}
-                    style={({ pressed }) => [
-                      styles.attachedPhotoThumbWrap,
-                      pressed && { opacity: 0.85 },
-                    ]}
-                  >
-                    <Image
-                      source={{ uri: attachedPhotoUri }}
-                      style={styles.attachedPhotoThumb}
-                      resizeMode="cover"
-                    />
-                  </Pressable>
-                ) : (
-                  <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
-                )}
-                <View style={styles.attachedPhotoCopy}>
-                  <Text style={styles.attachedPhotoLabel} numberOfLines={1}>
-                    {attachedPhotoName}
-                  </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Preview attached repair photo"
+                  disabled={!attachedPhotoUri}
+                  onPress={() => {
+                    if (!attachedPhotoUri) return;
+                    hapticSelection();
+                    setIsPhotoPreviewOpen(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.attachedPhotoTapArea,
+                    pressed && attachedPhotoUri && { opacity: 0.8 },
+                  ]}
+                >
                   {attachedPhotoUri ? (
-                    <Text style={styles.attachedPhotoHint} numberOfLines={1}>
-                      Tap thumbnail to preview
+                    <View style={styles.attachedPhotoThumbWrap}>
+                      <Image
+                        source={{ uri: attachedPhotoUri }}
+                        style={styles.attachedPhotoThumb}
+                        resizeMode="cover"
+                      />
+                    </View>
+                  ) : (
+                    <Ionicons name="checkmark-circle" size={18} color={Colors.success} />
+                  )}
+                  <View style={styles.attachedPhotoCopy}>
+                    <Text style={styles.attachedPhotoLabel} numberOfLines={1}>
+                      {attachedPhotoName}
                     </Text>
-                  ) : null}
-                </View>
+                    {attachedPhotoUri ? (
+                      <Text style={styles.attachedPhotoHint} numberOfLines={1}>
+                        Tap to preview
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Remove attached photo"
@@ -1092,6 +1120,35 @@ export default function SeekerRequestScreen() {
         uri={attachedPhotoUri}
         title={attachedPhotoName || 'Attached Repair Photo'}
         onClose={() => setIsPhotoPreviewOpen(false)}
+      />
+
+      <QuickProfileSheet
+        visible={isQuickProfileOpen}
+        onClose={() => setIsQuickProfileOpen(false)}
+        accentScheme="seeker"
+        profile={
+          {
+            role: 'worker',
+            name: workerDisplayName,
+            subtitle:
+              worker.services
+                ?.map((s) => s.category?.name)
+                .filter(Boolean)
+                .join(' · ') ||
+              (worker.experience_years ? `${worker.experience_years} yrs exp` : 'Barangay Tinago Worker'),
+            avatarUrl: worker.avatar_url,
+            isVerified: worker.verification_status === 'verified',
+            address: worker.service_area || 'Barangay Tinago, Cebu City',
+            bio: worker.bio,
+          } satisfies QuickProfileData
+        }
+        onViewFullProfile={() => {
+          setIsQuickProfileOpen(false);
+          router.push({
+            pathname: '/(seeker)/worker-profile',
+            params: { workerId: worker.worker_id },
+          });
+        }}
       />
     </View>
   );
@@ -1302,6 +1359,13 @@ const styles = StyleSheet.create({
     borderCurve: 'continuous',
     paddingHorizontal: Spacing.sm + 2,
     paddingVertical: Spacing.sm,
+  },
+  attachedPhotoTapArea: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   attachedPhotoThumbWrap: {
     width: 48,

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Platform,
+  RefreshControl,
   StyleSheet,
   Text,
   View,
@@ -73,6 +74,7 @@ export default function SeekerSearchScreen() {
   const [ratingsMap, setRatingsMap] = useState<Record<string, WorkerRatingSummary>>({});
   const [categories, setCategories] = useState<ServiceCategory[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Synchronize categoryId / aiCategoryName params and AI context on param or focus changes
@@ -108,8 +110,10 @@ export default function SeekerSearchScreen() {
   const activeAiSummary = hasAiContext ? params.aiSummary : undefined;
 
   // Load verified workers & categories
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (isPullToRefresh = false) => {
+    if (!isPullToRefresh) {
+      setLoading(true);
+    }
     setError(null);
 
     try {
@@ -136,8 +140,14 @@ export default function SeekerSearchScreen() {
       setError(err instanceof Error ? err.message : 'Unable to load worker directory.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    void loadData(true);
+  }, [loadData]);
 
   useFocusEffect(
     useCallback(() => {
@@ -398,38 +408,53 @@ export default function SeekerSearchScreen() {
                 ]}
               >
                 <View style={styles.floatingWorkerTop}>
-                  <Avatar
-                    name={activeMapWorker.full_name || activeMapWorker.username}
-                    source={
-                      activeMapWorker.avatar_url
-                        ? { uri: activeMapWorker.avatar_url }
-                        : undefined
-                    }
-                    size="md"
-                    isVerified={activeMapWorker.verification_status === 'verified'}
-                  />
-                  <View style={styles.floatingWorkerInfo}>
-                    <Text style={styles.floatingWorkerName} numberOfLines={1}>
-                      {activeMapWorker.full_name || activeMapWorker.username}
-                    </Text>
-                    <View style={styles.floatingWorkerSubRow}>
-                      <StatusBadge
-                        label={mapWorkerAvail.label}
-                        status={mapWorkerAvail.isAvailable ? 'success' : 'neutral'}
-                        size="sm"
-                        showDot
-                      />
-                      <Text style={styles.floatingWorkerSub} numberOfLines={1}>
-                        {activeMapWorker.services?.[0]?.category?.name || 'Technician'} ·{' '}
-                        {formatDistanceLabel(
-                          calculateDistanceKm(
-                            TINAGO_CENTER,
-                            resolveFallbackTinagoCoords(activeMapWorker.service_area)
-                          )
-                        )}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`View profile of ${
+                      activeMapWorker.full_name || activeMapWorker.username
+                    }`}
+                    onPress={() => {
+                      hapticSelection();
+                      navigateToProfile(activeMapWorker.worker_id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.floatingWorkerTapArea,
+                      pressed && { opacity: 0.78 },
+                    ]}
+                  >
+                    <Avatar
+                      name={activeMapWorker.full_name || activeMapWorker.username}
+                      source={
+                        activeMapWorker.avatar_url
+                          ? { uri: activeMapWorker.avatar_url }
+                          : undefined
+                      }
+                      size="md"
+                      isVerified={activeMapWorker.verification_status === 'verified'}
+                    />
+                    <View style={styles.floatingWorkerInfo}>
+                      <Text style={styles.floatingWorkerName} numberOfLines={1}>
+                        {activeMapWorker.full_name || activeMapWorker.username}
                       </Text>
+                      <View style={styles.floatingWorkerSubRow}>
+                        <StatusBadge
+                          label={mapWorkerAvail.label}
+                          status={mapWorkerAvail.isAvailable ? 'success' : 'neutral'}
+                          size="sm"
+                          showDot
+                        />
+                        <Text style={styles.floatingWorkerSub} numberOfLines={1}>
+                          {activeMapWorker.services?.[0]?.category?.name || 'Technician'} ·{' '}
+                          {formatDistanceLabel(
+                            calculateDistanceKm(
+                              TINAGO_CENTER,
+                              resolveFallbackTinagoCoords(activeMapWorker.service_area)
+                            )
+                          )}
+                        </Text>
+                      </View>
                     </View>
-                  </View>
+                  </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Dismiss worker preview"
@@ -473,6 +498,14 @@ export default function SeekerSearchScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[styles.scrollContent, { paddingBottom: tabClearance }]}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[Colors.accent]}
+              tintColor={Colors.accent}
+            />
+          }
         >
           {/* Loading State */}
           {loading && (
@@ -553,63 +586,74 @@ export default function SeekerSearchScreen() {
                 return (
                   <StaggerReveal key={worker.worker_id} index={Math.min(idx, 6)}>
                     <Card variant="outlined" style={styles.workerCard}>
-                      {/* Top Row: Avatar & Profile Info */}
-                      <View style={styles.cardTopRow}>
-                        <Avatar
-                          name={displayName}
-                          source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
-                          size="lg"
-                          isVerified={worker.verification_status === 'verified'}
-                        />
-
-                      <View style={styles.workerInfo}>
-                        <View style={styles.nameStatusRow}>
-                          <View style={styles.nameGroup}>
-                            <Text style={styles.workerName} numberOfLines={1}>
-                              {displayName}
-                            </Text>
-                            <Text style={styles.workerHandle} numberOfLines={1}>
-                              @{worker.username}
-                            </Text>
-                          </View>
-
-                          <StatusBadge
-                            label={availability.label}
-                            status={availability.isAvailable ? 'success' : 'neutral'}
-                            size="sm"
-                            showDot
+                      {/* Tappable Top Row & Bio -> Worker Profile */}
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`View profile of ${displayName}`}
+                        onPress={() => {
+                          hapticSelection();
+                          navigateToProfile(worker.worker_id);
+                        }}
+                        style={({ pressed }) => pressed && { opacity: 0.78 }}
+                      >
+                        <View style={styles.cardTopRow}>
+                          <Avatar
+                            name={displayName}
+                            source={worker.avatar_url ? { uri: worker.avatar_url } : undefined}
+                            size="lg"
+                            isVerified={worker.verification_status === 'verified'}
                           />
-                        </View>
 
-                        {/* Crisp Inline Metadata Row (Direction A — No Mixed-Radius Badge Soup) */}
-                        <View style={styles.inlineMetaRow}>
-                          {ratingSummary?.averageRating ? (
-                            <>
-                              <Ionicons name="star" size={12} color={Colors.warning} />
-                              <Text style={styles.inlineMetaRating}>
-                                {ratingSummary.averageRating.toFixed(1)} ({ratingSummary.reviewCount})
-                              </Text>
+                          <View style={styles.workerInfo}>
+                            <View style={styles.nameStatusRow}>
+                              <View style={styles.nameGroup}>
+                                <Text style={styles.workerName} numberOfLines={1}>
+                                  {displayName}
+                                </Text>
+                                <Text style={styles.workerHandle} numberOfLines={1}>
+                                  @{worker.username}
+                                </Text>
+                              </View>
+
+                              <StatusBadge
+                                label={availability.label}
+                                status={availability.isAvailable ? 'success' : 'neutral'}
+                                size="sm"
+                                showDot
+                              />
+                            </View>
+
+                            {/* Crisp Inline Metadata Row (Direction A — No Mixed-Radius Badge Soup) */}
+                            <View style={styles.inlineMetaRow}>
+                              {ratingSummary?.averageRating ? (
+                                <>
+                                  <Ionicons name="star" size={12} color={Colors.warning} />
+                                  <Text style={styles.inlineMetaRating}>
+                                    {ratingSummary.averageRating.toFixed(1)} (
+                                    {ratingSummary.reviewCount})
+                                  </Text>
+                                  <Text style={styles.inlineMetaDot}>·</Text>
+                                </>
+                              ) : null}
+                              <Text style={styles.inlineMetaValue}>{distanceLabel}</Text>
                               <Text style={styles.inlineMetaDot}>·</Text>
-                            </>
-                          ) : null}
-                          <Text style={styles.inlineMetaValue}>{distanceLabel}</Text>
-                          <Text style={styles.inlineMetaDot}>·</Text>
-                          <Ionicons
-                            name="shield-checkmark"
-                            size={12}
-                            color={Colors.successDark}
-                          />
-                          <Text style={styles.inlineMetaVerified}>Verified</Text>
+                              <Ionicons
+                                name="shield-checkmark"
+                                size={12}
+                                color={Colors.successDark}
+                              />
+                              <Text style={styles.inlineMetaVerified}>Verified</Text>
+                            </View>
+                          </View>
                         </View>
-                      </View>
-                    </View>
 
-                    {/* Worker Bio (if provided) */}
-                    {worker.bio ? (
-                      <Text style={styles.bioText} numberOfLines={2}>
-                        {worker.bio}
-                      </Text>
-                    ) : null}
+                        {/* Worker Bio (if provided) */}
+                        {worker.bio ? (
+                          <Text style={styles.bioText} numberOfLines={2}>
+                            {worker.bio}
+                          </Text>
+                        ) : null}
+                      </Pressable>
 
                     {/* Unified Full-Radius Category Chips */}
                     {worker.services && worker.services.length > 0 ? (
@@ -852,6 +896,13 @@ const styles = StyleSheet.create({
     ...Shadows.elevated,
   },
   floatingWorkerTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm + 2,
+  },
+  floatingWorkerTapArea: {
+    flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm + 2,

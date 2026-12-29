@@ -318,30 +318,60 @@ export default function SeekerProfileScreen() {
           tone="indigo"
           overlapSlot={
             <View style={styles.statsStrip}>
-              <View style={styles.statTile}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Total requests: ${requestStats.total}. Open requests`}
+                onPress={() => {
+                  hapticSelection();
+                  router.push('/(seeker)/requests');
+                }}
+                style={({ pressed }) => [styles.statTile, pressed && styles.pressedFade]}
+              >
                 <Text style={styles.statValue}>{requestStats.total}</Text>
                 <Text style={styles.statLabel} numberOfLines={1}>
                   Total
                 </Text>
-              </View>
+              </Pressable>
               <View style={styles.statDivider} />
-              <View style={styles.statTile}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Active requests: ${requestStats.active}. Open active requests`}
+                onPress={() => {
+                  hapticSelection();
+                  router.push({
+                    pathname: '/(seeker)/requests',
+                    params: { tab: 'active' },
+                  });
+                }}
+                style={({ pressed }) => [styles.statTile, pressed && styles.pressedFade]}
+              >
                 <Text style={[styles.statValue, { color: Colors.accent }]}>
                   {requestStats.active}
                 </Text>
                 <Text style={styles.statLabel} numberOfLines={1}>
                   Active
                 </Text>
-              </View>
+              </Pressable>
               <View style={styles.statDivider} />
-              <View style={styles.statTile}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Completed requests: ${requestStats.completed}. Open completed requests`}
+                onPress={() => {
+                  hapticSelection();
+                  router.push({
+                    pathname: '/(seeker)/requests',
+                    params: { tab: 'completed' },
+                  });
+                }}
+                style={({ pressed }) => [styles.statTile, pressed && styles.pressedFade]}
+              >
                 <Text style={[styles.statValue, { color: Colors.successDark }]}>
                   {requestStats.completed}
                 </Text>
                 <Text style={styles.statLabel} numberOfLines={1}>
                   Completed
                 </Text>
-              </View>
+              </Pressable>
             </View>
           }
         >
@@ -385,9 +415,17 @@ export default function SeekerProfileScreen() {
                 </Text>
               </View>
               {contactSummary ? (
-                <Text style={styles.heroContactMeta} numberOfLines={1}>
-                  {contactSummary}
-                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit personal information"
+                  onPress={handleOpenEditSheet}
+                  hitSlop={6}
+                  style={({ pressed }) => pressed && styles.pressedFade}
+                >
+                  <Text style={styles.heroContactMeta} numberOfLines={1}>
+                    {contactSummary}
+                  </Text>
+                </Pressable>
               ) : null}
             </View>
           </View>

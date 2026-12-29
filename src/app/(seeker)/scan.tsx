@@ -23,7 +23,12 @@ import {
   Spacing,
   Typography,
 } from '@/constants/theme';
-import { AnimatedProgressBar, Button, ConfirmBottomSheet } from '@/components';
+import {
+  AnimatedProgressBar,
+  Button,
+  ConfirmBottomSheet,
+  ImageLightboxModal,
+} from '@/components';
 import { hapticLight, hapticSelection, hapticSuccess } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -74,6 +79,7 @@ export default function SeekerScanScreen() {
   const [progressPct, setProgressPct] = useState<number>(0);
   const [progressLabel, setProgressLabel] = useState<string>('Preparing photo...');
   const [showHelpModal, setShowHelpModal] = useState(false);
+  const [isPhotoLightboxOpen, setIsPhotoLightboxOpen] = useState(false);
 
   // Concurrency, abort, and lifecycle refs
   const isMountedRef = useRef(true);
@@ -120,6 +126,7 @@ export default function SeekerScanScreen() {
         setAnalysisError(null);
         setUploadWarning(null);
         setProgressPct(0);
+        setIsPhotoLightboxOpen(false);
         setStep('viewfinder');
       }
 
@@ -358,6 +365,7 @@ export default function SeekerScanScreen() {
     setAnalysisError(null);
     setUploadWarning(null);
     setProgressPct(0);
+    setIsPhotoLightboxOpen(false);
     setStep('viewfinder');
   };
 
@@ -500,6 +508,24 @@ export default function SeekerScanScreen() {
               </View>
             )}
           </View>
+        ) : (step === 'confirm' || step === 'result') && capturedPhoto?.uri ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Inspect captured repair photo full-screen"
+            onPress={() => {
+              hapticSelection();
+              setIsPhotoLightboxOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.photoPreviewTapArea,
+              pressed && { opacity: 0.85 },
+            ]}
+          >
+            <View style={styles.photoInspectPill}>
+              <Ionicons name="expand-outline" size={14} color={Colors.textInverse} />
+              <Text style={styles.photoInspectPillText}>Tap photo to inspect</Text>
+            </View>
+          </Pressable>
         ) : null}
 
         {step === 'viewfinder' ? (
@@ -799,6 +825,18 @@ export default function SeekerScanScreen() {
         iconTone="accent"
         cancelLabel="Got It"
       />
+
+      <ImageLightboxModal
+        visible={isPhotoLightboxOpen}
+        uri={capturedPhoto?.uri}
+        title="Captured Repair Photo"
+        caption={
+          result && result.isRepairIssue
+            ? `${result.category}: ${result.issueTitle}`
+            : undefined
+        }
+        onClose={() => setIsPhotoLightboxOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -846,6 +884,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: Spacing.xl,
     zIndex: 2,
+  },
+  photoPreviewTapArea: {
+    flex: 1,
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    paddingBottom: Spacing.md,
+  },
+  photoInspectPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 7,
+  },
+  photoInspectPillText: {
+    fontSize: Typography.sizes.xs,
+    fontWeight: Typography.weights.semibold,
+    color: Colors.textInverse,
   },
   permissionCard: {
     width: '100%',
