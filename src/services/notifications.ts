@@ -62,6 +62,8 @@ export const markAllNotificationsRead = async (userId: string): Promise<void> =>
   }
 };
 
+let notifSubSeq = 0;
+
 /**
  * Subscribes to live INSERT/UPDATE events on public.notifications for a user.
  */
@@ -70,7 +72,7 @@ export const subscribeToUserNotifications = (
   onChange: () => void
 ): (() => void) => {
   const channel = supabase
-    .channel(`fixmo-notifs-${userId}`)
+    .channel(`fixmo-notifs-${userId}-${++notifSubSeq}`)
     .on(
       'postgres_changes',
       {

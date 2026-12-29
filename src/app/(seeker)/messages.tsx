@@ -29,6 +29,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getUserConversations, SERVICE_REQUEST_STATUS_LABELS, supabase } from '@/services';
 import { ConversationSummary } from '@/types';
 
+let seekerInboxSeq = 0;
+
 function formatConversationTime(iso: string): string {
   try {
     const date = new Date(iso);
@@ -90,7 +92,7 @@ export default function SeekerMessagesScreen() {
   useEffect(() => {
     if (!user?.id) return;
     const channel = supabase
-      .channel(`fixmo-seeker-inbox-list-${user.id}`)
+      .channel(`fixmo-seeker-inbox-list-${user.id}-${++seekerInboxSeq}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'messages' },

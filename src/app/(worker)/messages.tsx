@@ -48,6 +48,8 @@ import {
 import { hapticSelection } from '@/utils/haptics';
 import { ConversationSummary } from '@/types';
 
+let workerInboxSeq = 0;
+
 type MessageTab = 'active' | 'completed';
 
 function formatConversationTime(iso: string): string {
@@ -116,7 +118,7 @@ export default function WorkerMessagesScreen() {
   useEffect(() => {
     if (!user?.id) return;
     const channel = supabase
-      .channel(`fixmo-worker-inbox-list-${user.id}`)
+      .channel(`fixmo-worker-inbox-list-${user.id}-${++workerInboxSeq}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'messages' },

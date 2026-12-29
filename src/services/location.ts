@@ -269,6 +269,8 @@ export const updateWorkerLiveLocation = async (
   }
 };
 
+let requestSubSeq = 0;
+
 /**
  * Subscribes to live status & worker GPS coordinate updates on a specific service_request.
  */
@@ -282,7 +284,7 @@ export const subscribeToRequestUpdates = (
   }) => void
 ): (() => void) => {
   const channel = supabase
-    .channel(`fixmo-request-live-${requestId}`)
+    .channel(`fixmo-request-live-${requestId}-${++requestSubSeq}`)
     .on(
       'postgres_changes',
       {

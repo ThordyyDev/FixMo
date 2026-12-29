@@ -259,6 +259,8 @@ export interface ChatThreadSubscription {
   unsubscribe: () => void;
 }
 
+let chatSubSeq = 0;
+
 /**
  * Subscribes to live INSERT + UPDATE (read receipts) and typing Broadcast events
  * on a specific service request's chat channel.
@@ -272,12 +274,8 @@ export const subscribeToChatThread = (
     onTypingChange?: (isTyping: boolean) => void;
   }
 ): ChatThreadSubscription => {
-  const channel = supabase
-    .channel(`fixmo-chat-${requestId}`, {
-      config: {
-        broadcast: { self: false },
-      },
-    })
+  const dbChannel = supabase
+    .channel(`fixmo-chat-db-${requestId}-${++chatSubSeq}`)
     .on(
       'postgres_changes',
       {
@@ -306,6 +304,22 @@ export const subscribeToChatThread = (
         }
       }
     )
+    .subscribe();
+
+  const typingTopic = `fixmo-chat-typing-${requestId}`;
+  const staleTypingChannels = supabase
+    .getChannels()
+    .filter((ch) => ch.topic === `realtime:${typingTopic}` || ch.topic === typingTopic);
+  for (const stale of staleTypingChannels) {
+    void supabase.removeChannel(stale);
+  }
+
+  const typingChannel = supabase
+    .channel(typingTopic, {
+      config: {
+        broadcast: { self: false },
+      },
+    })
     .on('broadcast', { event: 'typing' }, (payload) => {
       const data = payload.payload as { userId?: string; isTyping?: boolean } | undefined;
       if (!data || data.userId === currentUserId) return;
@@ -315,14 +329,15 @@ export const subscribeToChatThread = (
 
   return {
     sendTyping: (isTyping: boolean) => {
-      void channel.send({
+      void typingChannel.send({
         type: 'broadcast',
         event: 'typing',
         payload: { userId: currentUserId, isTyping },
       });
     },
     unsubscribe: () => {
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(dbChannel);
+      void supabase.removeChannel(typingChannel);
     },
   };
 };

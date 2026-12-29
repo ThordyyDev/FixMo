@@ -5,6 +5,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { getUserConversations, supabase } from '@/services';
 import { ChatMessage, ConversationSummary } from '@/types';
 
+let inboxBannerSubSeq = 0;
+
 export interface IncomingChatNotification {
   id: string;
   requestId: string;
@@ -92,7 +94,7 @@ export const useChatNotifications = (role: 'seeker' | 'worker') => {
     if (!user?.id) return;
 
     const channel = supabase
-      .channel(`fixmo-user-inbox-${role}-${user.id}`)
+      .channel(`fixmo-user-inbox-${role}-${user.id}-${++inboxBannerSubSeq}`)
       .on(
         'postgres_changes',
         {
