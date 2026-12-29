@@ -79,6 +79,11 @@ export default function SeekerEditProfileScreen() {
 
   const isMountedRef = useRef(true);
   const savingRef = useRef(false);
+  const profileRef = useRef(profile);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -88,13 +93,14 @@ export default function SeekerEditProfileScreen() {
   }, []);
 
   const syncFromProfile = useCallback(() => {
+    const latest = profileRef.current;
     const nextSnapshot: SeekerSnapshot = {
-      fullName: profile?.full_name || '',
+      fullName: latest?.full_name || '',
       age:
-        profile?.age !== null && profile?.age !== undefined
-          ? String(profile.age)
+        latest?.age !== null && latest?.age !== undefined
+          ? String(latest.age)
           : '',
-      phone: profile?.phone || '',
+      phone: latest?.phone || '',
     };
     setFullName(nextSnapshot.fullName);
     setAge(nextSnapshot.age);
@@ -104,7 +110,7 @@ export default function SeekerEditProfileScreen() {
     setFullNameError('');
     setAgeError('');
     setPhoneError('');
-  }, [profile]);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {

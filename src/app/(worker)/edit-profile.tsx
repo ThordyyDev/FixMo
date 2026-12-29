@@ -131,6 +131,11 @@ export default function WorkerEditProfileScreen() {
 
   const isMountedRef = useRef(true);
   const savingRef = useRef(false);
+  const profileRef = useRef(profile);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -141,12 +146,13 @@ export default function WorkerEditProfileScreen() {
 
   const loadFormData = useCallback(async () => {
     const userId = user?.id;
-    const baseFullName = profile?.full_name || '';
+    const latest = profileRef.current;
+    const baseFullName = latest?.full_name || '';
     const baseAge =
-      profile?.age !== null && profile?.age !== undefined
-        ? String(profile.age)
+      latest?.age !== null && latest?.age !== undefined
+        ? String(latest.age)
         : '';
-    const basePhone = profile?.phone || '';
+    const basePhone = latest?.phone || '';
 
     if (!userId) {
       if (isMountedRef.current) setLoadingWorker(false);
@@ -195,7 +201,7 @@ export default function WorkerEditProfileScreen() {
     setPhoneError('');
     setExperienceError('');
     setLoadingWorker(false);
-  }, [user, profile]);
+  }, [user]);
 
   useFocusEffect(
     useCallback(() => {
