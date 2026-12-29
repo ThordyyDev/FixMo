@@ -4,6 +4,7 @@ import {
   Animated,
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -20,15 +21,20 @@ import { USE_NATIVE_DRIVER } from '@/constants/motion';
 import { ErrorMessage } from './ErrorMessage';
 import { Header } from './Header';
 import { LoadingIndicator } from './LoadingIndicator';
+import { QuickProfileData, QuickProfileSheet } from './QuickProfileSheet';
 import { StatusBadge } from './StatusBadge';
+import { ToastBanner } from './ToastBanner';
 import { useAuth } from '@/contexts/AuthContext';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { copyToClipboard } from '@/utils/clipboard';
 import { hapticSelection } from '@/utils/haptics';
 import {
   ChatThreadSubscription,
   getMessagesForRequest,
+  getProfile,
   getServiceRequestById,
   getVerifiedWorkerById,
+  getWorkerRatingSummariesMap,
   isRequestChatWritable,
   markRequestMessagesRead,
   sendChatMessage,
@@ -149,6 +155,9 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
   const [counterpartName, setCounterpartName] = useState<string>(
     role === 'worker' ? 'Barangay Resident' : 'Skilled Worker'
   );
+  const [counterpartProfile, setCounterpartProfile] = useState<QuickProfileData | null>(null);
+  const [profileSheetOpen, setProfileSheetOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -222,13 +231,49 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
         setRequest(req);
 
         if (role === 'worker') {
-          setCounterpartName(
-            req.seeker?.full_name || req.seeker?.username || 'Barangay Tinago Resident'
-          );
+          const clientName =
+            req.seeker?.full_name || req.seeker?.username || 'Barangay Tinago Resident';
+          setCounterpartName(clientName);
+          setCounterpartProfile({
+            role: 'client',
+            name: clientName,
+            subtitle: req.seeker?.username
+              ? `@${req.seeker.username}`
+              : 'Barangay Tinago Resident',
+            avatarUrl: req.seeker?.avatar_url ?? null,
+            phone: req.seeker?.phone ?? null,
+            address: req.service_address || null,
+          });
         } else {
-          const wRes = await getVerifiedWorkerById(req.worker_id);
+          const [wRes, profileRes, ratingsMap] = await Promise.all([
+            getVerifiedWorkerById(req.worker_id),
+            getProfile(req.worker_id).catch(() => ({ data: null, error: null })),
+            getWorkerRatingSummariesMap([req.worker_id]).catch(() => ({})),
+          ]);
           if (!isMountedRef.current) return;
-          setCounterpartName(wRes.data?.full_name || wRes.data?.username || 'Verified Worker');
+          const w = wRes.data;
+          const wProfile = profileRes.data;
+          const ratingSummary = (ratingsMap as Record<string, { averageRating: number | null; reviewCount: number }>)[
+            req.worker_id
+          ];
+          const workerName = w?.full_name || w?.username || 'Verified Worker';
+          setCounterpartName(workerName);
+          setCounterpartProfile({
+            role: 'worker',
+            name: workerName,
+            subtitle: req.category?.name
+              ? `${req.category.name} Specialist`
+              : w?.username
+              ? `@${w.username}`
+              : 'Verified Worker',
+            avatarUrl: w?.avatar_url ?? wProfile?.avatar_url ?? null,
+            isVerified: w?.verification_status === 'verified',
+            rating: ratingSummary?.averageRating ?? null,
+            reviewCount: ratingSummary?.reviewCount ?? 0,
+            phone: wProfile?.phone ?? null,
+            address: w?.service_area ?? 'Barangay Tinago, Naga City',
+            bio: w?.bio ?? null,
+          });
         }
 
         if (msgRes.error) {
@@ -435,6 +480,32 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
   const quickReplies = isWorker ? WORKER_QUICK_REPLIES : SEEKER_QUICK_REPLIES;
   const shouldShowQuickReplies = messages.length === 0 || showQuickReplies;
 
+  const handleCallCounterpart = () => {
+    const phone = counterpartProfile?.phone;
+    if (!phone) return;
+    hapticSelection();
+    const cleaned = phone.replace(/[^\d+]/g, '');
+    if (cleaned) {
+      void Linking.openURL(`tel:${cleaned}`);
+    }
+  };
+
+  const handleCopyMessage = async (body: string) => {
+    const ok = await copyToClipboard(body);
+    if (ok) {
+      setToastMessage('Message copied');
+    }
+  };
+
+  const handleOpenRequestDetails = () => {
+    if (!request?.id) return;
+    hapticSelection();
+    router.push({
+      pathname: isWorker ? '/(worker)/request-details' : '/(seeker)/request-details',
+      params: { requestId: request.id },
+    });
+  };
+
   return (
     <SafeAreaView
       edges={['top', 'bottom', 'left', 'right']}
@@ -448,12 +519,43 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
             : request?.category?.name || 'Live Chat'
         }
         onBack={() => router.back()}
+        onPressTitle={counterpartProfile ? () => setProfileSheetOpen(true) : undefined}
+        titleAccessibilityLabel={`View ${counterpartName} quick profile`}
+        rightAction={
+          counterpartProfile?.phone ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${counterpartName}`}
+              onPress={handleCallCounterpart}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.headerCallBtn,
+                isWorker && styles.headerCallBtnWorker,
+                pressed && { opacity: 0.72 },
+              ]}
+            >
+              <Ionicons
+                name="call-outline"
+                size={18}
+                color={isWorker ? WorkerTheme.accent : Colors.accent}
+              />
+            </Pressable>
+          ) : undefined
+        }
         showBorder
       />
 
       {/* Job Context Strip */}
       {request ? (
-        <View style={styles.contextStrip}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="View service request details"
+          onPress={handleOpenRequestDetails}
+          style={({ pressed }) => [
+            styles.contextStrip,
+            pressed && styles.contextStripPressed,
+          ]}
+        >
           <Ionicons
             name="location-outline"
             size={14}
@@ -468,7 +570,12 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
             accentScheme={isWorker ? 'worker' : 'seeker'}
             size="sm"
           />
-        </View>
+          <Ionicons
+            name="chevron-forward"
+            size={14}
+            color={Colors.textTertiary}
+          />
+        </Pressable>
       ) : null}
 
       <KeyboardAvoidingView
@@ -539,14 +646,17 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                         isMine ? styles.bubbleRowMine : styles.bubbleRowTheirs,
                       ]}
                     >
-                      <View
-                        style={[
+                      <Pressable
+                        onLongPress={() => void handleCopyMessage(item.body)}
+                        delayLongPress={320}
+                        style={({ pressed }) => [
                           styles.bubble,
                           isMine
                             ? isWorker
                               ? styles.bubbleMineWorker
                               : styles.bubbleMine
                             : styles.bubbleTheirs,
+                          pressed && { opacity: 0.88 },
                         ]}
                       >
                         <Text
@@ -580,7 +690,7 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
                             />
                           ) : null}
                         </View>
-                      </View>
+                      </Pressable>
                     </View>
 
                     {isLastMine ? (
@@ -617,10 +727,19 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
             />
 
             {sendError ? (
-              <View style={styles.sendErrorBar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss error message"
+                onPress={() => setSendError(null)}
+                style={({ pressed }) => [
+                  styles.sendErrorBar,
+                  pressed && { opacity: 0.78 },
+                ]}
+              >
                 <Ionicons name="alert-circle" size={15} color={Colors.error} />
                 <Text style={styles.sendErrorText}>{sendError}</Text>
-              </View>
+                <Ionicons name="close" size={15} color={Colors.errorDark} />
+              </Pressable>
             ) : null}
 
             {canSend ? (
@@ -738,6 +857,31 @@ export const ChatThreadScreen: React.FC<ChatThreadScreenProps> = ({ role }) => {
           </>
         )}
       </KeyboardAvoidingView>
+
+      <QuickProfileSheet
+        visible={profileSheetOpen}
+        onClose={() => setProfileSheetOpen(false)}
+        profile={counterpartProfile}
+        accentScheme={isWorker ? 'worker' : 'seeker'}
+        onViewFullProfile={
+          !isWorker && request?.worker_id
+            ? () => {
+                setProfileSheetOpen(false);
+                router.push({
+                  pathname: '/(seeker)/worker-profile',
+                  params: { workerId: request.worker_id },
+                });
+              }
+            : undefined
+        }
+      />
+
+      <ToastBanner
+        message={toastMessage}
+        tone="info"
+        durationMs={1800}
+        onHide={() => setToastMessage(null)}
+      />
     </SafeAreaView>
   );
 };
@@ -753,6 +897,20 @@ const styles = StyleSheet.create({
   screenWorker: {
     backgroundColor: WorkerTheme.canvas,
   },
+  headerCallBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Colors.accentLight,
+    borderWidth: 1,
+    borderColor: Colors.accentBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCallBtnWorker: {
+    backgroundColor: WorkerTheme.accentLight,
+    borderColor: WorkerTheme.accentBorder,
+  },
   contextStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -762,6 +920,9 @@ const styles = StyleSheet.create({
     borderBottomColor: Colors.divider,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.sm,
+  },
+  contextStripPressed: {
+    backgroundColor: Colors.surfaceHover,
   },
   contextText: {
     flex: 1,

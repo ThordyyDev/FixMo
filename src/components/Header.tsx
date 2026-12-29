@@ -16,6 +16,8 @@ export interface HeaderProps {
   title: string;
   subtitle?: string;
   onBack?: () => void;
+  onPressTitle?: () => void;
+  titleAccessibilityLabel?: string;
   rightAction?: React.ReactNode;
   showBorder?: boolean;
   transparent?: boolean;
@@ -28,6 +30,8 @@ export const Header: React.FC<HeaderProps> = ({
   title,
   subtitle,
   onBack,
+  onPressTitle,
+  titleAccessibilityLabel,
   rightAction,
   showBorder = false,
   transparent = false,
@@ -66,16 +70,45 @@ export const Header: React.FC<HeaderProps> = ({
         )}
       </View>
 
-      <View style={styles.centerColumn}>
-        <Text style={styles.title} numberOfLines={1}>
-          {title}
-        </Text>
-        {subtitle && (
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {subtitle}
+      {onPressTitle ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={titleAccessibilityLabel || title}
+          onPress={onPressTitle}
+          style={({ pressed }) => [
+            styles.centerColumn,
+            pressed && styles.centerColumnPressed,
+          ]}
+        >
+          <View style={styles.titleRow}>
+            <Text style={styles.title} numberOfLines={1}>
+              {title}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={14}
+              color={Colors.textTertiary}
+              style={styles.titleChevron}
+            />
+          </View>
+          {subtitle && (
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          )}
+        </Pressable>
+      ) : (
+        <View style={styles.centerColumn}>
+          <Text style={styles.title} numberOfLines={1}>
+            {title}
           </Text>
-        )}
-      </View>
+          {subtitle && (
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          )}
+        </View>
+      )}
 
       <View style={styles.rightColumn}>
         {rightAction ? rightAction : null}
@@ -130,6 +163,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.sm,
+  },
+  centerColumnPressed: {
+    opacity: 0.7,
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    maxWidth: '100%',
+  },
+  titleChevron: {
+    marginLeft: 2,
+    marginTop: 1,
   },
   title: {
     fontSize: Typography.sizes.lg,

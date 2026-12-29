@@ -1,8 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { BorderRadius, Colors } from '@/constants/theme';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BorderRadius, Colors, Shadows } from '@/constants/theme';
 import { Coordinates, TINAGO_CENTER } from '@/services/location';
+import { hapticSelection } from '@/utils/haptics';
 
 export interface RouteMetrics {
   distanceMeters: number;
@@ -27,6 +30,8 @@ export interface TinagoMapViewProps {
   workerLabel?: string;
   destinationLabel?: string;
   directoryPins?: DirectoryMapPin[];
+  showRecenter?: boolean;
+  recenterNonce?: number;
   onSelectCoordinates?: (coords: Coordinates) => void;
   onRouteCalculated?: (metrics: RouteMetrics) => void;
   onSelectDirectoryPin?: (workerId: string) => void;
@@ -49,13 +54,18 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   workerLabel = 'Worker',
   destinationLabel = 'Your Home',
   directoryPins = [],
+  showRecenter,
+  recenterNonce,
   onSelectCoordinates,
   onRouteCalculated,
   onSelectDirectoryPin,
 }) => {
+  const insets = useSafeAreaInsets();
   const webViewRef = useRef<any>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [readyHtml, setReadyHtml] = useState<string | null>(null);
+  const shouldShowRecenter =
+    showRecenter !== undefined ? showRecenter : mode === 'tracking' || mode === 'directory';
 
   const [initialCoords] = useState(() => ({
     destLat: selectedCoords?.latitude ?? TINAGO_CENTER.latitude,
@@ -202,6 +212,10 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         marker.setLatLng([lat, lng]);
         map.flyTo([lat, lng], 17, { duration: 0.6 });
       };
+
+      window.recenterMap = function() {
+        map.flyTo(marker.getLatLng(), 17, { duration: 0.5 });
+      };
     } else if (mode === 'directory') {
       const group = [];
       directoryPins.forEach(function(p) {
@@ -222,6 +236,16 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
       } else if (group.length === 1) {
         map.setView([directoryPins[0].latitude, directoryPins[0].longitude], 16);
       }
+
+      window.recenterMap = function() {
+        if (group.length > 1) {
+          map.fitBounds(L.featureGroup(group).getBounds().pad(0.35), { maxZoom: 17, animate: true });
+        } else if (group.length === 1) {
+          map.flyTo([directoryPins[0].latitude, directoryPins[0].longitude], 16, { duration: 0.5 });
+        } else {
+          map.flyTo([${destLat}, ${destLng}], 16, { duration: 0.5 });
+        }
+      };
     } else {
       let curDest = [${destLat}, ${destLng}];
       let curWork = [${workLat}, ${workLng}];
@@ -326,6 +350,14 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         workerMarker.setLatLng(curWork);
         fetchOSRMRoute(curWork, curDest);
       };
+
+      window.recenterMap = function() {
+        if (routeLine) {
+          map.fitBounds(routeLine.getBounds().pad(0.28), { maxZoom: 17, animate: true });
+        } else {
+          map.fitBounds(L.featureGroup([homeMarker, workerMarker]).getBounds().pad(0.35), { maxZoom: 17, animate: true });
+        }
+      };
     }
 
     window.addEventListener('message', function(evt) {
@@ -335,6 +367,8 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
           window.movePickerPin(cmd.latitude, cmd.longitude);
         } else if (cmd && cmd.type === 'updateWorkerPosition' && window.updateWorkerPosition) {
           window.updateWorkerPosition(cmd.latitude, cmd.longitude);
+        } else if (cmd && cmd.type === 'recenter' && window.recenterMap) {
+          window.recenterMap();
         }
       } catch (e) {}
     });
@@ -344,6 +378,21 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
   }, [mode, fullBleed, workerLabel, destinationLabel, initialCoords, pinsSignature]);
 
   const isMapReady = readyHtml === html;
+
+  const triggerRecenter = useCallback(() => {
+    if (!isMapReady) return;
+    if (Platform.OS === 'web') {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'recenter' }, '*');
+    } else {
+      webViewRef.current?.injectJavaScript('window.recenterMap && window.recenterMap(); true;');
+    }
+  }, [isMapReady]);
+
+  useEffect(() => {
+    if (typeof recenterNonce === 'number' && recenterNonce > 0) {
+      triggerRecenter();
+    }
+  }, [recenterNonce, triggerRecenter]);
 
   useEffect(() => {
     if (!isMapReady || mode !== 'picker' || !selectedCoords) return;
@@ -432,6 +481,27 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
 
   const sizeStyle: ViewStyle = height === '100%' ? styles.fillHeight : { height };
 
+  const recenterButton = shouldShowRecenter ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Recenter map"
+      onPress={() => {
+        hapticSelection();
+        triggerRecenter();
+      }}
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.recenterBtn,
+        fullBleed
+          ? { top: insets.top + 62, left: 16 }
+          : { top: 12, right: 12 },
+        pressed && styles.recenterBtnPressed,
+      ]}
+    >
+      <Ionicons name="locate-outline" size={20} color={Colors.textPrimary} />
+    </Pressable>
+  ) : null;
+
   if (Platform.OS === 'web') {
     return (
       <View style={[styles.container, fullBleed && styles.fullBleedContainer, sizeStyle, style]}>
@@ -442,6 +512,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
           onLoad={() => setReadyHtml(html)}
           style={{ width: '100%', height: '100%', border: 0 }}
         />
+        {recenterButton}
       </View>
     );
   }
@@ -461,6 +532,7 @@ export const TinagoMapView: React.FC<TinagoMapViewProps> = ({
         scrollEnabled={false}
         nestedScrollEnabled
       />
+      {recenterButton}
     </View>
   );
 };
@@ -486,5 +558,22 @@ const styles = StyleSheet.create({
   webview: {
     flex: 1,
     backgroundColor: 'transparent',
+  },
+  recenterBtn: {
+    position: 'absolute',
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Colors.surface,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 15,
+    ...Shadows.card,
+  },
+  recenterBtnPressed: {
+    opacity: 0.82,
+    transform: [{ scale: 0.94 }],
   },
 });

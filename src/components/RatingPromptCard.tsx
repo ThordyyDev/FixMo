@@ -129,9 +129,13 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
             key={n}
             accessibilityRole="button"
             accessibilityLabel={`Rate ${n} stars`}
+            accessibilityState={{ selected: n <= stars }}
             onPress={() => handleSelectStar(n)}
             hitSlop={6}
-            style={({ pressed }) => [styles.starBtn, pressed && { transform: [{ scale: 0.9 }] }]}
+            style={({ pressed }) => [
+              styles.starBtn,
+              pressed && { opacity: 0.75, transform: [{ scale: 0.9 }] },
+            ]}
           >
             <Ionicons
               name={n <= stars ? 'star' : 'star-outline'}
@@ -166,8 +170,15 @@ export const RatingPromptCard: React.FC<RatingPromptCardProps> = ({
               return (
                 <Pressable
                   key={tag}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: active }}
+                  accessibilityLabel={tag}
                   onPress={() => handleToggleTag(tag)}
-                  style={[styles.tagChip, active && styles.tagChipActive]}
+                  style={({ pressed }) => [
+                    styles.tagChip,
+                    active && styles.tagChipActive,
+                    pressed && { opacity: 0.75 },
+                  ]}
                 >
                   <Text style={[styles.tagChipText, active && styles.tagChipTextActive]}>
                     {tag}

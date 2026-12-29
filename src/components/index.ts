@@ -31,3 +31,5 @@ export * from './AnimatedProgressBar';
 export * from './ScalePressable';
 export * from './AtmosphericHeader';
 export * from './DraggableMapSheet';
+export * from './QuickProfileSheet';
+export * from './RecentReviewsSheet';

@@ -2,6 +2,7 @@
 import {
   Image,
   ImageSourcePropType,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -22,6 +23,8 @@ export interface AvatarProps {
   size?: AvatarSize;
   shape?: AvatarShape;
   isVerified?: boolean;
+  onPress?: () => void;
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -31,6 +34,8 @@ export const Avatar: React.FC<AvatarProps> = ({
   size = 'md',
   shape = 'circle',
   isVerified = false,
+  onPress,
+  accessibilityLabel,
   style,
 }) => {
   const getInitials = (fullName?: string) => {
@@ -47,8 +52,8 @@ export const Avatar: React.FC<AvatarProps> = ({
   const badgeIconSize =
     size === 'xs' ? 10 : size === 'sm' ? 12 : size === 'md' ? 16 : size === 'lg' ? 20 : 24;
 
-  return (
-    <View style={[styles.wrapper, avatarDimensionStyles[size], style]}>
+  const content = (
+    <>
       {hasImage ? (
         <Image
           source={source as ImageSourcePropType}
@@ -71,6 +76,30 @@ export const Avatar: React.FC<AvatarProps> = ({
           />
         </View>
       )}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel || (name ? `${name} profile` : 'Profile avatar')}
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.wrapper,
+          avatarDimensionStyles[size],
+          style,
+          pressed && styles.pressed,
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View style={[styles.wrapper, avatarDimensionStyles[size], style]}>
+      {content}
     </View>
   );
 };
@@ -78,6 +107,9 @@ export const Avatar: React.FC<AvatarProps> = ({
 const styles = StyleSheet.create({
   wrapper: {
     position: 'relative',
+  },
+  pressed: {
+    opacity: 0.78,
   },
   circleRadius: {
     borderRadius: BorderRadius.full,

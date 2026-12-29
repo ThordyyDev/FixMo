@@ -206,9 +206,19 @@ export const NotificationCenterSheet: React.FC<NotificationCenterSheetProps> = (
         </Animated.View>
 
         <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
-          {/* 48dp Swipeable Drag Handle Zone */}
+          {/* 48dp Swipeable & Tappable Drag Handle Zone */}
           <View {...panResponder.panHandlers} style={styles.handleWrap}>
-            <View style={styles.dragHandle} />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss notifications"
+              onPress={handleAnimatedClose}
+              style={({ pressed }) => [
+                styles.handleTapArea,
+                pressed && { opacity: 0.6 },
+              ]}
+            >
+              <View style={styles.dragHandle} />
+            </Pressable>
           </View>
 
           {/* Clean Compact Header */}
@@ -388,6 +398,12 @@ const styles = StyleSheet.create({
   },
   handleWrap: {
     height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  handleTapArea: {
+    width: '100%',
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },

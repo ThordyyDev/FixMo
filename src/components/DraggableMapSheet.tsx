@@ -315,7 +315,22 @@ export const DraggableMapSheet: React.FC<DraggableMapSheetProps> = ({
             </Pressable>
           </View>
 
-          <View style={styles.headerSlot}>{headerContent}</View>
+          <Pressable
+            disabled={!isCollapsed}
+            accessibilityRole={isCollapsed ? 'button' : undefined}
+            accessibilityLabel={isCollapsed ? 'Tap to expand sheet' : undefined}
+            onPress={() => {
+              if (isCollapsed) {
+                animateToSnap('mid');
+              }
+            }}
+            style={({ pressed }) => [
+              styles.headerSlot,
+              isCollapsed && pressed && { opacity: 0.84 },
+            ]}
+          >
+            {headerContent}
+          </Pressable>
         </View>
 
         <Animated.View

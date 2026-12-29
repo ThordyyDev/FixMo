@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Modal,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -12,28 +14,53 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Spacing, Typography } from '@/constants/theme';
+import { BorderRadius, Colors, Spacing, Typography } from '@/constants/theme';
+import { MotionSpring, USE_NATIVE_DRIVER } from '@/constants/motion';
+import { useReducedMotion } from '@/hooks/useReducedMotion';
+import { hapticSelection } from '@/utils/haptics';
 
 export interface ImageLightboxModalProps {
   visible: boolean;
   uri: string | null | undefined;
   title?: string;
+  caption?: string;
   onClose: () => void;
 }
 
 /**
- * Inset-safe full-screen photo viewer with pinch-to-zoom and loading indicator.
- * Replaces ad-hoc image preview `Modal`s across request details and worker documents.
+ * Inset-safe full-screen photo viewer with pinch-to-zoom, double-tap 1x/2x zoom,
+ * share action, optional caption, and loading indicator.
  */
 export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
   visible,
   uri,
   title,
+  caption,
   onClose,
 }) => {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
   const [loadedUri, setLoadedUri] = useState<string | null>(null);
+  const [isZoomed, setIsZoomed] = useState(false);
+  const [prevVisible, setPrevVisible] = useState(visible);
+  const [prevUri, setPrevUri] = useState(uri);
+  const [zoomScale] = useState(() => new Animated.Value(1));
+  const lastTapRef = useRef<number>(0);
+
+  if (visible !== prevVisible || uri !== prevUri) {
+    setPrevVisible(visible);
+    setPrevUri(uri);
+    if (!visible || uri !== prevUri) {
+      setIsZoomed(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!visible) {
+      zoomScale.setValue(1);
+    }
+  }, [visible, uri, zoomScale]);
 
   if (!uri) return null;
 
@@ -41,9 +68,46 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
   const stageWidth = Math.max(width - Spacing.md * 2, 200);
   const stageHeight = Math.max(
-    height - Math.max(insets.top + Spacing.sm, Spacing.lg) - Math.max(insets.bottom + Spacing.lg, Spacing.xxl) - 72,
+    height -
+      Math.max(insets.top + Spacing.sm, Spacing.lg) -
+      Math.max(insets.bottom + Spacing.lg, Spacing.xxl) -
+      (caption ? 120 : 72),
     240
   );
+
+  const handleShare = async () => {
+    hapticSelection();
+    try {
+      await Share.share({
+        message: title ? `${title}: ${uri}` : uri,
+        url: uri,
+      });
+    } catch {
+      // User dismissed share sheet or share unavailable
+    }
+  };
+
+  const handleImageTap = () => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 300) {
+      lastTapRef.current = 0;
+      const nextZoomed = !isZoomed;
+      setIsZoomed(nextZoomed);
+      hapticSelection();
+      const targetScale = nextZoomed ? 2 : 1;
+      if (reducedMotion) {
+        zoomScale.setValue(targetScale);
+      } else {
+        Animated.spring(zoomScale, {
+          toValue: targetScale,
+          useNativeDriver: USE_NATIVE_DRIVER,
+          ...MotionSpring.press,
+        }).start();
+      }
+    } else {
+      lastTapRef.current = now;
+    }
+  };
 
   return (
     <Modal
@@ -70,14 +134,24 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           <Text style={styles.title} numberOfLines={1}>
             {title || 'Photo Preview'}
           </Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close photo preview"
-            onPress={onClose}
-            style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
-          >
-            <Ionicons name="close" size={22} color={Colors.textInverse} />
-          </Pressable>
+          <View style={styles.headerActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share photo"
+              onPress={() => void handleShare()}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
+            >
+              <Ionicons name="share-outline" size={20} color={Colors.textInverse} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close photo preview"
+              onPress={onClose}
+              style={({ pressed }) => [styles.closeBtn, pressed && styles.closeBtnPressed]}
+            >
+              <Ionicons name="close" size={22} color={Colors.textInverse} />
+            </Pressable>
+          </View>
         </View>
 
         <View
@@ -103,15 +177,27 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
             showsHorizontalScrollIndicator={false}
             showsVerticalScrollIndicator={false}
           >
-            <Image
-              source={{ uri }}
-              style={{ width: stageWidth, height: stageHeight }}
-              resizeMode="contain"
-              onLoadStart={() => setLoadedUri((prev) => (prev === uri ? null : prev))}
-              onLoadEnd={() => setLoadedUri(uri)}
-              onError={() => setLoadedUri(uri)}
-            />
+            <Pressable onPress={handleImageTap}>
+              <Animated.View style={{ transform: [{ scale: zoomScale }] }}>
+                <Image
+                  source={{ uri }}
+                  style={{ width: stageWidth, height: stageHeight }}
+                  resizeMode="contain"
+                  onLoadStart={() => setLoadedUri((prev) => (prev === uri ? null : prev))}
+                  onLoadEnd={() => setLoadedUri(uri)}
+                  onError={() => setLoadedUri(uri)}
+                />
+              </Animated.View>
+            </Pressable>
           </ScrollView>
+
+          {caption ? (
+            <View style={styles.captionWrap}>
+              <Text style={styles.captionText} numberOfLines={3}>
+                {caption}
+              </Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </Modal>
@@ -137,6 +223,11 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.md,
     fontWeight: Typography.weights.semibold,
     color: Colors.textInverse,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   closeBtn: {
     width: 44,
@@ -173,5 +264,19 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  captionWrap: {
+    marginTop: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderRadius: BorderRadius.lg,
+    backgroundColor: 'rgba(11, 21, 40, 0.72)',
+    maxWidth: '94%',
+  },
+  captionText: {
+    fontSize: Typography.sizes.xs,
+    color: Colors.textInverse,
+    textAlign: 'center',
+    lineHeight: Typography.lineHeights.xs,
   },
 });
