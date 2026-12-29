@@ -1,9 +1,17 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { BorderRadius, Colors, Spacing, Typography, WorkerTheme } from '@/constants/theme';
+import {
+  BorderRadius,
+  Colors,
+  Shadows,
+  Spacing,
+  Typography,
+  WorkerTheme,
+} from '@/constants/theme';
 import { WorkerReview } from '@/types';
 import { FormBottomSheet } from './FormBottomSheet';
+import { StaggerReveal } from './StaggerReveal';
 
 export interface RecentReviewsSheetProps {
   visible: boolean;
@@ -38,6 +46,8 @@ export const RecentReviewsSheet: React.FC<RecentReviewsSheetProps> = ({
   const accentColor = isWorkerAccent ? WorkerTheme.accent : Colors.accent;
   const accentLight = isWorkerAccent ? WorkerTheme.accentLight : Colors.accentLight;
   const accentBorder = isWorkerAccent ? WorkerTheme.accentBorder : Colors.accentBorder;
+  const summaryBg = isWorkerAccent ? WorkerTheme.headerBg : Colors.heroNavy;
+  const cardBorderColor = isWorkerAccent ? WorkerTheme.border : Colors.bentoBorder;
 
   const hasReviews = reviews.length > 0;
   const displayCount = Math.max(reviewCount, reviews.length);
@@ -57,105 +67,113 @@ export const RecentReviewsSheet: React.FC<RecentReviewsSheetProps> = ({
       accentScheme={accentScheme}
       maxHeightRatio={0.86}
     >
-      {/* Overall Rating Summary Header */}
-      <View
-        style={[
-          styles.summaryCard,
-          { backgroundColor: accentLight, borderColor: accentBorder },
-        ]}
-      >
-        <View style={styles.summaryScoreCol}>
-          <Text style={[styles.summaryScore, { color: accentColor }]}>
-            {averageRating !== null ? averageRating.toFixed(1) : 'New'}
-          </Text>
-          <Text style={styles.summaryScoreLabel}>out of 5</Text>
-        </View>
+      {/* Dark-Accent Rating Summary Strip (Harmonized with QuickProfileSheet, zero orbs) */}
+      <StaggerReveal index={0} delayStep={35} translateY={8} duration={220}>
+        <View style={[styles.summaryStrip, { backgroundColor: summaryBg }]}>
+          <View pointerEvents="none" style={styles.summaryTopSheen} />
 
-        <View style={styles.summaryDivider} />
-
-        <View style={styles.summaryMetaCol}>
-          <View style={styles.summaryStarsRow}>
-            {[1, 2, 3, 4, 5].map((star) => (
-              <Ionicons
-                key={star}
-                name={
-                  averageRating !== null && star <= Math.round(averageRating)
-                    ? 'star'
-                    : 'star-outline'
-                }
-                size={18}
-                color={
-                  averageRating !== null && star <= Math.round(averageRating)
-                    ? Colors.warning
-                    : Colors.borderStrong
-                }
-              />
-            ))}
+          <View style={styles.summaryScoreCol}>
+            <Text style={styles.summaryScore}>
+              {averageRating !== null ? averageRating.toFixed(1) : 'New'}
+            </Text>
+            <Text style={styles.summaryScoreLabel}>out of 5</Text>
           </View>
-          <Text style={styles.summaryCountText}>
-            {displayCount > 0
-              ? `Based on ${displayCount} verified ${displayCount === 1 ? 'review' : 'reviews'}`
-              : 'No resident ratings yet'}
-          </Text>
+
+          <View style={styles.summaryDivider} />
+
+          <View style={styles.summaryMetaCol}>
+            <View style={styles.summaryStarsRow}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Ionicons
+                  key={star}
+                  name={
+                    averageRating !== null && star <= Math.round(averageRating)
+                      ? 'star'
+                      : 'star-outline'
+                  }
+                  size={17}
+                  color={
+                    averageRating !== null && star <= Math.round(averageRating)
+                      ? Colors.warning
+                      : Colors.heroTextMuted
+                  }
+                />
+              ))}
+            </View>
+            <Text style={styles.summaryCountText}>
+              {displayCount > 0
+                ? `Based on ${displayCount} verified ${displayCount === 1 ? 'review' : 'reviews'}`
+                : 'No resident ratings yet'}
+            </Text>
+          </View>
         </View>
-      </View>
+      </StaggerReveal>
 
       {/* Reviews List or Empty State */}
       {!hasReviews ? (
-        <View style={styles.emptyBox}>
-          <View style={[styles.emptyIconCircle, { backgroundColor: accentLight }]}>
-            <Ionicons name="star-outline" size={26} color={accentColor} />
+        <StaggerReveal index={1} delayStep={35} translateY={8} duration={220}>
+          <View style={styles.emptyBox}>
+            <View
+              style={[
+                styles.emptyIconCircle,
+                { backgroundColor: accentLight, borderColor: accentBorder },
+              ]}
+            >
+              <Ionicons name="star-outline" size={24} color={accentColor} />
+            </View>
+            <Text style={styles.emptyTitle}>No Reviews Yet</Text>
+            <Text style={styles.emptyDesc}>
+              Ratings and feedback from Barangay Tinago residents will appear here after completed
+              service requests.
+            </Text>
           </View>
-          <Text style={styles.emptyTitle}>No Reviews Yet</Text>
-          <Text style={styles.emptyDesc}>
-            Ratings and feedback from Barangay Tinago residents will appear here after completed
-            service requests.
-          </Text>
-        </View>
+        </StaggerReveal>
       ) : (
         <View style={styles.list}>
-          {reviews.map((review) => (
-            <View key={review.id} style={styles.reviewCard}>
-              <View style={styles.reviewHeader}>
-                <View style={styles.reviewerInfo}>
-                  <Text style={styles.reviewerName} numberOfLines={1}>
-                    {review.reviewer_name || 'Barangay Tinago Resident'}
-                  </Text>
-                  <Text style={styles.reviewDate}>{formatReviewDate(review.created_at)}</Text>
+          {reviews.map((review, index) => (
+            <StaggerReveal
+              key={review.id}
+              index={index + 1}
+              delayStep={35}
+              translateY={8}
+              duration={220}
+            >
+              <View style={[styles.reviewCard, { borderColor: cardBorderColor }]}>
+                <View style={styles.reviewHeader}>
+                  <View style={styles.reviewerInfo}>
+                    <Text style={styles.reviewerName} numberOfLines={1}>
+                      {review.reviewer_name || 'Barangay Tinago Resident'}
+                    </Text>
+                    <Text style={styles.reviewDate}>{formatReviewDate(review.created_at)}</Text>
+                  </View>
+
+                  <View style={styles.reviewRatingPill}>
+                    <Ionicons name="star" size={11} color={Colors.warning} />
+                    <Text style={styles.reviewRatingText}>{review.rating.toFixed(1)}</Text>
+                  </View>
                 </View>
 
-                <View style={styles.reviewStarsRow}>
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Ionicons
-                      key={star}
-                      name={star <= review.rating ? 'star' : 'star-outline'}
-                      size={13}
-                      color={star <= review.rating ? Colors.warning : Colors.borderStrong}
-                    />
-                  ))}
-                </View>
+                {review.tags && review.tags.length > 0 ? (
+                  <View style={styles.tagsWrap}>
+                    {review.tags.map((tag) => (
+                      <View
+                        key={tag}
+                        style={[
+                          styles.tagPill,
+                          { backgroundColor: accentLight, borderColor: accentBorder },
+                        ]}
+                      >
+                        <Text style={[styles.tagText, { color: accentColor }]}>{tag}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {review.comment ? (
+                  <Text style={styles.commentText}>&ldquo;{review.comment}&rdquo;</Text>
+                ) : null}
               </View>
-
-              {review.tags && review.tags.length > 0 ? (
-                <View style={styles.tagsWrap}>
-                  {review.tags.map((tag) => (
-                    <View
-                      key={tag}
-                      style={[
-                        styles.tagPill,
-                        { backgroundColor: accentLight, borderColor: accentBorder },
-                      ]}
-                    >
-                      <Text style={[styles.tagText, { color: accentColor }]}>{tag}</Text>
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-
-              {review.comment ? (
-                <Text style={styles.commentText}>&ldquo;{review.comment}&rdquo;</Text>
-              ) : null}
-            </View>
+            </StaggerReveal>
           ))}
         </View>
       )}
@@ -164,36 +182,48 @@ export const RecentReviewsSheet: React.FC<RecentReviewsSheetProps> = ({
 };
 
 const styles = StyleSheet.create({
-  summaryCard: {
+  summaryStrip: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
+    borderColor: Colors.heroBorder,
     borderRadius: BorderRadius.xl,
     borderCurve: 'continuous',
-    padding: Spacing.md,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
     marginBottom: Spacing.lg,
     gap: Spacing.md,
+    overflow: 'hidden',
+    ...Shadows.card,
+  },
+  summaryTopSheen: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.04)',
   },
   summaryScoreCol: {
     alignItems: 'center',
-    minWidth: 68,
+    minWidth: 64,
   },
   summaryScore: {
     fontSize: Typography.sizes.display,
     fontWeight: Typography.weights.bold,
+    color: Colors.textInverse,
     fontVariant: ['tabular-nums'],
     lineHeight: Typography.lineHeights.display,
   },
   summaryScoreLabel: {
     fontSize: Typography.sizes.xxs,
     fontWeight: Typography.weights.medium,
-    color: Colors.textSecondary,
+    color: Colors.heroTextMuted,
   },
   summaryDivider: {
     width: 1,
-    height: 40,
-    backgroundColor: Colors.borderStrong,
-    opacity: 0.45,
+    height: 38,
+    backgroundColor: Colors.heroBorder,
   },
   summaryMetaCol: {
     flex: 1,
@@ -206,7 +236,7 @@ const styles = StyleSheet.create({
   },
   summaryCountText: {
     fontSize: Typography.sizes.xs,
-    color: Colors.textSecondary,
+    color: Colors.heroTextSubtle,
     fontWeight: Typography.weights.medium,
   },
   emptyBox: {
@@ -217,9 +247,11 @@ const styles = StyleSheet.create({
     gap: Spacing.xs,
   },
   emptyIconCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    borderCurve: 'continuous',
+    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: Spacing.xs,
@@ -242,11 +274,11 @@ const styles = StyleSheet.create({
   reviewCard: {
     backgroundColor: Colors.surface,
     borderWidth: 1,
-    borderColor: Colors.border,
-    borderRadius: BorderRadius.lg,
+    borderRadius: BorderRadius.xl,
     borderCurve: 'continuous',
     padding: Spacing.md,
     gap: Spacing.sm,
+    ...Shadows.subtle,
   },
   reviewHeader: {
     flexDirection: 'row',
@@ -256,6 +288,7 @@ const styles = StyleSheet.create({
   },
   reviewerInfo: {
     flex: 1,
+    minWidth: 0,
   },
   reviewerName: {
     fontSize: Typography.sizes.sm,
@@ -267,11 +300,22 @@ const styles = StyleSheet.create({
     color: Colors.textTertiary,
     marginTop: 2,
   },
-  reviewStarsRow: {
+  reviewRatingPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    paddingTop: 2,
+    gap: 3,
+    backgroundColor: Colors.warningLight,
+    borderWidth: 1,
+    borderColor: Colors.warningBorder,
+    borderRadius: BorderRadius.full,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+  },
+  reviewRatingText: {
+    fontSize: Typography.sizes.xxs,
+    fontWeight: Typography.weights.bold,
+    color: Colors.warningDark,
+    fontVariant: ['tabular-nums'],
   },
   tagsWrap: {
     flexDirection: 'row',
@@ -292,6 +336,5 @@ const styles = StyleSheet.create({
     fontSize: Typography.sizes.sm,
     color: Colors.textSecondary,
     lineHeight: Typography.lineHeights.sm,
-    fontStyle: 'italic',
   },
 });
