@@ -36,6 +36,7 @@ import {
   AiDiagnosticResult,
   classifyRepairPhoto,
   FixMoRepairCategory,
+  formatFriendlyAiError,
   getServiceCategories,
   uploadDiagnosticPhoto,
 } from '@/services';
@@ -270,7 +271,12 @@ export default function SeekerScanScreen() {
       if (user?.id) {
         setProgressPct(38);
         setProgressLabel('Uploading repair photo...');
-        const uploadRes = await uploadDiagnosticPhoto(user.id, optimizedUri, 'image/jpeg');
+        const uploadRes = await uploadDiagnosticPhoto(
+          user.id,
+          optimizedUri,
+          'image/jpeg',
+          optimizedBase64 || undefined
+        );
         if (!isMountedRef.current || controller.signal.aborted) return;
         if (uploadRes.publicUrl) {
           publicUrl = uploadRes.publicUrl;
@@ -324,10 +330,7 @@ export default function SeekerScanScreen() {
       setProgressLabel('Diagnosis complete!');
 
       if (classifyRes.error || !classifyRes.data) {
-        setAnalysisError(
-          classifyRes.error?.message ||
-            'AI classification is temporarily unavailable. Pick a category below to continue.'
-        );
+        setAnalysisError(formatFriendlyAiError(classifyRes.error?.message));
         setStep('result');
         return;
       }
@@ -343,9 +346,7 @@ export default function SeekerScanScreen() {
     } catch (err: unknown) {
       if (!isMountedRef.current || controller.signal.aborted) return;
       setAnalysisError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to analyze photo right now. Pick a category below to continue.'
+        formatFriendlyAiError(err instanceof Error ? err.message : undefined)
       );
       setStep('result');
     } finally {
@@ -802,15 +803,26 @@ export default function SeekerScanScreen() {
                 ))}
               </View>
 
-              <Button
-                title="Retake Photo"
-                variant="outline"
-                size="md"
-                shape="pill"
-                fullWidth
-                onPress={handleReset}
-                style={{ marginTop: Spacing.xs }}
-              />
+              <View style={styles.sheetActionsRow}>
+                <Button
+                  title="Retake Photo"
+                  variant="outline"
+                  size="md"
+                  shape="pill"
+                  onPress={handleReset}
+                  style={styles.flexBtn}
+                />
+                {analysisError ? (
+                  <Button
+                    title="Retry AI Scan"
+                    variant="primary"
+                    size="md"
+                    shape="pill"
+                    onPress={() => void handleAnalyze()}
+                    style={styles.flexBtn}
+                  />
+                ) : null}
+              </View>
             </View>
           )}
         </ScrollView>

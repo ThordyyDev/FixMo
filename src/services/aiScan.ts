@@ -32,6 +32,90 @@ const supabasePublishableKey =
   process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
   '';
 
+const BASE64_CHARS =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/**
+ * Pure-JS base64 -> Uint8Array decoder that works identically in Expo Go (Android/iOS)
+ * and Expo Web without relying on React Native FormData or extra polyfills.
+ */
+function base64ToUint8Array(base64: string): Uint8Array {
+  const clean = base64
+    .replace(/^data:[^;]+;base64,/, '')
+    .replace(/[^A-Za-z0-9+/=]/g, '');
+  const len = clean.length;
+  let pad = 0;
+  if (len >= 2 && clean[len - 1] === '=') pad++;
+  if (len >= 2 && clean[len - 2] === '=') pad++;
+  const byteLen = Math.max(0, ((len * 3) >> 2) - pad);
+  const bytes = new Uint8Array(byteLen);
+  let byteIdx = 0;
+
+  for (let i = 0; i < len; i += 4) {
+    const c1 = BASE64_CHARS.indexOf(clean[i]);
+    const c2 = BASE64_CHARS.indexOf(clean[i + 1]);
+    const c3 = clean[i + 2] === '=' ? 0 : BASE64_CHARS.indexOf(clean[i + 2]);
+    const c4 = clean[i + 3] === '=' ? 0 : BASE64_CHARS.indexOf(clean[i + 3]);
+
+    if (byteIdx < byteLen) bytes[byteIdx++] = (c1 << 2) | (c2 >> 4);
+    if (byteIdx < byteLen) bytes[byteIdx++] = ((c2 & 15) << 4) | (c3 >> 2);
+    if (byteIdx < byteLen) bytes[byteIdx++] = ((c3 & 3) << 6) | c4;
+  }
+
+  return bytes;
+}
+
+/**
+ * Translates raw Gemini/network/Edge Function error strings into clean, user-friendly
+ * copy so raw JSON or AbortError details are never shown on screen.
+ */
+export function formatFriendlyAiError(rawMessage?: string | null): string {
+  const msg = (rawMessage || '').trim();
+  if (!msg) {
+    return 'FixMo AI is temporarily unavailable. Tap Retry AI Scan or pick a category below.';
+  }
+
+  const lower = msg.toLowerCase();
+  if (
+    lower.includes('503') ||
+    lower.includes('429') ||
+    lower.includes('high demand') ||
+    lower.includes('high traffic') ||
+    lower.includes('overloaded') ||
+    lower.includes('quota')
+  ) {
+    return 'FixMo AI is experiencing high traffic right now. Tap Retry AI Scan or pick a category below.';
+  }
+
+  if (
+    lower.includes('timed out') ||
+    lower.includes('timeout') ||
+    lower.includes('aborted') ||
+    lower.includes('abort')
+  ) {
+    return 'The AI scan took longer than expected. Check your connection and tap Retry AI Scan, or pick a category below.';
+  }
+
+  if (
+    lower.includes('network request failed') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('offline')
+  ) {
+    return 'Unable to reach FixMo AI. Check your internet signal and tap Retry AI Scan, or pick a category below.';
+  }
+
+  if (
+    lower.includes('gemini api failed') ||
+    msg.includes('{') ||
+    msg.includes('"}') ||
+    msg.length > 160
+  ) {
+    return 'FixMo AI could not analyze this photo right now. Tap Retry AI Scan or pick a category below.';
+  }
+
+  return msg;
+}
+
 /**
  * Uploads a captured/picked diagnostic photo to Supabase Storage ('diagnostic-photos')
  * and returns its public HTTPS URL for both Gemini analysis and attaching to service_requests.image_path.
@@ -39,9 +123,10 @@ const supabasePublishableKey =
 export const uploadDiagnosticPhoto = async (
   userId: string,
   localUri: string,
-  mimeType: string = 'image/jpeg'
+  mimeType: string = 'image/jpeg',
+  base64Data?: string
 ): Promise<{ publicUrl: string | null; error: Error | null }> => {
-  if (!userId || !localUri) {
+  if (!userId || (!localUri && !base64Data)) {
     return { publicUrl: null, error: new Error('Missing user or photo URI.') };
   }
 
@@ -51,8 +136,11 @@ export const uploadDiagnosticPhoto = async (
     const fileName = `scan_${Date.now()}.${ext}`;
     const filePath = `${userId}/${fileName}`;
 
-    let uploadBody: Blob | FormData;
-    if (Platform.OS === 'web') {
+    let uploadBody: Uint8Array | Blob | FormData;
+    if (base64Data && base64Data.trim().length > 0) {
+      // Binary Uint8Array upload works reliably across Expo Go Android, iOS, and Web
+      uploadBody = base64ToUint8Array(base64Data);
+    } else if (Platform.OS === 'web') {
       const response = await fetch(localUri);
       if (!response.ok) {
         return {
@@ -62,7 +150,7 @@ export const uploadDiagnosticPhoto = async (
       }
       uploadBody = await response.blob();
     } else {
-      // React Native native upload: FormData streams real binary JPEG bytes via OkHttp/NSURLSession
+      // Fallback for native URIs when base64 was not provided
       const formData = new FormData();
       formData.append('file', {
         uri: localUri,
@@ -182,7 +270,7 @@ export const classifyRepairPhoto = async (
     const timeoutId = setTimeout(() => {
       timedOut = true;
       controller.abort();
-    }, 25_000);
+    }, 35_000);
 
     try {
       const res = await fetch(endpoint, {
@@ -250,7 +338,7 @@ export const classifyRepairPhoto = async (
         return {
           data: null,
           error: new Error(
-            'AI analysis timed out after 25 seconds. Check your internet signal and try again.'
+            'AI analysis timed out after 35 seconds. Check your internet signal and try again.'
           ),
         };
       }

@@ -25,7 +25,8 @@ const VALID_CATEGORIES = [
 
 // Active fast multimodal Gemini models (ordered by verified availability & speed)
 const GEMINI_MODELS = [
-  'gemini-3.8-flash',
+  'gemini-helium',
+  'gemini-3.1-flash-lite',
   'gemini-3.5-flash-lite',
   'gemini-4-hydrogen',
 ];
@@ -277,7 +278,7 @@ Important:
     for (const model of GEMINI_MODELS) {
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
       const modelController = new AbortController();
-      const modelTimeoutId = setTimeout(() => modelController.abort(), 8_000);
+      const modelTimeoutId = setTimeout(() => modelController.abort(), 12_000);
       try {
         const geminiRes = await fetch(geminiUrl, {
           method: 'POST',
@@ -363,12 +364,28 @@ Important:
     }
 
     if (!parsed) {
+      const joined = modelErrors.join(' | ');
+      console.error(`[classify-repair] All models failed: ${joined}`);
+
+      const isOverloaded =
+        lastStatus === 503 ||
+        lastStatus === 429 ||
+        joined.includes('(503)') ||
+        joined.includes('(429)') ||
+        joined.toLowerCase().includes('high demand') ||
+        joined.toLowerCase().includes('unavailable');
+
+      const friendlyError = isOverloaded
+        ? 'FixMo AI is experiencing high traffic right now. Tap Retry AI Scan or pick a category below.'
+        : 'FixMo AI could not analyze this photo right now. Tap Retry AI Scan or pick a category below.';
+
       return new Response(
         JSON.stringify({
-          error: `Gemini API failed: ${modelErrors.join(' | ')}`,
+          error: friendlyError,
+          errorCode: isOverloaded ? 'AI_HIGH_DEMAND' : 'AI_UNAVAILABLE',
         }),
         {
-          status: 502,
+          status: isOverloaded ? 503 : 502,
           headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
         }
       );
